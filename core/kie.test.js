@@ -25,7 +25,7 @@ test('без ключа Kie раздел скрыт, Google и Братуха н
 
 test('цены Kie фиксированы и чужой размер не проходит', () => {
     assert.equal(catalog.quote(model('kie-deepseek'), {}), 2);
-    assert.equal(catalog.quote(model('kie-haiku'), {}), 2);
+    assert.equal(catalog.getModel('kie-haiku', { includeDisabled: true }), null);
     assert.equal(catalog.getModel('kie-gemini', { includeDisabled: true }), null);
     assert.equal(catalog.quote(model('kie-flux'), { quality: '1K' }), 3);
     assert.equal(catalog.quote(model('kie-flux'), { quality: '2K' }), 4);
@@ -85,10 +85,6 @@ test('текст Kie ограничен по длине и не включает
     assert.equal(deep.body.max_output_tokens, 800);
     assert.equal(deep.body.reasoning.effort, 'none');
     assert.equal(deep.retry.max_output_tokens, undefined);
-
-    const haiku = kie.buildChat(model('kie-haiku'), 'привет');
-    assert.equal(haiku.body.max_tokens, 700);
-    assert.equal(haiku.body.model, 'claude-haiku-5-5');
 
     const gem = kie.buildChat({ kieChat: { style: 'openai', path: '/gemini-3.1-pro/v1/chat/completions', maxTokens: 800, maxChars: 2500 } }, 'привет');
     assert.equal(gem.path, '/gemini-3.1-pro/v1/chat/completions');
