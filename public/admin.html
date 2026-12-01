@@ -108,12 +108,10 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
 
 <div class="card" id="door" style="display:none">
   <h3>Куда войти</h3>
-  <p class="note">Telegram и ВКонтакте открываются отдельно. Админка сайта — в той же сетке.</p>
+  <p class="note">Telegram и ВКонтакте открываются отдельно.</p>
   <div class="door">
     <button type="button" onclick="enterPlace('tg')"><strong>Telegram</strong><span class="meta">Клиенты, модели и шаблоны</span></button>
     <button type="button" onclick="enterPlace('vk')"><strong>ВКонтакте</strong><span class="meta">Каждое сообщество отдельно</span></button>
-    <a href="https://neiroyaga-backend-production.up.railway.app/admin" target="_blank" rel="noopener"><strong>Админка сайта</strong><span class="meta">Шаблоны, клиенты и лента babayagaland.ru</span></a>
-    <a href="https://vkdonutassistantbot-production.up.railway.app/admin" target="_blank" rel="noopener"><strong>Админка второго бота</strong><span class="meta">Кафедра: кнопка «Добавить сообщество» и уроки</span></a>
   </div>
 </div>
 
@@ -135,10 +133,6 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
       <p class="note" id="placeNote"></p>
     </div>
     <div class="head-side">
-      <div class="head-links">
-        <a class="ghost" href="https://neiroyaga-backend-production.up.railway.app/admin" target="_blank" rel="noopener">Админка сайта</a>
-        <a class="ghost" href="https://vkdonutassistantbot-production.up.railway.app/admin" target="_blank" rel="noopener">Админка второго бота</a>
-      </div>
       <div class="head-links">
         <button class="ghost" type="button" id="backPlace" onclick="place==='vk'?showCommunities():showDoor()">Другой вход</button>
         <button class="ghost" type="button" onclick="logout()">Выйти</button>
