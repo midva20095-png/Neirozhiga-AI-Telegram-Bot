@@ -1856,6 +1856,7 @@ function startWebApp() {
     app.get('/api/admin/users', requireAdmin, async (req, res) => {
         try {
             const q = (req.query.q || '').toString().trim();
+            const onlyBlocked = req.query.blocked === '1';
             const platform = adminPlatform(req.query.platform);
             const group = String(req.query.group || '').replace(/\D/g, '');
             const digits = q.replace(/\D/g, '');
@@ -1875,8 +1876,8 @@ function startWebApp() {
                 `SELECT user_id::text AS user_id, username, balance, current_model, blocked, gens, spent, created_at, last_seen, vk_group::text AS vk_group,
                         COALESCE((SELECT string_agg(m.group_id::text, ',' ORDER BY m.seen_at DESC) FROM vk_member m WHERE m.user_id = users.user_id), '') AS groups
                  FROM users
-                 WHERE ${search} ${gate}${groupSql}
-                 ORDER BY last_seen DESC NULLS LAST LIMIT 100`,
+                 WHERE ${search} ${gate}${groupSql}${onlyBlocked ? ' AND blocked' : ''}
+                 ORDER BY last_seen DESC NULLS LAST LIMIT ${onlyBlocked ? 200 : 100}`,
                 params
             );
             res.json({ users: result.rows });

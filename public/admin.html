@@ -153,6 +153,7 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
   <div id="section-donut"></div>
   <div id="section-assist"></div>
   <div id="section-users"></div>
+  <div id="section-ban"></div>
   <div id="section-tpl"></div>
   <div id="section-models"></div>
   <div id="section-journal"></div>
@@ -164,7 +165,7 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
 
 <script>
 const TABS = [
-  ['stats','Статистика'],['users','Клиенты'],['tpl','Шаблоны'],['models','Модели'],
+  ['stats','Статистика'],['users','Клиенты'],['ban','ЧС'],['tpl','Шаблоны'],['models','Модели'],
   ['assist','Кафедра'],
   ['packages','Пакеты'],['tickets','Поддержка'],['broadcast','Рассылка'],['journal','Журнал'],['settings','Настройки']
 ];
@@ -306,6 +307,8 @@ function paintDropAlarm(){
   }
   node.style.display = 'block';
   node.innerHTML = '<button type="button" class="alarm" onclick="openDrops()">Исключите из сообщества: '+dropNeed+'</button>';
+  const panel = document.getElementById('panel');
+  if (panel && panel.style.display !== 'none') renderTabs();
 }
 async function watchDrops(){
   if (!token) return;
@@ -422,7 +425,7 @@ function openCabinet(tab){
 }
 
 function currentTabs(){
-  if (inCommunity()) return [['home','Обзор'],['rate','Рейтинг'],['shop','Магазин'],['donut','Донат'],['assist','Кафедра'],['users','Клиенты'],['tickets','Поддержка']];
+  if (inCommunity()) return [['home','Обзор'],['rate','Рейтинг'],['shop','Магазин'],['donut','Донат'],['assist','Кафедра'],['users','Клиенты'],['ban','ЧС'],['tickets','Поддержка']];
   return TABS.slice();
 }
 function rateFace(row){
@@ -432,8 +435,10 @@ function rateFace(row){
 }
 function renderTabs(){
   document.getElementById('tabs').innerHTML = currentTabs().map(([k,l])=>{
-    const mark = k==='assist' && assistNeed ? ' · '+assistNeed : '';
-    const alarm = k==='assist' && assistNeed ? ' alarm' : '';
+    const assist = k==='assist' && assistNeed;
+    const ended = k==='donut' && dropNeed;
+    const mark = assist ? ' · '+assistNeed : (ended ? ' · '+dropNeed : '');
+    const alarm = assist || ended ? ' alarm' : '';
     return '<button class="'+(k===cur?'':'off')+alarm+'" onclick="go(\''+k+'\')">'+l+mark+'</button>';
   }).join('');
 }
@@ -454,7 +459,7 @@ function armAssistWatch(){
 function go(k){
   cur=k;
   renderTabs();
-  ['home','stats','rate','shop','donut','assist','users','tpl','models','journal','packages','tickets','broadcast','settings'].forEach(t=>{
+  ['home','stats','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings'].forEach(t=>{
     const node = document.getElementById('section-'+t);
     if (node) node.style.display = t===k ? 'block' : 'none';
   });
@@ -500,6 +505,7 @@ async function loadSection(k){
     else if (k==='donut') await loadDonut();
     else if (k==='assist') await loadAssist();
     else if (k==='users') await loadUsers('');
+    else if (k==='ban') await loadBan();
     else if (k==='tpl') await loadTpl();
     else if (k==='models') await loadModels();
     else if (k==='journal') await loadJournal();
@@ -1721,6 +1727,39 @@ async function loadStats(){
   }catch(e){ el.innerHTML = failCard(e.message, 'loadStats()'); }
 }
 
+/* ---- Чёрный список ---- */
+async function loadBan(){
+  const el = document.getElementById('section-ban');
+  el.innerHTML = '<div class="card"><div class="row"><input id="banId" placeholder="Номер клиента"><button type="button" id="banAdd">В список</button></div><div id="banList">Загрузка…</div></div>';
+  document.getElementById('banAdd').onclick = async () => {
+    const id = String(document.getElementById('banId').value || '').replace(/\D/g, '');
+    if (!id) return;
+    const d = await api('/api/admin/block', { method:'POST', body: JSON.stringify({ userId: id, blocked: true }) });
+    if (!d.ok) { alert(d.error || 'Не получилось'); return; }
+    loadBan();
+  };
+  let d;
+  try {
+    d = await api('/api/admin/users?blocked=1&platform='+place+groupQuery());
+  } catch (e) {
+    el.querySelector('#banList').innerHTML = failCard(e.message, 'loadBan()');
+    return;
+  }
+  if (!d || !d.users) {
+    el.querySelector('#banList').innerHTML = failCard((d && d.error) || 'Список не открылся', 'loadBan()');
+    return;
+  }
+  const rows = d.users.filter(u => u.blocked);
+  document.getElementById('banList').innerHTML = rows.length
+    ? '<table><tr><th>Клиент</th><th>Имя</th><th></th></tr>'+rows.map(u =>
+        '<tr><td>'+esc(u.user_id)+'</td><td>'+esc(u.username||'—')+'</td><td><button type="button" class="ghost" data-unban="'+esc(u.user_id)+'">Убрать</button></td></tr>'
+      ).join('')+'</table>'
+    : '<p class="note">Список пуст.</p>';
+  el.querySelectorAll('[data-unban]').forEach(button => {
+    button.onclick = () => toggleBan(button.getAttribute('data-unban'), false);
+  });
+}
+
 /* ---- Клиенты ---- */
 function whenAt(value){
   if (!value) return '—';
@@ -1835,7 +1874,8 @@ async function toggleBan(id, blocked){
   const d = await api('/api/admin/block',{method:'POST',body:JSON.stringify({userId:id,blocked})});
   const msg = document.getElementById('umsg');
   if (msg) msg.textContent = d.ok?(d.blocked?'В чёрном списке':'Убран из списка'):'Ошибка';
-  if (d.ok) loadUsers(usersQuery);
+  if (d.ok && cur==='ban') loadBan();
+  else if (d.ok) loadUsers(usersQuery);
 }
 async function sendPm(id){
   const text = document.getElementById('pm').value.trim();
