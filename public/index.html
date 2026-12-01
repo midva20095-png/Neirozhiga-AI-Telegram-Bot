@@ -720,6 +720,7 @@ async function adoptVkLaunch(extra){
   const bag = launchFields(extra);
   const gid = String(bag.vk_group_id || vkGroupId() || '').replace(/\D/g, '');
   if (gid) window.__vkGroup = gid;
+  if (bag.vk_platform) window.__vkPlatform = bag.vk_platform;
   if (bag.vk_user_id && window.__vkGoal !== 'rate' && window.__vkGoal !== 'site') wantMenu = true;
   if (token || !bag.sign || !bag.vk_user_id) return;
   try {
@@ -5916,15 +5917,13 @@ async function downloadWork(id, kind){
       if (phone) { sendWorkOut(id); return; }
     }
   }
-  if (route === 'vk-app') {
+  const vkHere = isVk() || inVkApp();
+  const vkQuery = location.search + (window.__vkPlatform && location.search.indexOf('vk_platform=') < 0 ? (location.search ? '&' : '?') + 'vk_platform=' + encodeURIComponent(window.__vkPlatform) : '');
+  const vkMobile = vkHere && window.nySave && nySave.vkPhone(vkQuery, !!window.__nyApi);
+  if (route === 'vk-app' || vkMobile) {
     const ok = await askVkDownload(url, name);
     if (ok) return;
-    try {
-      await sendWorkToChat(id);
-      alert('Файл отправлен в чат сообщества. Сохраните его оттуда.');
-    } catch (e) {
-      alert(e.message || 'Не удалось скачать файл');
-    }
+    await sendWorkOut(id);
     return;
   }
   if (route === 'vk-web' && insideFrame()) {
