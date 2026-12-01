@@ -104,6 +104,15 @@ async function initDB() {
       answered_at TIMESTAMP
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS support_posts (
+      id SERIAL PRIMARY KEY,
+      ticket_id INTEGER NOT NULL,
+      role TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS spent INTEGER DEFAULT 0`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS gens INTEGER DEFAULT 0`);
@@ -922,18 +931,40 @@ async function recordGeneration(userId, cost) {
   );
 }
 
+async function addTicketPost(ticketId, role, body) {
+  const text = String(body || '').slice(0, 4000);
+  if (!text) return null;
+  const res = await pool.query(
+    `INSERT INTO support_posts (ticket_id, role, body) VALUES ($1,$2,$3) RETURNING id, role, body, created_at`,
+    [ticketId, role || 'client', text]
+  );
+  return res.rows[0] || null;
+}
+
 async function createTicket(userId, username, message, source) {
+  const text = String(message).slice(0, 4000);
   const res = await pool.query(
     `INSERT INTO support_tickets (user_id, username, message, source) VALUES ($1,$2,$3,$4) RETURNING *`,
-    [String(userId), username || null, String(message).slice(0, 4000), source || 'bot']
+    [String(userId), username || null, text, source || 'bot']
   );
-  return res.rows[0];
+  const row = res.rows[0];
+  if (row) await addTicketPost(row.id, 'client', text);
+  return row;
+}
+
+async function openTicket(userId) {
+  const res = await pool.query(
+    `SELECT * FROM support_tickets WHERE user_id = $1 AND status = 'open' ORDER BY id DESC LIMIT 1`,
+    [String(userId)]
+  );
+  return res.rows[0] || null;
 }
 
 async function listTickets(status, platform, groupId) {
   const params = [];
   const parts = [];
-  if (status && status !== 'all') {
+  if (status === 'open') parts.push(`status <> 'closed'`);
+  else if (status && status !== 'all') {
     params.push(status);
     parts.push(`status = $${params.length}`);
   }
@@ -946,7 +977,19 @@ async function listTickets(status, platform, groupId) {
   }
   const where = parts.length ? `WHERE ${parts.join(' AND ')}` : '';
   const res = await pool.query(`SELECT * FROM support_tickets ${where} ORDER BY id DESC LIMIT 200`, params);
-  return res.rows;
+  const ids = res.rows.map(row => row.id);
+  if (!ids.length) return res.rows;
+  const posts = await pool.query(
+    `SELECT ticket_id, role, body, created_at FROM support_posts WHERE ticket_id = ANY($1::int[]) ORDER BY id`,
+    [ids]
+  );
+  const by = {};
+  posts.rows.forEach(row => {
+    const list = by[row.ticket_id] || [];
+    list.push({ role: row.role, body: row.body, at: row.created_at });
+    by[row.ticket_id] = list;
+  });
+  return res.rows.map(row => ({ ...row, posts: (by[row.id] || []).slice(-40) }));
 }
 
 async function rememberCommunity(userId, groupId) {
@@ -967,11 +1010,24 @@ async function communityOf(userId) {
 }
 
 async function answerTicket(id, answer) {
+  const text = String(answer).slice(0, 4000);
   const res = await pool.query(
-    `UPDATE support_tickets SET answer = $2, status = 'answered', answered_at = NOW() WHERE id = $1 RETURNING *`,
-    [id, String(answer).slice(0, 4000)]
+    `UPDATE support_tickets SET answer = $2, status = 'open', answered_at = NOW() WHERE id = $1 AND status <> 'closed' RETURNING *`,
+    [id, text]
   );
-  return res.rows[0];
+  const row = res.rows[0];
+  if (row) await addTicketPost(row.id, 'admin', text);
+  return row || null;
+}
+
+async function closeTicket(id) {
+  const res = await pool.query(
+    `UPDATE support_tickets SET status = 'closed' WHERE id = $1 AND status <> 'closed' RETURNING *`,
+    [id]
+  );
+  const row = res.rows[0];
+  if (row) await addTicketPost(row.id, 'note', 'Диалог закрыт.');
+  return row || null;
 }
 
 function activityGroup(groupId) {
@@ -1679,10 +1735,13 @@ module.exports = {
   touchUser,
   recordGeneration,
   createTicket,
+  openTicket,
+  addTicketPost,
   listTickets,
   rememberCommunity,
   communityOf,
   answerTicket,
+  closeTicket,
   recordActivity,
   removeActivity,
   listVkProfiles,

@@ -19,6 +19,7 @@ const communityGoods = require('../core/community-goods');
 const promo = require('../core/promo');
 const maintenance = require('../core/maintenance');
 const saveWork = require('../public/save-work');
+const supportDesk = require('../core/support-desk');
 // Определяет пользователя из initData Telegram или из подписанной ссылки.
 function resolveUserId(req) {
     const initData = req.headers['x-telegram-init-data'] || (req.body && req.body.initData);
@@ -2088,12 +2089,27 @@ function startWebApp() {
             const { id, answer } = req.body || {};
             if (!id || !answer) return res.status(400).json({ error: 'id and answer required' });
             const ticket = await db.answerTicket(id, answer);
-            if (ticket) {
-                const vkUser = Number(ticket.user_id) < 0;
-                const text = vkUser ? `Ответ поддержки:\n\n${answer}` : `💬 *Ответ поддержки:*\n\n${answer}`;
-                try { await tellClient(ticket.user_id, text, !vkUser); } catch (e) {}
-            }
+            if (!ticket) return res.status(404).json({ error: 'Диалог уже закрыт' });
+            supportDesk.markLive(ticket.user_id, ticket.id);
+            const vkUser = Number(ticket.user_id) < 0;
+            const text = vkUser ? `Ответ поддержки:\n\n${answer}` : `Ответ поддержки:\n\n${answer}`;
+            try { await tellClient(ticket.user_id, text, false); } catch (e) {}
             res.json({ ok: true, ticket });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+
+    app.post('/api/admin/tickets/close', requireAdmin, async (req, res) => {
+        try {
+            const id = Number(req.body && req.body.id);
+            if (!id) return res.status(400).json({ error: 'id required' });
+            const ticket = await db.closeTicket(id);
+            if (!ticket) return res.status(404).json({ error: 'Диалог уже закрыт' });
+            supportDesk.clear(ticket.user_id);
+            const vkUser = Number(ticket.user_id) < 0;
+            try { await tellClient(ticket.user_id, 'Диалог поддержки закрыт.', false); } catch (e) {}
+            res.json({ ok: true, ticket, vk: vkUser });
         } catch (e) {
             res.status(500).json({ error: e.message });
         }

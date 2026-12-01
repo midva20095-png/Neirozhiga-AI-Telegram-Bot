@@ -79,7 +79,7 @@ test('из события ВК берётся только входящий те
         type: 'message_new',
         object: { message: { from_id: 10, peer_id: 10, text: '  нарисуй кота ', out: 0 } }
     };
-    assert.deepEqual(vk.readIncoming(update), { fromId: 10, peerId: 10, text: 'нарисуй кота', payload: null, photos: [], voice: null, messageId: 0 });
+    assert.deepEqual(vk.readIncoming(update), { fromId: 10, peerId: 10, text: 'нарисуй кота', payload: null, photos: [], voice: null, kinds: [], messageId: 0 });
     assert.equal(vk.readIncoming({ type: 'message_new', object: { message: { from_id: 10, text: 'я', out: 1 } } }), null);
     assert.equal(vk.readIncoming({ type: 'message_reply' }), null);
     const shared = vk.readIncoming({
@@ -111,6 +111,7 @@ test('из события ВК берётся только входящий те
         }
     });
     assert.deepEqual(face.photos, ['https://cdn.example/face.jpg']);
+    assert.deepEqual(face.kinds, ['photo']);
     const pair = vk.readIncoming({
         type: 'message_new',
         object: {
@@ -145,6 +146,7 @@ test('из события ВК берётся только входящий те
         }
     });
     assert.deepEqual(files.photos, ['https://cdn.example/one.jpg', 'https://cdn.example/two.png']);
+    assert.deepEqual(files.kinds, ['photo', 'file']);
     const spoken = vk.readIncoming({
         type: 'message_new',
         object: {
@@ -158,6 +160,7 @@ test('из события ВК берётся только входящий те
         }
     });
     assert.deepEqual(spoken.voice, { url: 'https://cdn.example/voice.mp3', seconds: 4, mime: 'audio/mpeg' });
+    assert.deepEqual(spoken.kinds, ['voice']);
     assert.deepEqual(vk.keepPhotos(['a'], ['b'], 1000), ['a', 'b']);
     assert.deepEqual(vk.keepPhotos(['a'], ['b'], 3 * 60 * 1000), ['b']);
     assert.deepEqual(vk.keepPhotos(['a'], [], 1000), ['a']);

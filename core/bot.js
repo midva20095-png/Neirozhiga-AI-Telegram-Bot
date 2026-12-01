@@ -15,6 +15,7 @@ const maintenance = require('./maintenance');
 const promo = require('./promo');
 const pay = require('./pay');
 const videoWait = require('./video-wait');
+const desk = require('./support-desk');
 
 const bot = new Telegraf(process.env.BOT_TOKEN, { handlerTimeout: 16 * 60 * 1000 });
 vk.setTelegramNotify((id, text) => bot.telegram.sendMessage(id, text));
@@ -49,6 +50,8 @@ bot.catch((err, ctx) => {
 bot.use(async (ctx, next) => {
     if (ctx.from && !ctx.from.is_bot) {
         try { await db.touchUser(ctx.from.id, ctx.from.username ? '@' + ctx.from.username : ctx.from.first_name); } catch (e) {}
+        const text = ctx.message && ctx.message.text;
+        if (text && (MENU_TEXTS.includes(text) || text.startsWith('✅ '))) desk.clear(ctx.from.id);
     }
     return next();
 });
@@ -743,17 +746,86 @@ async function startBot(app) {
         await beginPull(ctx);
     });
 
+    function supportMarkup(state) {
+        return Markup.inlineKeyboard(desk.rows(state.step).map(row => row.map(button => Markup.button.callback(button.label, 'sup:' + button.id))));
+    }
+    async function notifyAdmins(text) {
+        for (const adminId of auth.adminIds()) {
+            try { await bot.telegram.sendMessage(adminId, String(text || '').slice(0, 4000)); } catch (e) {}
+        }
+    }
+    async function copyRefs(ctx, refs) {
+        for (const ref of refs || []) {
+            if (!ref || !ref.chatId || !ref.messageId) continue;
+            for (const adminId of auth.adminIds()) {
+                try { await ctx.telegram.copyMessage(adminId, ref.chatId, ref.messageId); } catch (e) {}
+            }
+        }
+    }
+    async function openSupport(ctx) {
+        const open = await db.openTicket(ctx.from.id);
+        if (open) {
+            desk.markLive(ctx.from.id, open.id);
+            await ctx.reply('Диалог с поддержкой открыт. Можно писать дальше.', supportMarkup(desk.liveState(open.id)));
+            return;
+        }
+        desk.save(ctx.from.id, desk.menuState());
+        await ctx.reply(desk.greeting(), supportMarkup(desk.menuState()));
+    }
+    async function runSupport(ctx, input) {
+        const id = ctx.from.id;
+        const prev = desk.get(id) || desk.menuState();
+        const beforeRefs = (prev.fileRefs || []).length;
+        const result = desk.apply(prev, Object.assign({ site: siteUrl() }, input || {}));
+        try {
+            if (result.handoff) {
+                const username = ctx.from.username ? '@' + ctx.from.username : ctx.from.first_name;
+                let ticketId = result.state.ticketId || prev.ticketId;
+                if (result.handoff.kind === 'line' && ticketId) {
+                    await db.addTicketPost(ticketId, 'client', result.handoff.body);
+                    await notifyAdmins(`Продолжение #${ticketId}\n${result.handoff.body}`);
+                } else {
+                    const ticket = await db.createTicket(id, username, result.handoff.body, 'bot');
+                    ticketId = ticket.id;
+                    await notifyAdmins(`Обращение #${ticket.id}\n${result.handoff.body}`);
+                }
+                result.state.ticketId = ticketId;
+                const refs = result.handoff.kind === 'line'
+                    ? (result.state.fileRefs || []).slice(beforeRefs)
+                    : (result.state.fileRefs || []);
+                await copyRefs(ctx, refs);
+            }
+            if (result.close) {
+                const ticketId = result.state.ticketId || prev.ticketId;
+                if (ticketId) await db.closeTicket(ticketId);
+                desk.clear(id);
+            } else {
+                desk.save(id, result.state);
+            }
+        } catch (e) {
+            desk.save(id, prev);
+            await ctx.reply('Не получилось передать. Напишите ещё раз.');
+            return;
+        }
+        await ctx.reply(result.text, result.close ? mainKeyboard(id) : supportMarkup(result.state));
+    }
     bot.hears('💬 Поддержка', async (ctx) => {
         userAwaitingEmail.delete(ctx.from.id);
+        userAwaitingSupport.delete(ctx.from.id);
         if (!catalog.getGeneral().support_enabled) {
             await ctx.reply('Поддержка временно недоступна. Попробуйте позже.');
             return;
         }
-        userAwaitingSupport.set(ctx.from.id, true);
-        await ctx.reply(
-            `💬 *Служба поддержки*\n\nОпишите вопрос одним сообщением — администратор ответит в ближайшее время:`,
-            { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('❌ Отмена', 'cancel_support')]]) }
-        );
+        await openSupport(ctx);
+    });
+    bot.action(/^sup:/, async (ctx) => {
+        await ctx.answerCbQuery();
+        if (!desk.get(ctx.from.id)) {
+            const open = await db.openTicket(ctx.from.id).catch(() => null);
+            if (open) desk.markLive(ctx.from.id, open.id);
+            else desk.save(ctx.from.id, desk.menuState());
+        }
+        await runSupport(ctx, { choice: String(ctx.callbackQuery.data || '').slice(4) });
     });
 
     bot.action('cancel_support', async (ctx) => {
@@ -1225,15 +1297,8 @@ async function startBot(app) {
             return;
         }
 
-        if (userAwaitingSupport.has(userId)) {
-            userAwaitingSupport.delete(userId);
-            const username = ctx.from.username ? '@' + ctx.from.username : ctx.from.first_name;
-            try { await db.createTicket(userId, username, text, 'bot'); } catch (e) {}
-            const msg = `🚨 *Новое обращение в поддержку!*\n\n👤 ${ctx.from.first_name || 'Пользователь'} (ID: \`${userId}\`)\n💬 ${text}`;
-            for (const adminId of auth.adminIds()) {
-                try { await bot.telegram.sendMessage(adminId, msg, { parse_mode: 'Markdown' }); } catch (e) {}
-            }
-            await ctx.reply('✅ Сообщение отправлено в поддержку. Ответ придёт в этот чат.');
+        if (desk.get(userId)) {
+            await runSupport(ctx, { text });
             return;
         }
 
@@ -1304,6 +1369,15 @@ async function startBot(app) {
     }
 
     function queueAlbum(ctx) {
+        if (desk.get(ctx.from && ctx.from.id)) {
+            const message = ctx.message || {};
+            runSupport(ctx, {
+                file: 'photo',
+                text: message.caption || '',
+                ref: { chatId: ctx.chat.id, messageId: message.message_id }
+            });
+            return;
+        }
         const mediaGroupId = ctx.message && ctx.message.media_group_id;
         const key = mediaGroupId ? `g:${mediaGroupId}` : `u:${ctx.from && ctx.from.id}`;
         let group = mediaGroupBuffers.get(key);
@@ -1335,12 +1409,39 @@ async function startBot(app) {
 
     bot.on('text', handleTextMessage);
 
-    bot.on(['voice', 'audio'], async (ctx) => collectAndGenerate(ctx));
+    bot.on(['voice', 'audio'], async (ctx) => {
+        if (!desk.get(ctx.from && ctx.from.id)) return collectAndGenerate(ctx);
+        const message = ctx.message || {};
+        return runSupport(ctx, {
+            file: message.voice ? 'voice' : 'audio',
+            text: message.caption || '',
+            ref: { chatId: ctx.chat.id, messageId: message.message_id }
+        });
+    });
+
+    bot.on(['video', 'video_note'], async (ctx, next) => {
+        if (!desk.get(ctx.from && ctx.from.id)) return next();
+        const message = ctx.message || {};
+        return runSupport(ctx, {
+            file: 'video',
+            text: message.caption || '',
+            ref: { chatId: ctx.chat.id, messageId: message.message_id }
+        });
+    });
 
     bot.on('photo', queueAlbum);
 
     bot.on('document', async (ctx) => {
         const doc = ctx.message && ctx.message.document;
+        if (desk.get(ctx.from && ctx.from.id)) {
+            const message = ctx.message || {};
+            const mime = String(doc && doc.mime_type || '').toLowerCase();
+            return runSupport(ctx, {
+                file: mime.startsWith('image/') ? 'photo' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'file',
+                text: message.caption || '',
+                ref: { chatId: ctx.chat.id, messageId: message.message_id }
+            });
+        }
         const mime = String(doc && doc.mime_type || '').toLowerCase();
         const name = String(doc && doc.file_name || '').toLowerCase();
         if (!doc || (!mime.startsWith('image/') && !/\.(jpe?g|png|webp|gif)$/.test(name))) return;
