@@ -14,6 +14,13 @@ test('в приложении ВК скачивание не уходит в м�
     assert.equal(save.saveRoute({ webApp: telegram, search: '' }), 'browser');
 });
 
+test('на телефоне Telegram файл уходит в чат, если скачивание приложения не сработало', () => {
+    assert.equal(save.telegramPhone({ initData: 'query_id=1', platform: 'ios' }), true);
+    assert.equal(save.telegramPhone({ initData: 'query_id=1', platform: 'android' }), true);
+    assert.equal(save.telegramPhone({ initData: 'query_id=1', platform: 'tdesktop' }), false);
+    assert.equal(save.telegramPhone({ initData: '', platform: 'ios' }), false);
+});
+
 test('скачивание Telegram включается только в самом Telegram', () => {
     const ready = { version: '8.0', initData: 'query_id=1', downloadFile() {} };
     assert.equal(save.telegramCanDownload(ready), true);
