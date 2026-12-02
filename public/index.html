@@ -300,7 +300,26 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .pack{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#1c1233;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:8px}
 .pack button{border:0;border-radius:10px;padding:8px 14px;font-weight:800;color:#fff;background:var(--grad)}
 .tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:2px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(11,6,20,.96);border-top:1px solid var(--line);backdrop-filter:blur(8px);overflow-x:auto}
-.tabbar button{flex:1 0 auto;min-width:68px;border:0;background:transparent;color:var(--mut);font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px}
+.tabbar button{position:relative;flex:1 0 auto;min-width:68px;border:0;background:transparent;color:var(--mut);font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px}
+.sdot{position:absolute;top:2px;right:10px;width:8px;height:8px;border-radius:50%;background:#ff2d95}
+.supchat{display:flex;flex-direction:column;min-height:62vh}
+.suplog{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;max-height:58vh;padding:4px 0 8px}
+.bubble{max-width:82%;padding:10px 12px;border-radius:16px;white-space:pre-wrap;word-break:break-word}
+.bubble.me{margin-left:auto;background:linear-gradient(135deg,#7c3aed,#ff2d95);color:#fff;border-bottom-right-radius:6px}
+.bubble.them{margin-right:auto;background:#1c1233;border:1px solid var(--line);border-bottom-left-radius:6px}
+.bubble.sys{align-self:center;max-width:100%;background:transparent;color:var(--mut);font-size:13px;text-align:center;padding:4px}
+.bubble time{display:block;margin-top:4px;font-size:11px;opacity:.75}
+.bubble img{display:block;width:160px;max-width:100%;height:120px;object-fit:cover;border-radius:12px;margin-top:6px}
+.supbar{display:flex;gap:8px;align-items:flex-end;position:sticky;bottom:0;background:var(--bg);padding-top:6px}
+.supbar textarea{flex:1;min-height:44px;max-height:120px;margin:0;font-size:16px}
+.supclip,.supgo{width:44px;height:44px;border:0;border-radius:14px;background:#1c1233;color:#fff;font-size:18px;flex:0 0 auto}
+.supgo{background:var(--grad)}
+.suppre{display:flex;gap:8px;overflow-x:auto;padding:6px 0}
+.suppre figure{position:relative;margin:0}
+.suppre img{width:72px;height:72px;object-fit:cover;border-radius:12px}
+.suppre button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border:0;border-radius:50%;background:#ff2d95;color:#fff;padding:0}
+.supfull{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.88)}
+.supfull img{max-width:100%;max-height:100%;object-fit:contain}
 .rank{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
 .rank:last-child{border-bottom:0}
 .rank .medal{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;background:#1c1233;flex:0 0 auto}
@@ -872,6 +891,7 @@ async function load(){
   if (window.__vkGoal === 'sub' && me && me.user_id && !me.mail) subscribeMail(true);
   nyPost({ type: 'ny-goal-ask' });
   nyPost({ type: 'ny-group-ask' });
+  startSupportWatch();
 }
 function applyGoal(goal){
   if (goal !== 'rate' && goal !== 'site' && goal !== 'shop' && goal !== 'sub' && goal !== 'help') return;
@@ -5303,18 +5323,14 @@ function viewHelp(){
   if (isVk()) {
     return steps+modelGuide()+audit+
       '<div class="card"><div class="now">Как пополнить</div><p>1. Кабинет → Баланс и оплата: почта для чека и пакет.</p><p>2. Либо «Пополнить в чате» — то же самое в переписке.</p><p>3. После оплаты кредиты придут в чат этого сообщества.</p></div>'+
-      (cfg && cfg.support_enabled===false ? '' : '<div class="card"><div class="now">Напишите нам — ответ придёт в чат.</div>'+
-      '<textarea id="supmsg" placeholder="Опишите вопрос или проблему"></textarea>'+
-      '<button class="btn" id="supsend">Отправить</button><p id="supok" class="hint"></p></div>');
+      (cfg && cfg.support_enabled===false ? '' : supportBox());
   }
   if (cfg && cfg.support_enabled===false) return '<div class="card"><div class="empty">Поддержка временно недоступна.</div></div>';
   return steps+modelGuide()+audit+'<div class="card"><div class="now">Ещё боты. Им можно писать, это не сообщества.</div>'+
     '<a class="btn ghost" href="https://vk.ru/write-230706467" data-out="https://vk.ru/write-230706467" data-vkbot="1">Бот во ВКонтакте</a>'+
     '<a class="btn ghost" href="https://max.ru/se14387925_bot" data-out="https://max.ru/se14387925_bot">Бот в Макс</a>'+
     '<a class="btn ghost" href="https://babayagaland.ru" data-out="https://babayagaland.ru">Сайт babayagaland.ru</a></div>'+
-    '<div class="card"><div class="now">Напишите нам — ответ придёт в чат бота.</div>'+
-    '<textarea id="supmsg" placeholder="Опишите вопрос или проблему"></textarea>'+
-    '<button class="btn" id="supsend">Отправить</button><p id="supok" class="hint"></p></div>';
+    supportBox();
 }
 function renderResult(r){
   if (r.error) return '<p class="err">'+esc(r.error)+'</p>';
@@ -5783,7 +5799,7 @@ function bind(){
       .then(function(b){ el.src = URL.createObjectURL(b); })
       .catch(function(){});
   });
-  const ss = document.getElementById('supsend'); if (ss) ss.onclick = sendSupport;
+  wireSupport();
   const tr = document.getElementById('transfer'); if (tr) tr.onclick = sendTransfer;
   const pull = document.getElementById('pull'); if (pull) pull.onclick = sendPull;
   const vktop = document.getElementById('vktop'); if (vktop) vktop.onclick = openVkTopup;
@@ -6342,17 +6358,223 @@ async function sendPull(){
     pulling = false;
   }
 }
+let supFiles = [];
+let supTimer = null;
+let supCompose = false;
+let supStick = true;
+const SUP_HELLO = 'Это поддержка НейроЯги. Напишите, что случилось. Можно прикрепить скриншот: jpeg, png или webp, до 5 штук и до 5 МБ каждый. Ответ придёт в этот чат.';
+function supportBox(){
+  return '<div class="card supchat" id="supchat"><div class="suplog" id="suplog"></div><div class="suppre" id="suppre"></div>'+
+    '<div class="supbar" id="supbar"><button type="button" class="supclip" id="supclip" aria-label="Прикрепить">📎</button>'+
+    '<input id="supfile" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>'+
+    '<textarea id="supmsg" rows="1" placeholder="Сообщение"></textarea>'+
+    '<button type="button" class="supgo" id="supsend" aria-label="Отправить">➤</button></div>'+
+    '<button type="button" class="btn ghost" id="supend">Завершить диалог</button>'+
+    '<button type="button" class="btn" id="supnew" hidden>Новое обращение</button><p id="supok" class="hint"></p></div>';
+}
+function supTime(value){
+  const d = new Date(value);
+  if (!value || isNaN(d.getTime())) return '';
+  return d.toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+}
+function paintSupportBadge(on){
+  const btn = document.querySelector('#tabs button[data-t="help"]');
+  if (!btn) return;
+  let dot = btn.querySelector('.sdot');
+  if (on && !dot) { dot = document.createElement('span'); dot.className = 'sdot'; btn.appendChild(dot); }
+  if (!on && dot) dot.remove();
+}
+async function pollSupportBadge(){
+  if (!userId && !token && !initData) return;
+  try {
+    const r = await fetch('/api/support/unread', { headers: authHeaders() });
+    const d = await r.json();
+    paintSupportBadge(!!(d && d.unread));
+  } catch (e) {}
+}
+function startSupportWatch(){
+  if (window.__supWatch) return;
+  window.__supWatch = true;
+  pollSupportBadge();
+  setInterval(function(){ if (document.visibilityState === 'visible') pollSupportBadge(); }, 45000);
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') pollSupportBadge(); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', pinSupportBar);
+}
+function pinSupportBar(){
+  const bar = document.getElementById('supbar');
+  if (!bar || !window.visualViewport) return;
+  const vv = window.visualViewport;
+  const overlap = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  bar.style.marginBottom = overlap ? overlap+'px' : '';
+}
+function openSupportImage(url){
+  let box = document.getElementById('supfull');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'supfull';
+    box.className = 'supfull';
+    box.onclick = function(){ box.remove(); };
+    document.body.appendChild(box);
+  }
+  box.innerHTML = '<img alt="" src="'+url+'">';
+}
+function paintSupportPreviews(){
+  const box = document.getElementById('suppre');
+  if (!box) return;
+  box.innerHTML = supFiles.map(function(file, i){
+    return '<figure><img alt="" src="'+file.local+'"><button type="button" data-supdrop="'+i+'" aria-label="Убрать">×</button></figure>';
+  }).join('');
+  box.querySelectorAll('[data-supdrop]').forEach(function(btn){
+    btn.onclick = function(){ dropSupportFile(Number(btn.getAttribute('data-supdrop'))); };
+  });
+  box.querySelectorAll('img').forEach(function(img){ img.onclick = function(){ openSupportImage(img.src); }; });
+}
+async function dropSupportFile(index){
+  const file = supFiles[index];
+  supFiles.splice(index, 1);
+  paintSupportPreviews();
+  if (file && file.id) fetch('/api/support/image/drop', { method:'POST', headers: authHeaders(), body: JSON.stringify({ id: file.id }) }).catch(function(){});
+  if (file && file.local) URL.revokeObjectURL(file.local);
+}
+function readSupportFile(file){
+  return new Promise(function(resolve, reject){
+    const reader = new FileReader();
+    reader.onload = function(){ resolve(String(reader.result||'').split(',')[1] || ''); };
+    reader.onerror = function(){ reject(new Error('Файл не прочитался')); };
+    reader.readAsDataURL(file);
+  });
+}
+async function addSupportFiles(list){
+  const ok = document.getElementById('supok');
+  for (let i = 0; i < list.length; i++) {
+    const file = list[i];
+    if (supFiles.length >= 5) { if (ok) ok.textContent = 'Можно прикрепить не больше 5 скриншотов'; break; }
+    if (file.size > 5 * 1024 * 1024) { if (ok) ok.textContent = 'Файл больше 5 МБ'; continue; }
+    const local = URL.createObjectURL(file);
+    const item = { local: local, id: 0, busy: true };
+    supFiles.push(item);
+    paintSupportPreviews();
+    try {
+      const data = await readSupportFile(file);
+      const r = await fetch('/api/support/image', { method:'POST', headers: authHeaders(), body: JSON.stringify({ data: data }) });
+      const d = await r.json();
+      if (!r.ok || !d.id) throw new Error(d.error || 'Скриншот не загрузился');
+      item.id = d.id;
+      item.busy = false;
+    } catch (e) {
+      supFiles = supFiles.filter(function(row){ return row !== item; });
+      URL.revokeObjectURL(local);
+      paintSupportPreviews();
+      if (ok) ok.textContent = e.message;
+    }
+  }
+}
+function paintSupportThread(dialog){
+  const log = document.getElementById('suplog');
+  const bar = document.getElementById('supbar');
+  const end = document.getElementById('supend');
+  const neu = document.getElementById('supnew');
+  if (!log) return;
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const closed = !!(dialog && dialog.closed);
+  const showBar = !closed || supCompose;
+  let html = '<div class="bubble them">'+esc(SUP_HELLO)+'</div>';
+  if (dialog && !supCompose) {
+    (dialog.posts || []).forEach(function(post){
+      const kind = post.role === 'client' ? 'me' : (post.role === 'system' ? 'sys' : 'them');
+      const imgs = (post.files || []).map(function(file){ return '<img alt="" data-sfile="'+Number(file.id)+'">'; }).join('');
+      html += '<div class="bubble '+kind+'">'+esc(post.body||'')+imgs+(post.at && post.role !== 'system' ? '<time>'+esc(supTime(post.at))+'</time>' : '')+'</div>';
+    });
+  }
+  log.innerHTML = html;
+  log.querySelectorAll('[data-sfile]').forEach(function(img){
+    fetch('/api/support/file/'+img.getAttribute('data-sfile'), { headers: authHeaders() })
+      .then(function(r){ if (!r.ok) throw new Error(); return r.blob(); })
+      .then(function(blob){ const url = URL.createObjectURL(blob); img.src = url; img.onclick = function(){ openSupportImage(url); }; })
+      .catch(function(){});
+  });
+  if (bar) bar.hidden = !showBar;
+  if (end) end.hidden = !dialog || closed || supCompose;
+  if (neu) neu.hidden = !closed || supCompose;
+  if (supStick || near) log.scrollTop = log.scrollHeight;
+  supStick = false;
+  paintSupportBadge(false);
+  if (window.__vkGoal === 'help') {
+    const box = document.getElementById('supchat');
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: 'start' });
+  }
+}
+async function loadSupportThread(){
+  if (!document.getElementById('suplog')) return;
+  try {
+    const r = await fetch('/api/support', { headers: authHeaders() });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Чат не открылся');
+    paintSupportThread(d.dialog);
+  } catch (e) {
+    const ok = document.getElementById('supok');
+    if (ok) ok.textContent = e.message;
+  }
+}
+function wireSupport(){
+  if (supTimer) { clearInterval(supTimer); supTimer = null; }
+  const log = document.getElementById('suplog');
+  if (!log) return;
+  supStick = true;
+  const clip = document.getElementById('supclip');
+  const file = document.getElementById('supfile');
+  const send = document.getElementById('supsend');
+  const end = document.getElementById('supend');
+  const neu = document.getElementById('supnew');
+  if (clip && file) clip.onclick = function(){ file.click(); };
+  if (file) file.onchange = function(){ const list = Array.prototype.slice.call(file.files || []); file.value = ''; addSupportFiles(list); };
+  if (send) send.onclick = sendSupport;
+  if (end) end.onclick = closeSupport;
+  if (neu) neu.onclick = function(){ supCompose = true; supFiles = []; paintSupportPreviews(); loadSupportThread(); };
+  log.onscroll = function(){ supStick = log.scrollHeight - log.scrollTop - log.clientHeight < 80; };
+  pinSupportBar();
+  loadSupportThread();
+  supTimer = setInterval(function(){
+    if (document.visibilityState !== 'visible') return;
+    if (document.getElementById('suplog')) loadSupportThread();
+  }, 7000);
+}
 async function sendSupport(){
   const ta = document.getElementById('supmsg');
-  const msg = (ta&&ta.value||'').trim();
   const ok = document.getElementById('supok');
-  if (!msg){ if(ok) ok.textContent='Введите сообщение'; return; }
+  const msg = (ta && ta.value || '').trim();
+  if (supFiles.some(function(file){ return file.busy; })) { if (ok) ok.textContent = 'Скриншот ещё загружается'; return; }
+  const files = supFiles.map(function(file){ return file.id; }).filter(Boolean);
+  if (!msg && !files.length) { if (ok) ok.textContent = 'Введите сообщение'; return; }
   try {
-    const r = await fetch('/api/support',{method:'POST',headers:authHeaders(),body:JSON.stringify({message:msg})});
+    const r = await fetch('/api/support', { method:'POST', headers: authHeaders(), body: JSON.stringify({ message: msg, files: files }) });
     const d = await r.json();
-    if (!r.ok || d.error) throw new Error(d.error||'Ошибка');
-    if (ta) ta.value=''; if (ok) ok.textContent='Отправлено! Ответ придёт в чат бота.';
-  } catch(e){ if (ok) ok.textContent='Не удалось отправить: '+e.message; }
+    if (!r.ok || d.error) throw new Error(d.error || 'Ошибка');
+    if (ta) ta.value = '';
+    supFiles.forEach(function(file){ if (file.local) URL.revokeObjectURL(file.local); });
+    supFiles = [];
+    supCompose = false;
+    paintSupportPreviews();
+    if (ok) ok.textContent = '';
+    supStick = true;
+    loadSupportThread();
+  } catch (e) {
+    if (ok) ok.textContent = e.message;
+  }
+}
+async function closeSupport(){
+  if (!confirm('Завершить диалог?')) return;
+  const ok = document.getElementById('supok');
+  try {
+    const r = await fetch('/api/support/close', { method:'POST', headers: authHeaders(), body: '{}' });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'Не удалось закрыть');
+    supCompose = false;
+    supStick = true;
+    loadSupportThread();
+  } catch (e) {
+    if (ok) ok.textContent = e.message;
+  }
 }
 function faceHtml(row){
   const photo = String(row.photo||'');
