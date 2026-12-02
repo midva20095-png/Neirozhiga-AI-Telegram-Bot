@@ -240,6 +240,11 @@ body:has(#panel[style*="block"]) [id^="section-"] .card{background:linear-gradie
 .grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
 .stat{position:relative;overflow:hidden;min-height:96px;padding:14px 14px 14px 64px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:radial-gradient(120px 80px at 100% 0%,rgba(157,78,221,.28),transparent 70%),rgba(255,255,255,.03);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
 .stat .n{font-size:28px;font-weight:700}
+.periods{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.periods button{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:#cbb6e2;font-weight:700}
+.periods button.on{background:linear-gradient(135deg,#9d4edd,#ff007f);color:#fff;border-color:transparent}
+.legend{display:flex;gap:12px;align-items:center;color:#cbb6e2;font-size:12px;margin-top:6px}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .stat::before{content:"";position:absolute;left:14px;top:16px;width:36px;height:36px;border-radius:12px;background:rgba(157,78,221,.24) center / 18px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M5 19V11M10 19V6M15 19V9M20 19V13'/%3E%3C/svg%3E")}
 .stat:nth-child(3n+2)::before{background-color:rgba(255,0,127,.18);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='8' r='3'/%3E%3Cpath d='M5.5 19c.8-2.6 3.2-4 6.5-4s5.7 1.4 6.5 4'/%3E%3C/svg%3E")}
 .stat:nth-child(3n)::before{background-color:rgba(16,185,129,.18);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cpath d='M12 8v8M9.5 10.5c.6-1 1.6-1.5 2.5-1.5 1.6 0 2.5 1 2.5 2s-.8 1.8-2.5 2-2.5.8-2.5 2 1 2 2.5 2c1 0 1.9-.5 2.4-1.4'/%3E%3C/svg%3E")}
@@ -359,6 +364,7 @@ let place = sessionStorage.getItem('ny_admin_place') || '';
 let vkHome = sessionStorage.getItem('ny_admin_home') || '';
 let homes = [];
 let cur = 'stats';
+let statsPeriod = '30';
 let assistNeed = 0;
 let dropPeople = [];
 let dropNeed = 0;
@@ -1921,20 +1927,67 @@ async function grantRate(id){
 }
 
 /* ---- Статистика ---- */
+function pctText(v){ return v == null ? '—' : String(v)+'%'; }
+function periodButtons(){
+  return '<div class="periods">'+[['today','Сегодня'],['7','7 дней'],['30','30 дней'],['all','Всё время']].map(item =>
+    '<button type="button" data-period="'+item[0]+'"'+(statsPeriod===item[0]?' class="on"':'')+'>'+item[1]+'</button>').join('')+'</div>';
+}
+function statsChart(rows){
+  const list = rows || [];
+  const w = 640, h = 160, pad = 16;
+  let max = 1;
+  list.forEach(row => ['revenue','regs','gens'].forEach(key => { if (Number(row[key]) > max) max = Number(row[key]); }));
+  const path = (key, color) => {
+    const d = list.map((row, i) => {
+      const x = pad + (list.length < 2 ? (w - pad * 2) / 2 : i * (w - pad * 2) / (list.length - 1));
+      const y = h - pad - (Number(row[key]) / max) * (h - pad * 2);
+      return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+    }).join(' ');
+    return '<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="2"/>';
+  };
+  if (!list.length) return '<p class="note">За период пусто</p>';
+  return '<svg viewBox="0 0 '+w+' '+h+'" width="100%" height="160">'+path('revenue','#ff007f')+path('regs','#9d4edd')+path('gens','#3ee08f')+'</svg>'+
+    '<div class="legend"><i style="background:#ff007f"></i>Выручка <i style="background:#9d4edd"></i>Регистрации <i style="background:#3ee08f"></i>Генерации</div>';
+}
+function statsTable(title, rows, heads, cells){
+  return '<div class="card"><h3>'+title+'</h3>'+(rows.length ? '<table><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(cells).join('')+'</table>' : '<p class="note">Пока пусто</p>')+'</div>';
+}
 async function loadStats(){
   const el = document.getElementById('section-stats');
   el.innerHTML = '<div class="card">Загрузка…</div>';
   try{
-    const {stats} = await api('/api/admin/stats?platform='+place+groupQuery());
+    const [{stats}, pack] = await Promise.all([
+      api('/api/admin/stats?platform='+place+groupQuery()),
+      api('/api/admin/analytics?platform='+place+'&period='+encodeURIComponent(statsPeriod)+groupQuery())
+    ]);
+    const a = pack.analytics || {};
     const cells = [
+      ['Выручка', (a.revenue??0)+' ₽'],['Оплат', a.payments??0],['Средний чек', (a.average??0)+' ₽'],
+      ['Новые регистрации', a.registrations??0],['Писали 1 / 7 / 30 дней', (a.active?.day??0)+' / '+(a.active?.week??0)+' / '+(a.active?.month??0)],
+      ['Генерировали', a.generators??0],['В первую генерацию', pctText(a.toGeneration)],['В первую оплату', pctText(a.toPayment)],
+      ['Повторные оплаты', a.repeatBuyers??0],['Ошибки генерации', pctText(a.errorRate)]
+    ];
+    const life = [
       ['Клиенты '+placeName(), stats.users_total],['Активны за сутки', stats.active_day],
       ['Новые за сутки', stats.new_day],['В чёрном списке', stats.users_blocked],
       ['Кредитов на балансах', stats.balance_total],['Генераций всего', stats.gens_total],
       ['Потрачено кредитов', stats.spent_total],['Начислено всего', stats.credited_total],
       ['Открытых обращений', stats.tickets_open]
     ];
-    el.innerHTML = '<div class="card"><h3>Статистика · '+placeName()+'</h3><div class="grid">'+
-      cells.map(c=>'<div class="stat"><div class="n">'+(c[1]??0)+'</div><div class="l">'+c[0]+'</div></div>').join('')+'</div></div>';
+    el.innerHTML = '<div class="card"><h3>Статистика · '+placeName()+'</h3>'+periodButtons()+
+      '<div class="grid">'+cells.map(c=>'<div class="stat"><div class="n">'+c[1]+'</div><div class="l">'+c[0]+'</div></div>').join('')+'</div></div>'+
+      '<div class="card"><h3>Динамика</h3>'+statsChart(a.chart)+'</div>'+
+      '<div class="grid">'+
+      statsTable('Пакеты', a.packages||[], ['Пакет','Оплат','Сумма'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.rub+' ₽</td></tr>')+
+      statsTable('Модели', a.models||[], ['Модель','Запусков','Кредитов'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
+      '</div><div class="grid">'+
+      statsTable('Шаблоны', a.templates||[], ['Шаблон','Запусков','Кредитов'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
+      statsTable('Кто платит', a.payers||[], ['Клиент','Сумма','Оплат'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.rub+' ₽</td><td>'+row.count+'</td></tr>')+
+      '</div>'+
+      statsTable('Кто чаще генерирует', a.activeClients||[], ['Клиент','Запусков','Кредитов'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
+      '<div class="card"><h3>За всё время</h3><div class="grid">'+
+      life.map(c=>'<div class="stat"><div class="n">'+(c[1]??0)+'</div><div class="l">'+c[0]+'</div></div>').join('')+'</div></div>';
+    el.querySelectorAll('[data-period]').forEach(b => { b.onclick = () => { statsPeriod = b.getAttribute('data-period'); loadStats(); }; });
   }catch(e){ el.innerHTML = failCard(e.message, 'loadStats()'); }
 }
 

@@ -1270,6 +1270,173 @@ async function listUserIds(platform, opts) {
   return res.rows.map(r => r.user_id);
 }
 
+function analyticsPeriod(period) {
+  const key = ['today', '7', '30', 'all'].includes(period) ? period : '30';
+  const starts = {
+    today: `(date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')`,
+    '7': `(now() - interval '7 days')`,
+    '30': `(now() - interval '30 days')`,
+  };
+  const start = starts[key] || null;
+  const span = column => (start ? `${column} >= ${start}` : 'TRUE');
+  const local = `({col} AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Moscow'`;
+  if (key === 'today') {
+    return { key, span, label: `to_char(${local}, 'HH24')`, hours: true, days: 0 };
+  }
+  if (key === 'all') {
+    return { key, span, label: `to_char(date_trunc('month', ${local}), 'YYYY-MM')`, hours: false, days: 0 };
+  }
+  return { key, span, label: `to_char(date_trunc('day', ${local}), 'DD.MM')`, hours: false, days: key === '7' ? 6 : 29 };
+}
+
+function analyticsPct(part, whole) {
+  if (!whole) return null;
+  return Math.round((part * 1000) / whole) / 10;
+}
+
+async function getAnalytics(platform, groupId, period) {
+  const spec = analyticsPeriod(period);
+  const params = [];
+  let gate = 'TRUE';
+  if (platform === 'vk') gate = 'u.user_id < 0';
+  else if (platform === 'tg') gate = 'u.user_id > 0';
+  const group = String(groupId || '').replace(/\D/g, '');
+  let groupSql = '';
+  if (group) {
+    params.push(group);
+    groupSql = ` AND u.vk_group = $${params.length}`;
+  }
+  const where = `${gate}${groupSql}`;
+  const gen = `(h.reason LIKE 'Генерация · %' OR h.reason LIKE 'Шаблон · %' OR h.reason LIKE 'ВК · %')`;
+  const money = await pool.query(
+    `SELECT COALESCE(SUM(p.credits),0)::int AS rub, COUNT(*)::int AS n
+     FROM yookassa_payment p JOIN users u ON u.user_id::text = p.user_id
+     WHERE ${where} AND ${spec.span('p.created_at')}`, params);
+  const packs = await pool.query(
+    `SELECT p.credits, COUNT(*)::int AS n, COALESCE(SUM(p.credits),0)::int AS rub
+     FROM yookassa_payment p JOIN users u ON u.user_id::text = p.user_id
+     WHERE ${where} AND ${spec.span('p.created_at')}
+     GROUP BY p.credits ORDER BY n DESC`, params);
+  const fresh = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM users u WHERE ${where} AND ${spec.span('u.created_at')}`, params);
+  const active = await pool.query(
+    `SELECT COUNT(*) FILTER (WHERE u.last_seen >= now() - interval '1 day')::int AS d1,
+            COUNT(*) FILTER (WHERE u.last_seen >= now() - interval '7 days')::int AS d7,
+            COUNT(*) FILTER (WHERE u.last_seen >= now() - interval '30 days')::int AS d30
+     FROM users u WHERE ${where}`, params);
+  const generators = await pool.query(
+    `SELECT COUNT(DISTINCT h.user_id)::int AS n
+     FROM history h JOIN users u ON u.user_id = h.user_id
+     WHERE ${where} AND h.delta < 0 AND ${gen} AND ${spec.span('h.created_at')}`, params);
+  const funnel = await pool.query(
+    `SELECT COUNT(*)::int AS regs,
+            COUNT(*) FILTER (WHERE EXISTS (
+              SELECT 1 FROM history h WHERE h.user_id = u.user_id AND h.delta < 0 AND ${gen}
+            ))::int AS gens,
+            COUNT(*) FILTER (WHERE EXISTS (
+              SELECT 1 FROM yookassa_payment p WHERE p.user_id = u.user_id::text
+            ))::int AS pays
+     FROM users u WHERE ${where} AND ${spec.span('u.created_at')}`, params);
+  const repeat = await pool.query(
+    `SELECT COUNT(*)::int AS buyers, COUNT(*) FILTER (WHERE n > 1)::int AS repeat FROM (
+       SELECT p.user_id, COUNT(*) AS n
+       FROM yookassa_payment p JOIN users u ON u.user_id::text = p.user_id
+       WHERE ${where} AND ${spec.span('p.created_at')}
+       GROUP BY p.user_id) s`, params);
+  const models = await pool.query(
+    `SELECT CASE
+        WHEN h.reason LIKE 'Генерация · %' THEN split_part(h.reason, ' · ', 2)
+        ELSE split_part(h.reason, ' · ', 2)
+      END AS title,
+      COUNT(*)::int AS n, COALESCE(-SUM(h.delta),0)::int AS credits
+     FROM history h JOIN users u ON u.user_id = h.user_id
+     WHERE ${where} AND h.delta < 0 AND (h.reason LIKE 'Генерация · %' OR h.reason LIKE 'ВК · %')
+       AND ${spec.span('h.created_at')}
+     GROUP BY 1 ORDER BY n DESC, credits DESC LIMIT 5`, params);
+  const templates = await pool.query(
+    `SELECT split_part(h.reason, ' · ', 2) AS title, COUNT(*)::int AS n, COALESCE(-SUM(h.delta),0)::int AS credits
+     FROM history h JOIN users u ON u.user_id = h.user_id
+     WHERE ${where} AND h.delta < 0 AND h.reason LIKE 'Шаблон · %' AND ${spec.span('h.created_at')}
+     GROUP BY 1 ORDER BY n DESC LIMIT 10`, params);
+  const faults = await pool.query(
+    `SELECT COUNT(*) FILTER (WHERE h.delta < 0 AND ${gen})::int AS spends,
+            COUNT(*) FILTER (WHERE h.reason = 'Возврат · генерация не вышла')::int AS fails
+     FROM history h JOIN users u ON u.user_id = h.user_id
+     WHERE ${where} AND ${spec.span('h.created_at')}
+       AND ((h.delta < 0 AND ${gen}) OR h.reason = 'Возврат · генерация не вышла')`, params);
+  const payers = await pool.query(
+    `SELECT u.user_id::text AS id, COALESCE(u.username, '') AS name,
+            COALESCE(SUM(p.credits),0)::int AS rub, COUNT(*)::int AS n
+     FROM yookassa_payment p JOIN users u ON u.user_id::text = p.user_id
+     WHERE ${where} AND ${spec.span('p.created_at')}
+     GROUP BY u.user_id, u.username ORDER BY rub DESC LIMIT 10`, params);
+  const busy = await pool.query(
+    `SELECT u.user_id::text AS id, COALESCE(u.username, '') AS name,
+            COUNT(*)::int AS n, COALESCE(-SUM(h.delta),0)::int AS credits
+     FROM history h JOIN users u ON u.user_id = h.user_id
+     WHERE ${where} AND h.delta < 0 AND ${gen} AND ${spec.span('h.created_at')}
+     GROUP BY u.user_id, u.username ORDER BY n DESC LIMIT 10`, params);
+  const payDays = await pool.query(
+    `SELECT ${spec.label.replaceAll('{col}', 'p.created_at')} AS label, COALESCE(SUM(p.credits),0)::int AS value
+     FROM yookassa_payment p JOIN users u ON u.user_id::text = p.user_id
+     WHERE ${where} AND ${spec.span('p.created_at')} GROUP BY 1`, params);
+  const regDays = await pool.query(
+    `SELECT ${spec.label.replaceAll('{col}', 'u.created_at')} AS label, COUNT(*)::int AS value
+     FROM users u WHERE ${where} AND ${spec.span('u.created_at')} GROUP BY 1`, params);
+  const genDays = await pool.query(
+    `SELECT ${spec.label.replaceAll('{col}', 'h.created_at')} AS label, COUNT(*)::int AS value
+     FROM history h JOIN users u ON u.user_id = h.user_id
+     WHERE ${where} AND h.delta < 0 AND ${gen} AND ${spec.span('h.created_at')} GROUP BY 1`, params);
+  let labels;
+  if (spec.hours) {
+    labels = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+  } else if (spec.days) {
+    const axis = await pool.query(
+      `SELECT to_char(gs, 'DD.MM') AS label FROM generate_series(
+         date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') - interval '${spec.days} days',
+         date_trunc('day', now() AT TIME ZONE 'Europe/Moscow'), interval '1 day') gs`);
+    labels = axis.rows.map(row => row.label);
+  } else {
+    labels = [...new Set([...payDays.rows, ...regDays.rows, ...genDays.rows].map(row => row.label))].sort();
+  }
+  const mapOf = rows => new Map(rows.map(row => [row.label, Number(row.value) || 0]));
+  const payMap = mapOf(payDays.rows);
+  const regMap = mapOf(regDays.rows);
+  const genMap = mapOf(genDays.rows);
+  const moneyRow = money.rows[0] || { rub: 0, n: 0 };
+  const funnelRow = funnel.rows[0] || { regs: 0, gens: 0, pays: 0 };
+  const repeatRow = repeat.rows[0] || { buyers: 0, repeat: 0 };
+  const faultRow = faults.rows[0] || { spends: 0, fails: 0 };
+  const activeRow = active.rows[0] || { d1: 0, d7: 0, d30: 0 };
+  const rub = Number(moneyRow.rub) || 0;
+  const count = Number(moneyRow.n) || 0;
+  return {
+    period: spec.key,
+    revenue: rub,
+    payments: count,
+    average: count ? Math.round((rub / count) * 100) / 100 : 0,
+    packages: packs.rows.map(row => ({ title: `${row.credits} ₽ · ${row.credits} кр.`, count: Number(row.n) || 0, rub: Number(row.rub) || 0 })),
+    registrations: Number(fresh.rows[0] && fresh.rows[0].n) || 0,
+    active: { day: activeRow.d1, week: activeRow.d7, month: activeRow.d30 },
+    generators: Number(generators.rows[0] && generators.rows[0].n) || 0,
+    toGeneration: analyticsPct(funnelRow.gens, funnelRow.regs),
+    toPayment: analyticsPct(funnelRow.pays, funnelRow.regs),
+    repeatShare: analyticsPct(repeatRow.repeat, repeatRow.buyers),
+    repeatBuyers: Number(repeatRow.repeat) || 0,
+    models: models.rows.map(row => ({ title: row.title || 'Модель', count: row.n, credits: row.credits })),
+    templates: templates.rows.map(row => ({ title: row.title || 'Шаблон', count: row.n, credits: row.credits })),
+    errorRate: analyticsPct(Number(faultRow.fails) || 0, Number(faultRow.spends) || 0),
+    chart: labels.map(label => ({
+      label,
+      revenue: payMap.get(label) || 0,
+      regs: regMap.get(label) || 0,
+      gens: genMap.get(label) || 0,
+    })),
+    payers: payers.rows.map(row => ({ title: row.name || row.id, rub: row.rub, count: row.n })),
+    activeClients: busy.rows.map(row => ({ title: row.name || row.id, count: row.n, credits: row.credits })),
+  };
+}
+
 async function getStats(platform, groupId) {
   const group = String(groupId || '').replace(/\D/g, '');
   const groupSql = group ? ` AND vk_group = ${group}` : '';
@@ -1902,6 +2069,7 @@ module.exports = {
   setMail,
   listUserIds,
   getStats,
+  getAnalytics,
   findUser,
   adminClient,
   getUserBalance,
