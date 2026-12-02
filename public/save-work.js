@@ -32,19 +32,12 @@
         return new URLSearchParams(String(search || '').replace(/^\?/, ''));
     }
 
-    function vkPhone(search, shell) {
-        const platform = searchParams(search).get('vk_platform') || '';
-        if (platform === 'mobile_android' || platform === 'mobile_iphone' || platform === 'mobile_ipad' || platform === 'mobile_web') return true;
-        if (platform === 'desktop_web' || platform === 'web' || platform === 'desktop') return false;
-        return shell === true;
-    }
-
     function saveRoute(env) {
         const webApp = env && env.webApp;
         if (telegramCanDownload(webApp)) return 'telegram';
         const params = searchParams(env && env.search);
         const platform = params.get('vk_platform') || '';
-        if (platform === 'mobile_android' || platform === 'mobile_iphone' || platform === 'mobile_ipad' || platform === 'mobile_web') return 'vk-app';
+        if (platform === 'mobile_android' || platform === 'mobile_iphone' || platform === 'mobile_ipad') return 'vk-app';
         if (params.get('vk_app_id') || params.get('vk_user_id') || platform) return 'vk-web';
         return 'browser';
     }
@@ -68,10 +61,10 @@
             type = data.type;
             payload = data.data && typeof data.data === 'object' ? data.data : {};
         }
-        if (type === 'VKWebAppDownloadFileResult') return { ok: payload.result === true };
+        if (type === 'VKWebAppDownloadFileResult') return { ok: payload.result !== false };
         if (type === 'VKWebAppDownloadFileFailed') return { ok: false };
         return null;
     }
 
-    return { versionAtLeast, telegramPhone, vkPhone, telegramCanDownload, saveRoute, attachmentName, bridgeDownload };
+    return { versionAtLeast, telegramPhone, telegramCanDownload, saveRoute, attachmentName, bridgeDownload };
 });
