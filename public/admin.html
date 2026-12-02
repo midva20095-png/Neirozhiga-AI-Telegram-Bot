@@ -87,6 +87,70 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
 .cover{position:fixed;inset:0;z-index:30;overflow:auto;background:rgba(5,2,12,.82);padding:16px}
 .cover .sheet{max-width:760px;margin:0 auto}
 @media(max-width:640px){.mrow{grid-template-columns:1fr 1fr}.door,.homes{grid-template-columns:1fr}.head-side{align-items:flex-start;width:100%;margin-left:0}.head-links{justify-content:flex-start}}
+body.tickets-on{height:100dvh;max-height:100dvh;overflow:hidden;display:flex;flex-direction:column;padding-bottom:8px}
+body.tickets-on #gate{display:none !important}
+body.tickets-on #panel{display:flex !important;flex-direction:column;flex:1;min-height:0}
+body.tickets-on #section-tickets{display:flex !important;flex-direction:column;flex:1;min-height:0}
+.tdesk{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+.ttools{display:flex;gap:8px;align-items:center}
+.tseg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:0 1 auto}
+.tseg button{width:auto;border:0;border-radius:0;background:transparent;color:var(--text);padding:6px 10px;font-size:12px;font-weight:700}
+.tseg button.on{background:linear-gradient(135deg,#b366ff,#ff2d95);color:#fff}
+.tfind{flex:1;min-width:0;margin:0;padding:7px 10px}
+.tbody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:10px}
+.tlist,.ttalk{min-height:0;height:100%;overflow:hidden;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.tlist{overflow:auto}
+.trow{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 10px;color:inherit;font-weight:600}
+.trow.on{background:#24163d}
+.trow.fresh{box-shadow:inset 3px 0 0 #ff2d95}
+.trow.shut{opacity:.5}
+.trow .ava{width:32px;height:32px;margin:0;flex:0 0 auto;font-size:13px}
+.tmeta{min-width:0;flex:1}
+.tmeta b,.tmeta span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tmeta b{font-size:14px}
+.tmeta span{color:var(--mut);font-size:12px;font-weight:600}
+.tpill{display:inline-block;font-style:normal;font-size:10px;font-weight:700;border:1px solid var(--line);border-radius:999px;padding:1px 6px;color:var(--mut);margin:2px 0}
+.twhen{color:var(--mut);font-size:11px;font-weight:700;flex:0 0 auto}
+.tdot{width:8px;height:8px;border-radius:50%;background:#ff2d95;flex:0 0 auto}
+.tempty{color:var(--mut);text-align:center;padding:28px 12px}
+.ttalk{position:relative}
+.thead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.thead .who{flex:1;min-width:0}
+.thead b{display:block}
+.thead span{display:block;color:var(--mut);font-size:12px}
+.tback,.tclose{width:auto;flex:0 0 auto;background:transparent;border:1px solid var(--line);color:inherit;padding:6px 10px;font-size:13px}
+.tback{display:none}
+.tlog{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.tlog .bubble{max-width:78%;padding:10px 12px;border-radius:16px;white-space:pre-wrap;word-break:break-word}
+.tlog .bubble.me{margin-left:auto;background:linear-gradient(135deg,#b366ff,#ff2d95);color:#fff;border-bottom-right-radius:6px}
+.tlog .bubble.them{margin-right:auto;background:#1c1233;border:1px solid var(--line);border-bottom-left-radius:6px}
+.tlog .bubble.sys,.tlog .tday{align-self:center;color:var(--mut);font-size:12px;font-weight:700;text-align:center}
+.tlog .bubble time{display:block;margin-top:4px;font-size:11px;opacity:.72}
+.tlog .bubble img{display:block;width:140px;max-width:100%;height:100px;object-fit:cover;border-radius:12px;margin-top:6px;background:#0b0614}
+.tjump{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);width:auto;padding:6px 12px;border-radius:999px;background:#1c1233;border:1px solid var(--line);font-size:12px}
+.tjump[hidden]{display:none !important}
+.tcompose{padding:8px 10px 10px;border-top:1px solid var(--line)}
+.tpre{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}
+.tpre figure{position:relative;margin:0}
+.tpre img{width:64px;height:64px;object-fit:cover;border-radius:10px}
+.tpre button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;padding:0;background:#ff2d95}
+.tbar{display:flex;gap:8px;align-items:flex-end}
+.tbar textarea{flex:1;min-height:42px;max-height:132px;margin:0;padding:10px 12px;border-radius:18px;resize:none;font-size:16px}
+.tclip,.tgo{width:42px;height:42px;flex:0 0 auto;border-radius:14px;padding:0}
+.tclip{background:#1c1233;border:1px solid var(--line)}
+.tgo:disabled{opacity:.35}
+.tclosed{padding:14px;text-align:center;color:var(--mut);font-weight:700;border-top:1px solid var(--line)}
+.tfull{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.88)}
+.tfull img{max-width:100%;max-height:100%;object-fit:contain}
+@media(max-width:760px){
+  .ttools{flex-wrap:wrap}
+  .tfind{flex:1 1 140px}
+  .tbody{grid-template-columns:1fr}
+  .ttalk{display:none}
+  .tdesk.show .tlist{display:none}
+  .tdesk.show .ttalk{display:flex}
+  .tback{display:inline-flex}
+}
 </style>
 </head>
 <body>
@@ -178,6 +242,21 @@ let assistNeed = 0;
 let dropPeople = [];
 let dropNeed = 0;
 let dropWatch = null;
+let ticketWatch = null;
+let ticketTalk = null;
+let ticketFilter = 'open';
+let ticketRows = [];
+let ticketCounts = { open: 0, closed: 0, all: 0 };
+let ticketUnread = 0;
+let ticketPick = 0;
+let ticketFocus = null;
+let ticketQuery = '';
+let ticketStamp = null;
+let ticketScope = '';
+let ticketTail = 0;
+let ticketOpenStatus = '';
+let ticketFiles = [];
+const ticketBlob = {};
 let assistWatch = 0;
 let users=[], templates=[], modelsData=[], groupsData={}, providersData={}, packagesData=[], generalData={};
 let usersQuery = '';
@@ -256,6 +335,13 @@ function logout(){
   dropNeed = 0;
   dropPeople = [];
   if (dropWatch) clearInterval(dropWatch);
+  if (ticketWatch) clearInterval(ticketWatch);
+  if (ticketTalk) clearInterval(ticketTalk);
+  ticketWatch = null;
+  ticketTalk = null;
+  ticketUnread = 0;
+  document.body.classList.remove('tickets-on');
+  document.title = 'Админ · НейроЯга';
   paintDropAlarm();
 }
 function inCommunity(){ return place==='vk' && /^\d+$/.test(vkHome); }
@@ -422,6 +508,7 @@ function openCabinet(tab){
   renderTabs();
   go(tab);
   if (inCommunity()) armAssistWatch();
+  armTicketWatch();
 }
 
 function currentTabs(){
@@ -437,8 +524,9 @@ function renderTabs(){
   document.getElementById('tabs').innerHTML = currentTabs().map(([k,l])=>{
     const assist = k==='assist' && assistNeed;
     const ended = k==='donut' && dropNeed;
-    const mark = assist ? ' · '+assistNeed : (ended ? ' · '+dropNeed : '');
-    const alarm = assist || ended ? ' alarm' : '';
+    const fresh = k==='tickets' && ticketUnread;
+    const mark = assist ? ' · '+assistNeed : (ended ? ' · '+dropNeed : (fresh ? ' · '+ticketUnread : ''));
+    const alarm = assist || ended || fresh ? ' alarm' : '';
     return '<button class="'+(k===cur?'':'off')+alarm+'" onclick="go(\''+k+'\')">'+l+mark+'</button>';
   }).join('');
 }
@@ -458,6 +546,7 @@ function armAssistWatch(){
 }
 function go(k){
   cur=k;
+  document.body.classList.toggle('tickets-on', k==='tickets');
   renderTabs();
   ['home','stats','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings'].forEach(t=>{
     const node = document.getElementById('section-'+t);
@@ -510,7 +599,7 @@ async function loadSection(k){
     else if (k==='models') await loadModels();
     else if (k==='journal') await loadJournal();
     else if (k==='packages') await loadPackages();
-    else if (k==='tickets') await loadTickets('open');
+    else if (k==='tickets') await loadTickets(ticketFilter || 'open');
     else if (k==='broadcast') await renderBroadcast();
     else if (k==='settings') await loadSettings();
     if (window.__adminSeq[k] !== seq) return;
@@ -2421,40 +2510,364 @@ async function savePackages(){
 }
 
 /* ---- Поддержка ---- */
-let ticketFilter = 'open';
+function ticketScopeNow(){ return place+'/'+(vkHome||''); }
+function paintTicketTitle(){
+  document.title = ticketUnread ? '('+ticketUnread+') Админка' : 'Админ · НейроЯга';
+}
+async function watchTickets(){
+  if (!token || !place) return;
+  let data;
+  try { data = await api('/api/admin/tickets/ping?platform='+place+groupQuery()); }
+  catch (e) { return; }
+  const next = Number(data.unread) || 0;
+  const changed = next !== ticketUnread;
+  ticketUnread = next;
+  ticketCounts = data || {};
+  paintTicketTitle();
+  if (changed && document.getElementById('panel') && document.getElementById('panel').style.display !== 'none') renderTabs();
+  const latest = data.latest || '';
+  const desk = document.getElementById('ticketDesk');
+  if (cur==='tickets' && desk) paintTicketCounts();
+  if (ticketStamp === null) { ticketStamp = latest; return; }
+    if (latest !== ticketStamp) {
+    ticketStamp = latest;
+    if (cur==='tickets' && desk) refreshTicketList().catch(function(){});
+  }
+}
+function armTicketWatch(){
+  watchTickets();
+  if (ticketWatch) clearInterval(ticketWatch);
+  ticketWatch = setInterval(function(){
+    if (document.visibilityState === 'visible') watchTickets();
+  }, 10000);
+}
+function armTalkWatch(){
+  if (ticketTalk) clearInterval(ticketTalk);
+  ticketTalk = setInterval(function(){
+    if (document.visibilityState !== 'visible' || cur !== 'tickets' || !ticketPick) return;
+    pullTicketPosts();
+  }, 5000);
+}
+function paintTicketCounts(){
+  const names = { open:'Открытые', closed:'Закрытые', all:'Все' };
+  document.querySelectorAll('[data-tfilter]').forEach(function(btn){
+    const key = btn.getAttribute('data-tfilter');
+    const n = Number(ticketCounts && ticketCounts[key]);
+    btn.textContent = names[key] + (Number.isFinite(n) ? ' '+n : '');
+    btn.classList.toggle('on', key===ticketFilter);
+  });
+}
+function ticketShell(){
+  return '<div class="tdesk" id="ticketDesk"><div class="ttools">'+
+    '<div class="tseg">'+
+    '<button type="button" data-tfilter="open">Открытые</button>'+
+    '<button type="button" data-tfilter="closed">Закрытые</button>'+
+    '<button type="button" data-tfilter="all">Все</button></div>'+
+    '<input class="tfind" id="ticketFind" placeholder="Имя, ID или текст" value="'+esc(ticketQuery)+'"></div>'+
+    '<div class="tbody"><div class="tlist" id="ticketList"></div><div class="ttalk" id="ticketTalk"></div></div></div>';
+}
+function wireTicketDesk(){
+  document.querySelectorAll('[data-tfilter]').forEach(function(btn){
+    btn.onclick = function(){ loadTickets(btn.getAttribute('data-tfilter')); };
+  });
+  const find = document.getElementById('ticketFind');
+  if (find) find.oninput = function(){ ticketQuery = find.value; paintTicketList(); };
+  armTalkWatch();
+}
+async function refreshTicketList(){
+  const d = await api('/api/admin/tickets?platform='+place+'&status='+encodeURIComponent(ticketFilter)+groupQuery());
+  if (!d || !Array.isArray(d.tickets)) return;
+  ticketRows = d.tickets;
+  paintTicketList();
+  const open = ticketRows.find(function(item){ return item.id === ticketPick; });
+  if (!open) return;
+  ticketFocus = open;
+  if (open.status !== ticketOpenStatus && document.getElementById('tlog')) renderTalk();
+}
+function ticketSnippet(t){
+  const posts = t.posts || [];
+  const last = posts.length ? posts[posts.length - 1] : null;
+  const text = (last && last.body) || t.answer || t.message || '';
+  return String(text).replace(/\s+/g, ' ').trim().slice(0, 72) || 'Без текста';
+}
+function ticketWhen(t){
+  const posts = t.posts || [];
+  const last = posts.length ? posts[posts.length - 1].at : t.created_at;
+  const d = new Date(last);
+  if (!last || isNaN(d.getTime())) return '';
+  return d.toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+}
+function ticketOrder(a, b){
+  const rank = function(item){ return item.status==='open' && item.fresh ? 0 : (item.status==='open' ? 1 : 2); };
+  const diff = rank(a) - rank(b);
+  if (diff) return diff;
+  return ticketWhenStamp(b) - ticketWhenStamp(a);
+}
+function ticketWhenStamp(t){
+  const posts = t.posts || [];
+  const last = posts.length ? posts[posts.length - 1].at : t.created_at;
+  const time = new Date(last).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+function ticketHit(t){
+  const q = ticketQuery.trim().toLowerCase();
+  if (!q) return true;
+  return [t.id, t.username, t.user_id, t.message, t.answer, t.source_label, ticketSnippet(t)].join(' ').toLowerCase().indexOf(q) >= 0;
+}
+function paintTicketList(){
+  const list = document.getElementById('ticketList');
+  const desk = document.getElementById('ticketDesk');
+  if (!list) return;
+  const rows = ticketRows.filter(ticketHit).slice().sort(ticketOrder);
+  list.innerHTML = rows.length ? rows.map(function(t){
+    const name = ticketWho(t);
+    const shut = t.status !== 'open';
+    const cls = 'trow'+(ticketPick===t.id?' on':'')+(t.fresh?' fresh':'')+(shut?' shut':'');
+    const letter = esc((String(name).replace(/^@/, '') || '?').trim().charAt(0).toUpperCase() || '?');
+    return '<button type="button" class="'+cls+'" data-ticket="'+t.id+'"><span class="ava">'+letter+'</span>'+
+      '<span class="tmeta"><b>'+esc(name)+'</b><em class="tpill">'+esc(t.source_label||'бот')+'</em><span>'+esc(ticketSnippet(t))+'</span></span>'+
+      '<span class="twhen">'+esc(ticketWhen(t))+'</span>'+(t.fresh?'<i class="tdot"></i>':'')+'</button>';
+  }).join('') : '<div class="tempty">Пока нет обращений</div>';
+  list.querySelectorAll('[data-ticket]').forEach(function(btn){
+    btn.onclick = function(){ openTicket(Number(btn.getAttribute('data-ticket'))); };
+  });
+  if (desk) desk.classList.toggle('show', !!ticketPick && window.matchMedia('(max-width:760px)').matches);
+}
+function paintTalkEmpty(){
+  const talk = document.getElementById('ticketTalk');
+  if (!talk || ticketPick) return;
+  talk.innerHTML = '<div class="tempty">Выберите диалог</div>';
+}
+function openTicket(id){
+  const ta = document.getElementById('ans');
+  if (ta && ticketPick && ticketPick !== id) ticketFiles = [];
+  ticketPick = id;
+  const row = ticketRows.find(function(item){ return item.id === id; });
+  ticketFocus = row || null;
+  renderTalk();
+  paintTicketList();
+  if (row && row.app) api('/api/admin/tickets/seen', { method:'POST', body: JSON.stringify({ ids: [id] }) }).then(function(){
+    row.fresh = false;
+    paintTicketList();
+    watchTickets();
+  }).catch(function(){});
+}
+function ticketClock(value){
+  const d = new Date(value);
+  if (!value || isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('ru-RU', { hour:'2-digit', minute:'2-digit' });
+}
+function ticketDay(value){
+  const d = new Date(value);
+  if (!value || isNaN(d.getTime())) return '';
+  const now = new Date();
+  if (d.getDate()===now.getDate() && d.getMonth()===now.getMonth() && d.getFullYear()===now.getFullYear()) return 'Сегодня';
+  return d.toLocaleDateString('ru-RU', { day:'numeric', month:'long' });
+}
+function ticketBubble(post){
+  if (post.role === 'system' && post.body === 'Диалог закрыт') return '';
+  const kind = post.role === 'staff' ? 'me' : (post.role === 'system' ? 'sys' : 'them');
+  const imgs = (post.files||[]).map(function(file){
+    const id = Number(file.id);
+    const known = ticketBlob[id];
+    return '<img alt="" loading="lazy" data-afile="'+id+'"'+(known ? ' src="'+known+'"' : '')+'>';
+  }).join('');
+  return '<div class="bubble '+kind+'" data-post="'+Number(post.id||0)+'">'+esc(post.body||'')+imgs+(post.at && post.role !== 'system' ? '<time>'+esc(ticketClock(post.at))+'</time>' : '')+'</div>';
+}
+function bindTicketImages(root){
+  root.querySelectorAll('[data-afile]').forEach(function(img){
+    const id = img.getAttribute('data-afile');
+    function arm(url){ img.src = url; img.onclick = function(){ openAdminImage(url); }; }
+    if (ticketBlob[id]) { arm(ticketBlob[id]); return; }
+    if (img.getAttribute('data-loading')) return;
+    img.setAttribute('data-loading', '1');
+    fetch('/api/admin/tickets/file/'+id, { headers: { Authorization: 'Bearer '+token } })
+      .then(function(r){ if (!r.ok) throw new Error(); return r.blob(); })
+      .then(function(blob){ const url = URL.createObjectURL(blob); ticketBlob[id] = url; arm(url); })
+      .catch(function(){});
+  });
+}
+function openAdminImage(url){
+  let box = document.getElementById('tfull');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'tfull';
+    box.className = 'tfull';
+    box.onclick = function(){ box.remove(); };
+    document.body.appendChild(box);
+  }
+  box.innerHTML = '<img alt="" src="'+url+'">';
+}
+function renderTalk(){
+  const talk = document.getElementById('ticketTalk');
+  const row = (ticketFocus && ticketFocus.id === ticketPick) ? ticketFocus : ticketRows.find(function(item){ return item.id === ticketPick; });
+  if (!talk) return;
+  if (!row) { ticketPick = 0; paintTalkEmpty(); paintTicketList(); return; }
+  ticketOpenStatus = row.status;
+  const posts = (row.posts && row.posts.length) ? row.posts : [{ id:0, role:'client', body: row.message, at: row.created_at, files: [] }].concat(row.answer ? [{ id:0, role:'staff', body: row.answer, at: row.answered_at, files: [] }] : []);
+  let day = '';
+  const log = posts.map(function(post){
+    const next = ticketDay(post.at);
+    const mark = next && next !== day ? (day = next, '<div class="tday">'+esc(next)+'</div>') : '';
+    return mark + ticketBubble(post);
+  }).join('');
+  ticketTail = posts.reduce(function(max, post){ return Math.max(max, Number(post.id)||0); }, 0);
+  const open = row.status === 'open';
+  const created = ticketWhen(row);
+  const close = open && row.app ? '<button type="button" class="tclose" id="tclose">Закрыть диалог</button>' : '';
+  const compose = open
+    ? '<div class="tcompose"><div class="tpre" id="tpre"></div><div class="tbar">'+
+      '<button type="button" class="tclip" id="tclip" aria-label="Прикрепить">📎</button>'+
+      '<input id="tfile" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>'+
+      '<textarea id="ans" rows="1" placeholder="Ответ"></textarea>'+
+      '<button type="button" class="tgo" id="tsend" disabled>➤</button></div></div>'
+    : '<div class="tclosed">Диалог закрыт</div>';
+  talk.innerHTML = '<div class="thead"><button type="button" class="tback" id="tback">← Назад</button>'+
+    '<div class="who"><b>'+esc(ticketWho(row))+'</b><span>#'+row.id+' · '+esc(row.source_label||'бот')+(created?' · '+esc(created):'')+'</span></div>'+close+'</div>'+
+    '<div class="tlog" id="tlog">'+log+'</div><button type="button" class="tjump" id="tjump" hidden>Новые сообщения ↓</button>'+compose;
+  bindTicketImages(talk);
+  paintTicketFiles();
+  const back = document.getElementById('tback');
+  if (back) back.onclick = function(){ ticketPick = 0; ticketFocus = null; ticketFiles = []; paintTicketList(); paintTalkEmpty(); };
+  const shut = document.getElementById('tclose');
+  if (shut) shut.onclick = function(){ closeTicket(row.id); };
+  const logBox = document.getElementById('tlog');
+  if (logBox) {
+    logBox.scrollTop = logBox.scrollHeight;
+    requestAnimationFrame(function(){ logBox.scrollTop = logBox.scrollHeight; });
+    logBox.onscroll = function(){
+      const live = document.getElementById('tjump');
+      if (live && logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 80) live.hidden = true;
+    };
+  }
+  const jump = document.getElementById('tjump');
+  if (jump) jump.onclick = function(){ if (logBox) logBox.scrollTop = logBox.scrollHeight; jump.hidden = true; };
+  wireTicketCompose(row);
+  const desk = document.getElementById('ticketDesk');
+  if (desk) desk.classList.toggle('show', window.matchMedia('(max-width:760px)').matches);
+}
+function growTicket(){
+  const ta = document.getElementById('ans');
+  if (!ta) return;
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, 132)+'px';
+}
+function paintTicketSend(){
+  const ta = document.getElementById('ans');
+  const send = document.getElementById('tsend');
+  if (!send) return;
+  send.disabled = !((ta && ta.value || '').trim()) && !ticketFiles.length;
+}
+function paintTicketFiles(){
+  const box = document.getElementById('tpre');
+  if (!box) return;
+  box.innerHTML = ticketFiles.map(function(file, i){
+    return '<figure><img alt="" src="'+file.local+'"><button type="button" data-tdrop="'+i+'" aria-label="Убрать">×</button></figure>';
+  }).join('');
+  box.querySelectorAll('[data-tdrop]').forEach(function(btn){
+    btn.onclick = function(){
+      const file = ticketFiles.splice(Number(btn.getAttribute('data-tdrop')), 1)[0];
+      if (file && file.local) URL.revokeObjectURL(file.local);
+      paintTicketFiles();
+      paintTicketSend();
+    };
+  });
+}
+function wireTicketCompose(row){
+  const clip = document.getElementById('tclip');
+  const file = document.getElementById('tfile');
+  const send = document.getElementById('tsend');
+  const ta = document.getElementById('ans');
+  if (clip && file) clip.onclick = function(){ file.click(); };
+  if (file) file.onchange = function(){
+    const list = Array.prototype.slice.call(file.files || []);
+    file.value = '';
+    addTicketFiles(list);
+  };
+  if (ta) {
+    ta.oninput = function(){ growTicket(); paintTicketSend(); };
+    ta.onkeydown = function(ev){
+      if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+      if (!window.matchMedia || !window.matchMedia('(pointer: fine)').matches) return;
+      ev.preventDefault();
+      answer(row.id);
+    };
+  }
+  if (send) send.onclick = function(){ answer(row.id); };
+  growTicket();
+  paintTicketSend();
+}
+async function addTicketFiles(list){
+  for (let i = 0; i < list.length; i++) {
+    const file = list[i];
+    if (ticketFiles.length >= 5) { alert('Можно прикрепить не больше 5 скриншотов'); break; }
+    if (file.size > 5 * 1024 * 1024) { alert('Файл больше 5 МБ'); continue; }
+    const local = URL.createObjectURL(file);
+    const item = { local: local, id: 0, busy: true };
+    ticketFiles.push(item);
+    paintTicketFiles();
+    try {
+      const raw = await adminFileData(file);
+      const up = await api('/api/admin/tickets/image', { method:'POST', body: JSON.stringify({ data: raw }) });
+      if (!up.id) throw new Error(up.error || 'Скриншот не загрузился');
+      item.id = up.id;
+      item.busy = false;
+    } catch (e) {
+      ticketFiles = ticketFiles.filter(function(row){ return row !== item; });
+      URL.revokeObjectURL(local);
+      paintTicketFiles();
+      alert(e.message || 'Скриншот не загрузился');
+    }
+  }
+  paintTicketSend();
+}
+async function pullTicketPosts(){
+  if (!ticketPick || !document.getElementById('tlog')) return;
+  let data;
+  try { data = await api('/api/admin/tickets/posts?id='+ticketPick+'&after='+ticketTail+'&platform='+place+groupQuery()); }
+  catch (e) { return; }
+  const posts = data.posts || [];
+  if (!posts.length) return;
+  const log = document.getElementById('tlog');
+  if (!log) return;
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  let day = '';
+  const lastDay = log.querySelector('.tday:last-of-type');
+  if (lastDay) day = lastDay.textContent;
+  posts.forEach(function(post){
+    ticketTail = Math.max(ticketTail, Number(post.id)||0);
+    if (post.role==='system' && post.body==='Диалог закрыт') return;
+    const next = ticketDay(post.at);
+    const mark = next && next !== day ? (day = next, '<div class="tday">'+esc(next)+'</div>') : '';
+    log.insertAdjacentHTML('beforeend', mark + ticketBubble(post));
+  });
+  bindTicketImages(log);
+  const jump = document.getElementById('tjump');
+  if (near) log.scrollTop = log.scrollHeight;
+  else if (jump) jump.hidden = false;
+  if (posts.some(function(post){ return post.role === 'client'; })) {
+    api('/api/admin/tickets/seen', { method:'POST', body: JSON.stringify({ ids: [ticketPick] }) }).catch(function(){});
+  }
+}
 async function loadTickets(status){
   ticketFilter = status || 'open';
   const el = document.getElementById('section-tickets');
-  const d = await api('/api/admin/tickets?platform='+place+'&status='+encodeURIComponent(ticketFilter)+groupQuery());
-  const list = d.tickets||[];
-  const ticketNote = inCommunity() ? '<p class="note">Обращения только этого сообщества.</p>' : '';
-  el.innerHTML = '<div class="card"><h3>Поддержка · '+placeName()+'</h3>'+ticketNote+'<div class="row">'+
-    ['open','closed','all'].map(s=>'<button class="'+(s===ticketFilter?'':'ghost')+'" onclick="loadTickets(\''+s+'\')">'+({open:'Открытые',closed:'Закрытые',all:'Все'}[s])+'</button>').join('')+'</div></div>'+
-    (list.length?list.map(ticketCard).join(''):'<div class="card"><div class="note">Нет обращений</div></div>');
-  el.querySelectorAll('[data-afile]').forEach(function(img){
-    fetch('/api/admin/tickets/file/'+img.getAttribute('data-afile'), { headers: { Authorization: 'Bearer '+token } })
-      .then(function(r){ if (!r.ok) throw new Error(); return r.blob(); })
-      .then(function(blob){ img.src = URL.createObjectURL(blob); })
-      .catch(function(){});
-  });
-  const fresh = list.filter(function(t){ return t.fresh && t.app; }).map(function(t){ return t.id; });
-  if (fresh.length) api('/api/admin/tickets/seen', { method:'POST', body: JSON.stringify({ ids: fresh }) }).catch(function(){});
-}
-function ticketCard(t){
-  const state = t.status==='open' ? '<span class="bad">открыт</span>' : '<span class="ok">закрыт</span>';
-  const head = '<div class="note">#'+t.id+' · '+esc(ticketWho(t))+' · '+esc(t.source_label||'бот')+' · '+state+(t.fresh?' · <span class="bad">новое сообщение</span>':'')+'</div>';
-  if (!t.app) {
-    return '<div class="card">'+head+'<p>'+esc(t.message)+'</p>'+(t.answer?('<p class="note">Ответ: '+esc(t.answer)+'</p>'):('<textarea id="ans-'+t.id+'" placeholder="Ответ клиенту"></textarea><div class="row" style="margin-top:8px"><button onclick="answer('+t.id+')">Ответить</button></div>'))+'</div>';
+  if (ticketScope !== ticketScopeNow()) {
+    ticketScope = ticketScopeNow();
+    ticketPick = 0;
+    ticketFocus = null;
+    ticketStamp = null;
+    ticketFiles = [];
+    el.innerHTML = '';
   }
-  const posts = (t.posts||[]).map(function(p){
-    const who = p.role==='client' ? 'Клиент' : (p.role==='system' ? 'Система' : 'Поддержка');
-    const imgs = (p.files||[]).map(function(f){ return '<img class="thumb" alt="" data-afile="'+Number(f.id)+'">'; }).join(' ');
-    return '<p><span class="note">'+who+'</span><br>'+esc(p.body||'')+'</p>'+imgs;
-  }).join('');
-  const reply = t.status==='open'
-    ? '<textarea id="ans-'+t.id+'" placeholder="Ответ клиенту"></textarea><label class="filebtn">Скриншот<input type="file" accept="image/jpeg,image/png,image/webp" id="ansfile-'+t.id+'"></label><div class="row" style="margin-top:8px"><button onclick="answer('+t.id+')">Ответить</button><button class="ghost" onclick="closeTicket('+t.id+')">Закрыть диалог</button></div>'
-    : '';
-  return '<div class="card">'+head+posts+reply+'</div>';
+  if (!document.getElementById('ticketDesk')) {
+    el.innerHTML = ticketShell();
+    wireTicketDesk();
+  }
+  paintTicketCounts();
+  await refreshTicketList();
+  if (ticketPick && !document.getElementById('tlog')) renderTalk();
+  else if (!ticketPick) paintTalkEmpty();
 }
 function ticketWho(t){
   const id = String(t.user_id);
@@ -2471,25 +2884,45 @@ function adminFileData(file){
   });
 }
 async function answer(id){
-  const ta = document.getElementById('ans-'+id);
+  const ta = document.getElementById('ans');
   const text = (ta&&ta.value||'').trim();
-  const input = document.getElementById('ansfile-'+id);
-  const files = [];
-  if (input && input.files && input.files[0]) {
-    if (input.files[0].size > 5 * 1024 * 1024) return alert('Файл больше 5 МБ');
-    const raw = await adminFileData(input.files[0]);
-    const up = await api('/api/admin/tickets/image', { method:'POST', body: JSON.stringify({ data: raw }) });
-    if (!up.id) return alert(up.error||'Скриншот не загрузился');
-    files.push(up.id);
-  }
+  if (ticketFiles.some(function(file){ return file.busy; })) return alert('Скриншот ещё загружается');
+  const files = ticketFiles.map(function(file){ return file.id; }).filter(Boolean);
+  const row = ticketRows.find(function(item){ return item.id === id; });
   if (!text && !files.length) return alert('Введите ответ');
+  if (row && !row.app && !text) return alert('Введите ответ');
   const d = await api('/api/admin/tickets/answer',{method:'POST',body:JSON.stringify({id:id,answer:text,files:files})});
-  if (d.ok) loadTickets(ticketFilter); else alert(d.error||'Ошибка');
+  if (!d.ok) return alert(d.error||'Ошибка');
+  if (ta) ta.value = '';
+  ticketFiles.forEach(function(file){ if (file.local) URL.revokeObjectURL(file.local); });
+  ticketFiles = [];
+  paintTicketFiles();
+  growTicket();
+  paintTicketSend();
+  if (row && !row.app) {
+    row.status = 'answered';
+    row.answer = text;
+    row.fresh = false;
+    ticketFocus = row;
+    renderTalk();
+  } else {
+    await pullTicketPosts();
+  }
+  refreshTicketList().catch(function(){});
 }
 async function closeTicket(id){
   if (!confirm('Закрыть диалог?')) return;
   const d = await api('/api/admin/tickets/close',{method:'POST',body:JSON.stringify({id:id})});
-  if (d.ok) loadTickets(ticketFilter); else alert(d.error||'Ошибка');
+  if (!d.ok) return alert(d.error||'Ошибка');
+  const row = (ticketFocus && ticketFocus.id === id) ? ticketFocus : ticketRows.find(function(item){ return item.id === id; });
+  if (row) {
+    row.status = 'closed';
+    row.posts = (row.posts || []).concat([{ id: 0, role: 'system', body: 'Диалог закрыт', at: new Date().toISOString(), files: [] }]);
+    ticketFocus = row;
+  }
+  ticketFiles = [];
+  renderTalk();
+  refreshTicketList().catch(function(){});
 }
 
 /* ---- Рассылка ---- */

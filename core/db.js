@@ -1127,6 +1127,46 @@ async function supportClose(id) {
   return res.rows[0] || null;
 }
 
+async function supportDigest(platform, groupId) {
+  const params = [];
+  const parts = [];
+  if (platform === 'vk') parts.push('user_id < 0');
+  if (platform === 'tg') parts.push('user_id > 0');
+  const group = String(groupId || '').replace(/\D/g, '');
+  if (group) {
+    params.push(group);
+    parts.push(`user_id IN (SELECT user_id FROM vk_member WHERE group_id = $${params.length})`);
+  }
+  const where = parts.length ? `WHERE ${parts.join(' AND ')}` : '';
+  const res = await pool.query(
+    `SELECT id, status, source, user_id, staff_read_at, created_at,
+       (SELECT MAX(created_at) FROM support_posts p WHERE p.ticket_id = support_tickets.id) AS last_at,
+       (SELECT MAX(created_at) FROM support_posts p WHERE p.ticket_id = support_tickets.id AND p.role = 'client') AS client_at
+     FROM support_tickets ${where}
+     ORDER BY id DESC LIMIT 200`,
+    params
+  );
+  return res.rows;
+}
+
+async function supportPostsAfter(ticketId, afterId) {
+  const res = await pool.query(
+    'SELECT * FROM support_posts WHERE ticket_id = $1 AND id > $2 ORDER BY id',
+    [ticketId, Number(afterId) || 0]
+  );
+  return res.rows;
+}
+
+async function supportInGroup(userId, groupId) {
+  const group = String(groupId || '').replace(/\D/g, '');
+  if (!group) return true;
+  const res = await pool.query(
+    'SELECT 1 FROM vk_member WHERE user_id = $1 AND group_id = $2 LIMIT 1',
+    [String(userId), group]
+  );
+  return res.rows.length > 0;
+}
+
 function activityGroup(groupId) {
   return String(groupId || '').replace(/\D/g, '') || '0';
 }
@@ -1851,6 +1891,9 @@ module.exports = {
   supportSweepFiles,
   supportMarkRead,
   supportClose,
+  supportDigest,
+  supportPostsAfter,
+  supportInGroup,
   recordActivity,
   removeActivity,
   listVkProfiles,

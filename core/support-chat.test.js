@@ -7,7 +7,7 @@ const sharp = require('sharp');
 const support = require('./support-chat');
 
 function memoryDb() {
-    const state = { tickets: [], posts: [], files: [], seq: 1 };
+    const state = { tickets: [], posts: [], files: [], members: [], seq: 1 };
     const now = () => new Date();
     return {
         state,
@@ -106,6 +106,39 @@ function memoryDb() {
             row.status = 'closed';
             row.answered_at = now();
             return row;
+        },
+        async supportDigest(platform, groupId) {
+            const group = String(groupId || '').replace(/\D/g, '');
+            return state.tickets.filter((item) => {
+                const id = Number(item.user_id);
+                if (platform === 'vk' && !(id < 0)) return false;
+                if (platform === 'tg' && !(id > 0)) return false;
+                if (!group) return true;
+                return state.members.some((member) => member.user_id === String(item.user_id) && member.group_id === group);
+            }).slice().reverse().map((item) => {
+                const posts = state.posts.filter((post) => post.ticket_id === item.id);
+                const last = posts.reduce((max, post) => Math.max(max, post.created_at.getTime()), 0);
+                const client = posts.filter((post) => post.role === 'client').reduce((max, post) => Math.max(max, post.created_at.getTime()), 0);
+                return {
+                    id: item.id,
+                    status: item.status,
+                    source: item.source,
+                    user_id: item.user_id,
+                    staff_read_at: item.staff_read_at,
+                    created_at: item.created_at,
+                    last_at: last ? new Date(last) : null,
+                    client_at: client ? new Date(client) : null
+                };
+            });
+        },
+        async supportPostsAfter(ticketId, afterId) {
+            const after = Number(afterId) || 0;
+            return state.posts.filter((item) => item.ticket_id === Number(ticketId) && item.id > after);
+        },
+        async supportInGroup(userId, groupId) {
+            const group = String(groupId || '').replace(/\D/g, '');
+            if (!group) return true;
+            return state.members.some((member) => member.user_id === String(userId) && member.group_id === group);
         }
     };
 }
@@ -274,4 +307,50 @@ test('чат поддержки открывается в приложении �
     assert.match(host, /goal === 'help'/);
     assert.match(server, /Cache-Control', 'no-cache'/);
     assert.match(server, /sendFile\(path\.join\(publicPath, 'index\.html'\)\)/);
+});
+
+test('опрос поддержки доступен только админу и не показывает чужое сообщество', async () => {
+    support.resetSupportLimits();
+    const db = memoryDb();
+    const { server, base } = await listen(db, []);
+    try {
+        const guest = await call(base, 'GET', '/api/admin/tickets/ping?platform=vk&group=111', null, {});
+        assert.equal(guest.status, 401);
+        const user = await call(base, 'GET', '/api/admin/tickets/ping?platform=vk&group=111', null, { 'x-user': '-100' });
+        assert.equal(user.status, 401);
+        const own = await call(base, 'POST', '/api/support', { message: 'Своё обращение' }, { 'x-user': '-100' });
+        const foreign = await call(base, 'POST', '/api/support', { message: 'Чужое обращение' }, { 'x-user': '-200' });
+        assert.equal(own.status, 200);
+        assert.equal(foreign.status, 200);
+        db.state.members.push({ user_id: '-100', group_id: '111' }, { user_id: '-200', group_id: '222' });
+        const mine = await call(base, 'GET', '/api/admin/tickets/ping?platform=vk&group=111', null, { 'x-admin': '1' });
+        assert.equal(mine.status, 200);
+        assert.equal(mine.data.unread, 1);
+        assert.equal(mine.data.open, 1);
+        assert.equal(mine.data.closed, 0);
+        assert.equal(mine.data.all, 1);
+        assert.ok(mine.data.latest);
+        assert.equal(JSON.stringify(mine.data).includes('Своё обращение'), false);
+        const other = await call(base, 'GET', '/api/admin/tickets/ping?platform=vk&group=222', null, { 'x-admin': '1' });
+        assert.equal(other.data.unread, 1);
+        assert.equal(other.data.all, 1);
+        const hidden = await call(base, 'GET', '/api/admin/tickets/posts?id=' + foreign.data.ticket_id + '&after=0&platform=vk&group=111', null, { 'x-admin': '1' });
+        assert.equal(hidden.status, 404);
+        const posts = await call(base, 'GET', '/api/admin/tickets/posts?id=' + own.data.ticket_id + '&after=0&platform=vk&group=111', null, { 'x-admin': '1' });
+        assert.equal(posts.status, 200);
+        assert.equal(posts.data.posts.length, 1);
+        assert.equal(posts.data.posts[0].body, 'Своё обращение');
+        const seen = await call(base, 'POST', '/api/admin/tickets/seen', { ids: [own.data.ticket_id] }, { 'x-admin': '1' });
+        assert.equal(seen.status, 200);
+        const quiet = await call(base, 'GET', '/api/admin/tickets/ping?platform=vk&group=111', null, { 'x-admin': '1' });
+        assert.equal(quiet.data.unread, 0);
+        await db.supportAddPost(own.data.ticket_id, 'client', 'Ещё одно');
+        const again = await call(base, 'GET', '/api/admin/tickets/ping?platform=vk&group=111', null, { 'x-admin': '1' });
+        assert.equal(again.data.unread, 1);
+        const newer = await call(base, 'GET', '/api/admin/tickets/posts?id=' + own.data.ticket_id + '&after=' + posts.data.posts[0].id + '&platform=vk&group=111', null, { 'x-admin': '1' });
+        assert.equal(newer.data.posts.length, 1);
+        assert.equal(newer.data.posts[0].body, 'Ещё одно');
+    } finally {
+        await new Promise((resolve) => server.close(resolve));
+    }
 });

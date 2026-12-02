@@ -152,6 +152,37 @@ function clientDialog(ticket, posts, files) {
     };
 }
 
+function digestOf(rows) {
+    let open = 0;
+    let closed = 0;
+    let unread = 0;
+    let latest = 0;
+    (rows || []).forEach((row) => {
+        if (isClosedStatus(row.status)) closed += 1;
+        else if (row.status === 'open') open += 1;
+        latest = Math.max(latest, stamp(row.created_at), stamp(row.last_at));
+        if (row.status !== 'open') return;
+        if (!isAppSource(row.source)) {
+            unread += 1;
+            return;
+        }
+        const seen = stamp(row.staff_read_at);
+        const client = stamp(row.client_at);
+        if (!client) {
+            if (!seen) unread += 1;
+            return;
+        }
+        if (client > seen) unread += 1;
+    });
+    return {
+        unread,
+        open,
+        closed,
+        all: (rows || []).length,
+        latest: latest ? new Date(latest).toISOString() : null
+    };
+}
+
 function unreadOf(ticket, posts) {
     if (!ticket || ticket.status !== 'open' || !isAppSource(ticket.source)) return false;
     const seen = stamp(ticket.client_read_at);
@@ -285,6 +316,48 @@ function router(deps) {
                 await db.supportMarkRead(closed.id, 'client');
             }
             res.json({ ok: true });
+        } catch (error) {
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    routes.get('/api/admin/tickets/ping', deps.requireAdmin, async (req, res) => {
+        try {
+            const platform = deps.adminPlatform(req.query.platform);
+            const rows = await db.supportDigest(platform || undefined, req.query.group);
+            res.json(digestOf(rows));
+        } catch (error) {
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    routes.get('/api/admin/tickets/posts', deps.requireAdmin, async (req, res) => {
+        try {
+            const id = Number(req.query.id);
+            const after = Number(req.query.after) || 0;
+            const ticket = id ? await db.supportGetTicket(id) : null;
+            if (!ticket) return res.status(404).json({ error: 'Нет обращения' });
+            const platform = deps.adminPlatform(req.query.platform);
+            const user = Number(ticket.user_id);
+            if (platform === 'vk' && !(user < 0)) return res.status(404).json({ error: 'Нет обращения' });
+            if (platform === 'tg' && !(user > 0)) return res.status(404).json({ error: 'Нет обращения' });
+            const group = String(req.query.group || '').replace(/\D/g, '');
+            if (group && !(await db.supportInGroup(ticket.user_id, group))) {
+                return res.status(404).json({ error: 'Нет обращения' });
+            }
+            const posts = await db.supportPostsAfter(id, after);
+            const files = await db.supportFileList([id]);
+            res.json({
+                posts: posts.map((post) => ({
+                    id: Number(post.id),
+                    role: post.role,
+                    body: post.body || '',
+                    at: post.created_at,
+                    files: files
+                        .filter((file) => Number(file.post_id) === Number(post.id))
+                        .map((file) => ({ id: Number(file.id) }))
+                }))
+            });
         } catch (error) {
             res.status(500).json({ error: error.message });
         }
