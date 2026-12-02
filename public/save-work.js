@@ -16,12 +16,6 @@
         return true;
     }
 
-    function telegramPhone(webApp) {
-        if (!webApp || !webApp.initData) return false;
-        const platform = String(webApp.platform || '');
-        return platform === 'ios' || platform === 'android';
-    }
-
     function telegramCanDownload(webApp) {
         if (!webApp || typeof webApp.downloadFile !== 'function') return false;
         if (!webApp.initData) return false;
@@ -66,5 +60,5 @@
         return null;
     }
 
-    return { versionAtLeast, telegramPhone, telegramCanDownload, saveRoute, attachmentName, bridgeDownload };
+    return { versionAtLeast, telegramCanDownload, saveRoute, attachmentName, bridgeDownload };
 });

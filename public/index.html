@@ -5890,31 +5890,18 @@ async function saveInBrowser(id, name){
     }
   }
 }
-async function sendWorkOut(id){
-  try {
-    await sendWorkToChat(id);
-    alert('Файл отправлен в чат. Сохраните его оттуда.');
-  } catch (e) {
-    alert(e.message || 'Не удалось скачать файл');
-  }
-}
 async function downloadWork(id, kind){
   const name = workFileName(id, kind);
   const url = workUrl(id, name);
-  const web = tg();
-  const phone = window.nySave && nySave.telegramPhone(web);
-  const route = (window.nySave && nySave.saveRoute({ webApp: web, search: location.search })) || 'browser';
+  const route = (window.nySave && nySave.saveRoute({ webApp: tg(), search: location.search })) || 'browser';
   if (route === 'telegram') {
     try {
-      web.downloadFile({ url: url, file_name: name }, function(ok){
+      tg().downloadFile({ url: url, file_name: name }, function(ok){
         if (ok) return;
-        if (phone) sendWorkOut(id);
-        else saveInBrowser(id, name);
+        saveInBrowser(id, name);
       });
       return;
-    } catch (e) {
-      if (phone) { sendWorkOut(id); return; }
-    }
+    } catch (e) {}
   }
   if (route === 'vk-app') {
     const ok = await askVkDownload(url, name);
@@ -5931,7 +5918,6 @@ async function downloadWork(id, kind){
     vkSend('VKWebAppOpenLink', { url: url });
     return;
   }
-  if (phone) { await sendWorkOut(id); return; }
   await saveInBrowser(id, name);
 }
 async function shareVkLink(url){
