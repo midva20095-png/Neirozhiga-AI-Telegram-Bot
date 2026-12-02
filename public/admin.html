@@ -58,12 +58,16 @@ th{color:var(--mut);font-size:12px}
 .mrow .mname{font-weight:700}
 .mrow input{padding:7px 9px}
 .thumb{width:54px;height:54px;object-fit:cover;border-radius:8px;background:#1c1233}
-.agallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-.acard{background:#140c24;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.agallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+@media(max-width:479px){.agallery{grid-template-columns:1fr}}
+.acard{background:#140c24;border:1px solid var(--line);border-radius:18px;overflow:hidden;min-width:0}
 .acard.off{opacity:.55}
 .acard img,.acard .ph{width:100%;aspect-ratio:3/4;object-fit:cover;object-position:center top;display:block;background:linear-gradient(150deg,#22164a,#0d2b3a)}
-.abody{padding:10px 12px 12px}
+.abody{padding:10px 12px 12px;min-width:0}
 .abody em{display:inline-block;margin-top:6px;font-style:normal;font-weight:800;color:#00d4ff}
+#section-tpl .tpl-link{display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin-top:8px;word-break:normal;overflow-wrap:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#section-tpl .tpl-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0;max-width:100%}
+#section-tpl .tpl-actions button{flex:0 0 auto;width:auto;margin:0;padding:8px 12px;white-space:nowrap}
 .drop{display:block;margin-top:8px;border:1px dashed rgba(0,212,255,.55);border-radius:18px;background:#120a22;cursor:pointer;overflow:hidden;text-align:center}
 .drop input{display:none}
 .drop .pad{padding:28px 16px;font-weight:800}
@@ -2411,12 +2415,13 @@ async function loadTpl(){
       const picked = saved && (saved.qualities||[]).find(x=>x.id===t.quality);
       const mode = picked ? ' · '+picked.name : (t.duration ? ' · '+t.duration+' сек' : '');
       const where = t.audience==='vk' ? 'Только ВК' : t.audience==='tg' ? 'Только Telegram' : 'Оба чата';
-      const channelLink = t.link ? (place==='vk' ? '<div class="note">Ссылка открывает этот шаблон в приложении ВК.</div>' : '')+'<div class="note" style="word-break:break-all">'+esc(t.link)+'</div><button class="ghost" type="button" data-admin-copy="'+esc(t.link)+'">Копировать ссылку</button>' : '';
-      const share = channelLink+(t.audience==='vk' ? '' : '<button class="ghost" onclick="tplChannel('+t.id+')">В канал</button>');
+      const channelLink = t.link ? (place==='vk' ? '<div class="note">Ссылка открывает этот шаблон в приложении ВК.</div>' : '')+'<div class="note tpl-link">'+esc(t.link)+'</div>' : '';
+      const share = (t.link ? '<button class="ghost" type="button" data-admin-copy="'+esc(t.link)+'">Копировать ссылку</button>' : '')+(t.audience==='vk' ? '' : '<button class="ghost" onclick="tplChannel('+t.id+')">В канал</button>');
       const themes = String(t.topics||'').trim();
       return '<div class="acard'+(t.active?'':' off')+'">'+(src?'<img src="'+esc(src)+'" alt="">':'<div class="ph"></div>')+
         '<div class="abody"><b>'+esc(t.title)+'</b><div><em>'+t.cost+' кр.</em></div><div class="note">'+esc(themes||'без категории')+' · '+esc(where)+' · '+esc(from)+' · '+esc((saved&&saved.name)||t.model||'')+esc(mode)+(t.active?'':' · скрыт')+'</div>'+
-        '<div class="row" style="margin:8px 0 0"><button class="ghost" onclick="editTpl('+t.id+')">Править</button>'+
+        channelLink+
+        '<div class="tpl-actions"><button class="ghost" onclick="editTpl('+t.id+')">Править</button>'+
         '<button class="ghost" onclick="toggleTpl('+t.id+')">'+(t.active?'Скрыть':'Показать')+'</button>'+
         share+
         '<button class="danger" onclick="delTpl('+t.id+')">Удалить</button></div></div></div>';
