@@ -2421,18 +2421,10 @@ async function loadTickets(status){
   const list = d.tickets||[];
   const ticketNote = inCommunity() ? '<p class="note">Обращения только этого сообщества.</p>' : '';
   el.innerHTML = '<div class="card"><h3>Поддержка · '+placeName()+'</h3>'+ticketNote+'<div class="row">'+
-    ['open','closed','all'].map(s=>'<button class="'+(s===status?'':'ghost')+'" onclick="loadTickets(\''+s+'\')">'+({open:'Открытые',closed:'Закрытые',all:'Все'}[s])+'</button>').join('')+'</div></div>'+
-    (list.length?list.map(t=>{
-      const posts = Array.isArray(t.posts) && t.posts.length ? t.posts : [];
-      const thread = posts.length
-        ? posts.map(p=>'<p>'+(p.role==='admin'?'<span class="note">Поддержка: </span>':p.role==='note'?'<span class="note">':'')+esc(p.body)+'</p>').join('')
-        : '<p>'+esc(t.message)+'</p>'+(t.answer?'<p class="note">Поддержка: '+esc(t.answer)+'</p>':'');
-      const live = t.status !== 'closed';
-      const box = live
-        ? '<textarea id="ans-'+t.id+'" placeholder="Ответ клиенту"></textarea><div class="row" style="margin-top:8px"><button onclick="answer('+t.id+')">Ответить</button><button class="ghost" onclick="closeTicket('+t.id+')">Закрыть диалог</button></div>'
-        : '';
-      return '<div class="card"><div class="note">#'+t.id+' · '+esc(ticketWho(t))+' · '+(live?'<span class="bad">открыт</span>':'<span class="ok">закрыт</span>')+'</div>'+thread+box+'</div>';
-    }).join(''):'<div class="card"><div class="note">Нет обращений</div></div>');
+    ['open','answered','all'].map(s=>'<button class="'+(s===status?'':'ghost')+'" onclick="loadTickets(\''+s+'\')">'+({open:'Открытые',answered:'Отвеченные',all:'Все'}[s])+'</button>').join('')+'</div></div>'+
+    (list.length?list.map(t=>'<div class="card"><div class="note">#'+t.id+' · '+esc(ticketWho(t))+' · '+(t.status==='open'?'<span class="bad">открыт</span>':'<span class="ok">отвечен</span>')+'</div>'+
+      '<p>'+esc(t.message)+'</p>'+(t.answer?('<p class="note">Ответ: '+esc(t.answer)+'</p>'):('<textarea id="ans-'+t.id+'" placeholder="Ответ клиенту"></textarea><div class="row" style="margin-top:8px"><button onclick="answer('+t.id+')">Ответить</button></div>'))+
+      '</div>').join(''):'<div class="card"><div class="note">Нет обращений</div></div>');
 }
 function ticketWho(t){
   const id = String(t.user_id);
@@ -2445,11 +2437,6 @@ async function answer(id){
   const answer = (ta&&ta.value||'').trim();
   if (!answer) return alert('Введите ответ');
   const d = await api('/api/admin/tickets/answer',{method:'POST',body:JSON.stringify({id,answer})});
-  if (d.ok) loadTickets('open'); else alert(d.error||'Ошибка');
-}
-async function closeTicket(id){
-  if (!confirm('Закрыть диалог #'+id+'?')) return;
-  const d = await api('/api/admin/tickets/close',{method:'POST',body:JSON.stringify({id})});
   if (d.ok) loadTickets('open'); else alert(d.error||'Ошибка');
 }
 
