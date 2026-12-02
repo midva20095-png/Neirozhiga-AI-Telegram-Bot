@@ -7,7 +7,7 @@
 <style>
 :root{--bg:#0b0614;--card:#140c24;--text:#f3efff;--mut:#a79cc4;--line:rgba(255,255,255,.12)}
 *{box-sizing:border-box}
-body{margin:0 auto;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif;padding:16px 16px calc(20px + env(safe-area-inset-bottom,0px));max-width:960px;overflow-x:hidden}
+body{margin:0 auto;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif;padding:24px;max-width:1180px;width:100%;overflow-x:hidden}
 h1{font-family:system-ui,sans-serif;font-size:22px;margin:0 0 4px}
 h1 i{font-style:normal;background:linear-gradient(135deg,#00ffe0,#b366ff,#ff2d95);-webkit-background-clip:text;background-clip:text;color:transparent}
 h3{margin:0 0 10px}
@@ -33,9 +33,12 @@ button{cursor:pointer;border:0;border-radius:12px;padding:10px 14px;font-weight:
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word}
 th{color:var(--mut);font-size:12px}
-.tabs{display:flex;gap:6px;margin:12px 0;flex-wrap:wrap;overflow-x:auto}
-.tabs button{padding:8px 12px}
-.tabs button.off{background:transparent;border:1px solid var(--line)}
+.tabs{display:flex;gap:6px;margin:12px 0;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:6px}
+.tabs button{flex:0 0 auto;padding:8px 14px;border-radius:10px;background:transparent;color:#a79cc4;box-shadow:none}
+.tabs button:not(.off){background:linear-gradient(135deg,#9d4edd,#ff007f);color:#fff;box-shadow:0 6px 16px rgba(157,78,221,.35)}
+.tabs button.off{background:transparent;border:0;color:#a79cc4}
+.tabs .count{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.22);font-size:11px;line-height:1;vertical-align:1px}
+.tabs button.off .count{background:rgba(157,78,221,.35);color:#fff}
 @keyframes nyblink{50%{box-shadow:0 0 0 3px #ff2d95;background:#ff2d95;color:#fff}}
 .tabs button.alarm,.homes button.alarm,#dropAlarm button.alarm{animation:nyblink 1s steps(2) infinite}
 #dropAlarm{position:sticky;top:8px;z-index:40}
@@ -89,21 +92,46 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
 .actions{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .actions button{width:100%}
 .actions button:last-child{background:transparent;border:1px solid rgba(255,255,255,.16);box-shadow:none;color:#a79cc4;border-radius:12px}
-body:not(:has(#panel[style*="block"])){min-height:100vh;display:flex;flex-direction:column;justify-content:safe center;background:#090512}
-body:not(:has(#panel[style*="block"])) > h1,
-body:not(:has(#panel[style*="block"])) > #intro,
+a.backhub{display:inline-flex;align-items:center;width:auto;margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:transparent;box-shadow:none;color:#a79cc4;font-weight:800;line-height:1.2;text-decoration:none;white-space:nowrap}
+a.backhub:hover{border-color:rgba(255,0,127,.75);color:#f3efff}
+body:not(:has(#panel[style*="block"])){min-height:100vh;display:flex;flex-direction:column;justify-content:safe center;background:#090512;max-width:none;padding:24px 16px}
 body:not(:has(#panel[style*="block"])) > #gate,
-body:not(:has(#panel[style*="block"])) > #login,
 body:not(:has(#panel[style*="block"])) > #door,
-body:not(:has(#panel[style*="block"])) > #communities{width:min(500px,100%);margin-left:auto;margin-right:auto}
-.head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:16px}
-.head-side{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-left:auto}
-.head-links{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.head-links a,.head-links button{width:auto;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;padding:10px 14px;font-weight:800;line-height:1.2}
-.place{font-family:Unbounded,sans-serif;font-size:18px;margin:0}
+body:not(:has(#panel[style*="block"])) > #communities{width:min(480px,100%);margin-left:auto;margin-right:auto}
+body:has(#door[style*="block"]) > h1,
+body:has(#communities[style*="block"]) > h1{width:min(480px,100%);margin-left:auto;margin-right:auto}
+body:not(:has(#panel[style*="block"])):not(:has(#door[style*="block"])):not(:has(#communities[style*="block"])) > h1,
+body:not(:has(#panel[style*="block"])):not(:has(#door[style*="block"])):not(:has(#communities[style*="block"])) > #intro,
+body:not(:has(#panel[style*="block"])):not(:has(#door[style*="block"])):not(:has(#communities[style*="block"])) > #login{width:min(600px,100%);margin-left:auto;margin-right:auto}
+#login.card{padding:28px;border-radius:22px;background:linear-gradient(180deg,rgba(157,78,221,.22),#181326 42%);border:1px solid rgba(157,78,221,.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 12px 28px rgba(0,0,0,.32)}
+#login .secret + button{width:100%;margin-top:12px}
+.secret{position:relative}
+.secret input{padding-right:46px}
+.secret .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;padding:0;border:0;border-radius:10px;background-color:transparent;background-repeat:no-repeat;background-position:center;background-size:20px 20px;box-shadow:none;color:transparent;font-size:0}
+.secret .eye{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c7bddf' stroke-width='1.8'%3E%3Cpath d='M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3C/svg%3E")}
+.secret .eye.on{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c7bddf' stroke-width='1.8'%3E%3Cpath d='M3 4l18 16'/%3E%3Cpath d='M10.6 6.3A11 11 0 0 1 12 6c6 0 10 6 10 6a16 16 0 0 1-3.1 3.4'/%3E%3Cpath d='M6.2 6.4C3.6 8 2 12 2 12s4 6 10 6c1.5 0 2.9-.4 4.1-1'/%3E%3C/svg%3E")}
+#gate .gate-row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+#gateNote{display:flex;align-items:center;gap:10px;margin:0;color:#f3efff;flex:1;min-width:0}
+#gateNote::before{content:"";width:10px;height:10px;border-radius:50%;flex:0 0 auto;background:#ef4444;box-shadow:0 0 10px #f59e0b;animation:gatepulse 1.6s ease-in-out infinite}
+#gate:has(#gateBtn.danger) #gateNote::before{background:#10b981;box-shadow:0 0 10px #10b981}
+@keyframes gatepulse{50%{opacity:.4}}
+.switch{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+#gateBtn{width:56px;height:30px;padding:0;border:0;border-radius:999px;position:relative;font-size:0;color:transparent;background:#ef4444;box-shadow:0 0 14px rgba(239,68,68,.55);transition:all .3s cubic-bezier(.34,1.56,.64,1)}
+#gateBtn::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:all .3s cubic-bezier(.34,1.56,.64,1)}
+#gateBtn.danger{background:#10b981;box-shadow:0 0 14px rgba(16,185,129,.55)}
+#gateBtn.danger::after{left:29px}
+.swcap{min-width:54px;color:#a79cc4;font-size:12px;font-weight:800}
+#gate:has(#gateBtn.danger) .swcap::before{content:"Открыт"}
+#gate:has(#gateBtn:not(.danger)) .swcap::before{content:"Закрыт"}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap;margin-bottom:12px;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.head > div:first-child{min-width:0;flex:1}
+.head-side{display:flex;flex-direction:row;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto}
+.head-links{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end}
+.head-links a,.head-links button{width:auto;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;padding:10px 14px;font-weight:800;line-height:1.2;white-space:nowrap}
+.place{font-family:Unbounded,sans-serif;font-size:18px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cover{position:fixed;inset:0;z-index:30;overflow:auto;background:rgba(5,2,12,.82);padding:16px}
 .cover .sheet{max-width:760px;margin:0 auto}
-@media(max-width:640px){.mrow{grid-template-columns:1fr 1fr}.head-side{align-items:flex-start;width:100%;margin-left:0}.head-links{justify-content:flex-start}.tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.tabs button{flex:0 0 auto}}
+@media(max-width:640px){body{padding:16px}.mrow{grid-template-columns:1fr 1fr}.head{overflow-x:auto}.head > div:first-child{flex:1 0 148px;min-width:148px}.head-links a,.head-links button{padding:8px 10px}}
 body.tickets-on{height:100dvh;max-height:100dvh;overflow:hidden;display:flex;flex-direction:column;padding-bottom:8px}
 body.tickets-on #gate{display:none !important}
 body.tickets-on #panel{display:flex !important;flex-direction:column;flex:1;min-height:0}
@@ -177,17 +205,24 @@ body.tickets-on #section-tickets{display:flex !important;flex-direction:column;f
 <p class="note" id="intro">Вход по паролю. Дальше отдельно Telegram и каждое сообщество ВК: клиенты, баланс, модели, шаблоны, поддержка, рейтинг и донат.</p>
 
 <div class="card" id="gate" style="display:none">
-  <h3>Обновление</h3>
-  <p class="note" id="gateNote">Вход открыт.</p>
-  <button type="button" id="gateBtn" onclick="toggleGate()">Закрыть вход на обновление</button>
+  <div class="gate-row">
+    <p class="note" id="gateNote">Вход открыт.</p>
+    <div class="switch">
+      <span class="swcap" aria-hidden="true"></span>
+      <button type="button" id="gateBtn" onclick="toggleGate()">Закрыть вход на обновление</button>
+    </div>
+  </div>
 </div>
 
 <div class="card" id="login">
-  <div class="row"><input id="pass" type="password" placeholder="Пароль администратора"><button onclick="login()">Войти</button></div>
+  <a class="backhub" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
+  <div class="secret"><input id="pass" type="password" placeholder="Пароль администратора" autocomplete="current-password"><button type="button" class="eye" aria-label="Показать пароль" tabindex="-1"></button></div>
+  <button type="button" onclick="login()">Войти</button>
   <p id="lerr" class="bad"></p>
 </div>
 
 <div class="card" id="door" style="display:none">
+  <a class="backhub" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
   <h3>Куда войти</h3>
   <p class="note">Telegram и ВКонтакте открываются отдельно.</p>
   <div class="door">
@@ -197,6 +232,7 @@ body.tickets-on #section-tickets{display:flex !important;flex-direction:column;f
 </div>
 
 <div class="card" id="communities" style="display:none">
+  <a class="backhub" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
   <h3>Сообщество</h3>
   <p class="note">Откроется кабинет только этого сообщества.</p>
   <div class="homes" id="communityDoor"></div>
@@ -374,7 +410,7 @@ async function refreshGate(){
     const on = !!(d && d.on);
     document.getElementById('gate').style.display='block';
     document.getElementById('gateNote').textContent = on
-      ? 'Вход закрыт. Бот и кабинет никого не пускают, пока вы не откроете.'
+      ? 'Вход закрыт на обновление. Бот и кабинет на паузе.'
       : 'Вход открыт. Клиенты могут писать боту и открывать кабинет.';
     const btn = document.getElementById('gateBtn');
     btn.textContent = on ? 'Открыть вход' : 'Закрыть вход на обновление';
@@ -539,7 +575,8 @@ function renderTabs(){
     const assist = k==='assist' && assistNeed;
     const ended = k==='donut' && dropNeed;
     const fresh = k==='tickets' && ticketUnread;
-    const mark = assist ? ' · '+assistNeed : (ended ? ' · '+dropNeed : (fresh ? ' · '+ticketUnread : ''));
+    const n = assist ? assistNeed : (ended ? dropNeed : (fresh ? ticketUnread : 0));
+    const mark = n ? '<span class="count">'+n+'</span>' : '';
     const alarm = assist || ended || fresh ? ' alarm' : '';
     return '<button class="'+(k===cur?'':'off')+alarm+'" onclick="go(\''+k+'\')">'+l+mark+'</button>';
   }).join('');
@@ -2993,6 +3030,17 @@ async function saveSettings(){
 
 if (token) showPanel();
 document.getElementById('pass').addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
+document.querySelectorAll('.eye').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    const input = btn.parentElement.querySelector('input');
+    if (!input) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.classList.toggle('on', show);
+    btn.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль');
+    input.focus();
+  });
+});
 </script>
 </body>
 </html>
