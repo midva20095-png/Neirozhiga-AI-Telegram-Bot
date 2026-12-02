@@ -19,6 +19,7 @@ const communityGoods = require('../core/community-goods');
 const promo = require('../core/promo');
 const maintenance = require('../core/maintenance');
 const saveWork = require('../public/save-work');
+const supportChat = require('../core/support-chat');
 // Определяет пользователя из initData Telegram или из подписанной ссылки.
 function resolveUserId(req) {
     const initData = req.headers['x-telegram-init-data'] || (req.body && req.body.initData);
@@ -1277,26 +1278,6 @@ function startWebApp() {
         }
     });
 
-    app.post('/api/support', requireUser, async (req, res) => {
-        try {
-            if (!catalog.getGeneral().support_enabled) return res.status(403).json({ error: 'disabled' });
-            const message = String((req.body && req.body.message) || '').trim();
-            if (!message) return res.status(400).json({ error: 'Введите сообщение' });
-            const user = await db.getUser(req.userId);
-            const ticket = await db.createTicket(req.userId, user.username, message, 'webapp');
-            const bot = app.locals.bot;
-            if (bot) {
-                const text = `🚨 *Обращение из кабинета*\n\n👤 ID: \`${req.userId}\`\n💬 ${message}`;
-                for (const adminId of auth.adminIds()) {
-                    try { await bot.telegram.sendMessage(adminId, text, { parse_mode: 'Markdown' }); } catch (e) {}
-                }
-            }
-            res.json({ ok: true, ticket_id: ticket.id });
-        } catch (e) {
-            res.status(500).json({ error: e.message });
-        }
-    });
-
     app.post('/api/transfer', requireUser, async (req, res) => {
         try {
             const user = await db.getUser(req.userId);
@@ -1424,6 +1405,24 @@ function startWebApp() {
         await bot.telegram.sendMessage(id, text, markdown ? { parse_mode: 'Markdown' } : undefined);
         return true;
     }
+
+    async function notifyAdmins(text) {
+        const bot = app.locals.bot;
+        if (!bot) return;
+        for (const adminId of auth.adminIds()) {
+            try { await bot.telegram.sendMessage(adminId, text, { parse_mode: 'Markdown' }); } catch (e) {}
+        }
+    }
+
+    app.use(supportChat.router({
+        db,
+        requireUser,
+        requireAdmin,
+        tellClient,
+        notifyAdmins,
+        adminPlatform,
+        supportEnabled() { return !!catalog.getGeneral().support_enabled; }
+    }));
 
     app.get('/api/admin/vk/communities', requireAdmin, (req, res) => {
         res.json({ communities: vk.adminHomes() });
@@ -1856,6 +1855,7 @@ function startWebApp() {
     app.get('/api/admin/users', requireAdmin, async (req, res) => {
         try {
             const q = (req.query.q || '').toString().trim();
+            const onlyBlocked = req.query.blocked === '1';
             const platform = adminPlatform(req.query.platform);
             const group = String(req.query.group || '').replace(/\D/g, '');
             const digits = q.replace(/\D/g, '');
@@ -1875,8 +1875,8 @@ function startWebApp() {
                 `SELECT user_id::text AS user_id, username, balance, current_model, blocked, gens, spent, created_at, last_seen, vk_group::text AS vk_group,
                         COALESCE((SELECT string_agg(m.group_id::text, ',' ORDER BY m.seen_at DESC) FROM vk_member m WHERE m.user_id = users.user_id), '') AS groups
                  FROM users
-                 WHERE ${search} ${gate}${groupSql}
-                 ORDER BY last_seen DESC NULLS LAST LIMIT 100`,
+                 WHERE ${search} ${gate}${groupSql}${onlyBlocked ? ' AND blocked' : ''}
+                 ORDER BY last_seen DESC NULLS LAST LIMIT ${onlyBlocked ? 200 : 100}`,
                 params
             );
             res.json({ users: result.rows });
@@ -2074,28 +2074,6 @@ function startWebApp() {
     app.post('/api/admin/general', requireAdmin, async (req, res) => {
         try { res.json({ ok: true, general: await catalog.saveGeneral(db, req.body.general || {}) }); }
         catch (e) { res.status(500).json({ error: e.message }); }
-    });
-
-    // ---- Админка: поддержка ----
-    app.get('/api/admin/tickets', requireAdmin, async (req, res) => {
-        try { res.json({ tickets: await db.listTickets(req.query.status || 'open', adminPlatform(req.query.platform) || undefined, req.query.group) }); }
-        catch (e) { res.status(500).json({ error: e.message }); }
-    });
-
-    app.post('/api/admin/tickets/answer', requireAdmin, async (req, res) => {
-        try {
-            const { id, answer } = req.body || {};
-            if (!id || !answer) return res.status(400).json({ error: 'id and answer required' });
-            const ticket = await db.answerTicket(id, answer);
-            if (ticket) {
-                const vkUser = Number(ticket.user_id) < 0;
-                const text = vkUser ? `Ответ поддержки:\n\n${answer}` : `💬 *Ответ поддержки:*\n\n${answer}`;
-                try { await tellClient(ticket.user_id, text, !vkUser); } catch (e) {}
-            }
-            res.json({ ok: true, ticket });
-        } catch (e) {
-            res.status(500).json({ error: e.message });
-        }
     });
 
     const PORT = process.env.PORT || 10000;

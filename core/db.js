@@ -104,6 +104,30 @@ async function initDB() {
       answered_at TIMESTAMP
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS support_posts (
+      id SERIAL PRIMARY KEY,
+      ticket_id INTEGER NOT NULL,
+      role TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS support_posts_ticket_idx ON support_posts (ticket_id, id)`);
+  await pool.query(`ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS client_read_at TIMESTAMP`);
+  await pool.query(`ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS staff_read_at TIMESTAMP`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS support_files (
+      id SERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL,
+      ticket_id INTEGER,
+      post_id INTEGER,
+      mime TEXT NOT NULL,
+      bytes BYTEA NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS support_files_user_idx ON support_files (user_id, created_at DESC)`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS spent INTEGER DEFAULT 0`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS gens INTEGER DEFAULT 0`);
@@ -933,7 +957,9 @@ async function createTicket(userId, username, message, source) {
 async function listTickets(status, platform, groupId) {
   const params = [];
   const parts = [];
-  if (status && status !== 'all') {
+  if (status === 'closed') {
+    parts.push(`status IN ('closed', 'answered')`);
+  } else if (status && status !== 'all') {
     params.push(status);
     parts.push(`status = $${params.length}`);
   }
@@ -972,6 +998,173 @@ async function answerTicket(id, answer) {
     [id, String(answer).slice(0, 4000)]
   );
   return res.rows[0];
+}
+
+async function supportLatestApp(userId) {
+  const res = await pool.query(
+    `SELECT * FROM support_tickets
+     WHERE user_id = $1 AND source IN ('webapp', 'vk-app')
+     ORDER BY id DESC LIMIT 1`,
+    [String(userId)]
+  );
+  return res.rows[0] || null;
+}
+
+async function supportGetTicket(id) {
+  const res = await pool.query('SELECT * FROM support_tickets WHERE id = $1', [id]);
+  return res.rows[0] || null;
+}
+
+async function supportPosts(ticketIds) {
+  const ids = (ticketIds || []).map(Number).filter((id) => id > 0);
+  if (!ids.length) return [];
+  const res = await pool.query(
+    'SELECT * FROM support_posts WHERE ticket_id = ANY($1::int[]) ORDER BY id',
+    [ids]
+  );
+  return res.rows;
+}
+
+async function supportAddPost(ticketId, role, body) {
+  const res = await pool.query(
+    'INSERT INTO support_posts (ticket_id, role, body) VALUES ($1, $2, $3) RETURNING *',
+    [ticketId, role, String(body || '').slice(0, 4000)]
+  );
+  return res.rows[0];
+}
+
+async function supportFileList(ticketIds) {
+  const ids = (ticketIds || []).map(Number).filter((id) => id > 0);
+  if (!ids.length) return [];
+  const res = await pool.query(
+    `SELECT id, user_id, ticket_id, post_id, mime, created_at
+     FROM support_files WHERE ticket_id = ANY($1::int[]) AND post_id IS NOT NULL ORDER BY id`,
+    [ids]
+  );
+  return res.rows;
+}
+
+async function supportGetFile(id) {
+  const res = await pool.query('SELECT * FROM support_files WHERE id = $1', [id]);
+  return res.rows[0] || null;
+}
+
+async function supportInsertFile({ userId, mime, bytes }) {
+  const res = await pool.query(
+    'INSERT INTO support_files (user_id, mime, bytes) VALUES ($1, $2, $3) RETURNING id, user_id, mime, created_at',
+    [String(userId), mime, bytes]
+  );
+  return res.rows[0];
+}
+
+async function supportLooseFiles(ids, userId) {
+  const list = (ids || []).map(Number).filter((id) => id > 0);
+  if (!list.length) return [];
+  const res = await pool.query(
+    `SELECT id FROM support_files
+     WHERE id = ANY($1::int[]) AND user_id = $2 AND post_id IS NULL
+       AND created_at >= NOW() - INTERVAL '1 hour'`,
+    [list, String(userId)]
+  );
+  return res.rows;
+}
+
+async function supportBindFiles(ids, userId, ticketId, postId) {
+  const list = (ids || []).map(Number).filter((id) => id > 0);
+  if (!list.length) return [];
+  const res = await pool.query(
+    `UPDATE support_files SET ticket_id = $3, post_id = $4
+     WHERE id = ANY($1::int[]) AND user_id = $2 AND post_id IS NULL
+     RETURNING id`,
+    [list, String(userId), ticketId, postId]
+  );
+  return res.rows;
+}
+
+async function supportDropFile(id, userId) {
+  await pool.query(
+    'DELETE FROM support_files WHERE id = $1 AND user_id = $2 AND post_id IS NULL',
+    [id, String(userId)]
+  );
+}
+
+async function supportCountLoose(userId) {
+  const res = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM support_files
+     WHERE user_id = $1 AND post_id IS NULL AND created_at >= NOW() - INTERVAL '1 hour'`,
+    [String(userId)]
+  );
+  return res.rows[0].n;
+}
+
+async function supportCountFilesToday(userId) {
+  const res = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM support_files
+     WHERE user_id = $1
+       AND created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')`,
+    [String(userId)]
+  );
+  return res.rows[0].n;
+}
+
+async function supportSweepFiles() {
+  await pool.query(
+    `DELETE FROM support_files WHERE post_id IS NULL AND created_at < NOW() - INTERVAL '1 hour'`
+  );
+}
+
+async function supportMarkRead(id, who) {
+  const column = who === 'staff' ? 'staff_read_at' : 'client_read_at';
+  await pool.query(`UPDATE support_tickets SET ${column} = NOW() WHERE id = $1`, [id]);
+}
+
+async function supportClose(id) {
+  const res = await pool.query(
+    `UPDATE support_tickets SET status = 'closed', answered_at = COALESCE(answered_at, NOW())
+     WHERE id = $1 AND status = 'open' RETURNING *`,
+    [id]
+  );
+  return res.rows[0] || null;
+}
+
+async function supportDigest(platform, groupId) {
+  const params = [];
+  const parts = [];
+  if (platform === 'vk') parts.push('user_id < 0');
+  if (platform === 'tg') parts.push('user_id > 0');
+  const group = String(groupId || '').replace(/\D/g, '');
+  if (group) {
+    params.push(group);
+    parts.push(`user_id IN (SELECT user_id FROM vk_member WHERE group_id = $${params.length})`);
+  }
+  const where = parts.length ? `WHERE ${parts.join(' AND ')}` : '';
+  const res = await pool.query(
+    `SELECT id, status, source, user_id, staff_read_at, created_at,
+       (SELECT MAX(created_at) FROM support_posts p WHERE p.ticket_id = support_tickets.id) AS last_at,
+       (SELECT MAX(created_at) FROM support_posts p WHERE p.ticket_id = support_tickets.id AND p.role = 'client') AS client_at
+     FROM support_tickets ${where}
+     ORDER BY id DESC LIMIT 200`,
+    params
+  );
+  return res.rows;
+}
+
+async function supportPostsAfter(ticketId, afterId) {
+  const res = await pool.query(
+    'SELECT * FROM support_posts WHERE ticket_id = $1 AND id > $2 ORDER BY id',
+    [ticketId, Number(afterId) || 0]
+  );
+  return res.rows;
+}
+
+async function supportInGroup(userId, groupId) {
+  const group = String(groupId || '').replace(/\D/g, '');
+  if (!group) return true;
+  const res = await pool.query(
+    'SELECT 1 FROM vk_member WHERE user_id = $1 AND group_id = $2 LIMIT 1',
+    [String(userId), group]
+  );
+  return res.rows.length > 0;
 }
 
 function activityGroup(groupId) {
@@ -1683,6 +1876,24 @@ module.exports = {
   rememberCommunity,
   communityOf,
   answerTicket,
+  supportLatestApp,
+  supportGetTicket,
+  supportPosts,
+  supportAddPost,
+  supportFileList,
+  supportGetFile,
+  supportInsertFile,
+  supportLooseFiles,
+  supportBindFiles,
+  supportDropFile,
+  supportCountLoose,
+  supportCountFilesToday,
+  supportSweepFiles,
+  supportMarkRead,
+  supportClose,
+  supportDigest,
+  supportPostsAfter,
+  supportInGroup,
   recordActivity,
   removeActivity,
   listVkProfiles,
