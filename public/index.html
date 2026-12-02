@@ -6398,6 +6398,7 @@ let supTimer = null;
 let supCompose = false;
 let supStick = true;
 let supGuide = false;
+let supOpen = false;
 let supDraft = '';
 const supBlob = {};
 const SUP_HELLO = 'Это поддержка НейроЯги. Напишите, что случилось, можно прикрепить скриншот. Ответим в этом чате. Инструкции — в «Справке».';
@@ -6604,11 +6605,12 @@ function paintSupportThread(dialog){
     };
   });
   bindSupportImages(log);
+  supOpen = !!(dialog && !closed);
   if (bar) bar.hidden = !showBar;
   if (closedBox) closedBox.hidden = !closed || supCompose;
-  if (end) end.hidden = !dialog || closed || supCompose;
+  if (end) end.hidden = !showBar;
   const moreBtn = document.getElementById('supmore');
-  if (moreBtn) moreBtn.hidden = !dialog || closed || supCompose;
+  if (moreBtn) moreBtn.hidden = !showBar;
   if (jump) jump.hidden = near;
   if (near) log.scrollTop = log.scrollHeight;
   supStick = false;
@@ -6712,6 +6714,11 @@ async function sendSupport(){
   }
 }
 async function closeSupport(){
+  if (!supOpen) {
+    const hint = document.getElementById('supok');
+    if (hint) hint.textContent = 'Нет открытого диалога';
+    return;
+  }
   if (!confirm('Завершить диалог?')) return;
   const ok = document.getElementById('supok');
   try {
