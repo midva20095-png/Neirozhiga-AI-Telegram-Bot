@@ -1852,6 +1852,12 @@ function startWebApp() {
         catch (e) { res.status(500).json({ error: e.message }); }
     });
 
+    app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
+        try {
+            res.json({ ok: true, analytics: await db.getAnalytics(adminPlatform(req.query.platform) || undefined, req.query.group, req.query.period) });
+        } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+    });
+
     app.get('/api/admin/users', requireAdmin, async (req, res) => {
         try {
             const q = (req.query.q || '').toString().trim();
