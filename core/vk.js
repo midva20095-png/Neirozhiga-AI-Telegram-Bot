@@ -17,7 +17,6 @@ const lesson = require('./vk-lesson');
 const share = require('./share');
 const maintenance = require('./maintenance');
 const videoWait = require('./video-wait');
-const desk = require('./support-desk');
 let gigaPlugin = null;
 try { gigaPlugin = require('../ai_plugins/gigachat_plugin'); } catch (e) {}
 
@@ -76,27 +75,8 @@ function readIncoming(update) {
         payload: parsePayload(message.payload),
         photos: messagePhotoUrls(message),
         voice: messageVoice(message),
-        kinds: attachmentKinds(message),
         messageId: Number(message.id) || 0
     };
-}
-
-function attachmentKinds(message) {
-    const list = []
-        .concat(message && message.attachments || [])
-        .concat(message && message.reply_message && message.reply_message.attachments || []);
-    const kinds = [];
-    list.forEach(item => {
-        if (!item || !item.type) return;
-        const kind = item.type === 'photo' ? 'photo'
-            : item.type === 'audio_message' ? 'voice'
-            : item.type === 'video' || item.type === 'video_message' ? 'video'
-            : item.type === 'audio' ? 'audio'
-            : item.type === 'doc' ? 'file'
-            : '';
-        if (kind && kinds.indexOf(kind) < 0) kinds.push(kind);
-    });
-    return kinds;
 }
 
 function urlsFromAttachments(list) {
@@ -552,7 +532,6 @@ async function rememberDialog(account, mode) {
     if (mode === 'audit') pendingAudit.add(key);
     if (mode === 'club') pendingClub.add(key);
     if (mode === 'admin') pendingAdmin.add(key);
-    else desk.clear(account);
     const kept = mode === 'audit' || mode === 'club' || mode === 'admin' ? mode : '';
     try { await db.setVkMode(account, kept); } catch (error) {}
 }
@@ -1917,80 +1896,26 @@ async function holdDialog(token, peerId, account, text, action, groupId, mode) {
     return sendText(token, peerId, audit.guide(), payLockKeyboard());
 }
 
-function supportFile(photoUrls, voice, kinds) {
-    const list = Array.isArray(kinds) ? kinds : [];
-    const kind = list[0] || (photoUrls && photoUrls.length ? 'photo' : voice ? 'voice' : '');
-    if (!kind) return null;
-    const url = kind === 'photo' && photoUrls && photoUrls[0]
-        ? String(photoUrls[0])
-        : (voice && voice.url ? String(voice.url) : '');
-    return { kind, url };
-}
-
-function supportBoard(state) {
-    return asBoard(desk.rows(state.step).map(row => row.map(button => textButton(button.label, { a: 'support', s: button.id }, 'secondary'))));
-}
-
-async function holdAdmin(token, peerId, account, text, action, payload, file) {
-    if (action && action !== 'admin' && action !== 'support') {
-        await sendText(token, peerId, 'Сейчас открыта поддержка. Напишите сообщение или нажмите кнопку. «Назад» возвращает меню.', supportBoard(desk.get(account) || desk.menuState()));
+async function holdAdmin(token, peerId, account, text, action) {
+    if (action && action !== 'admin') {
+        await sendText(token, peerId, 'Сейчас вы пишете администратору. Модели, оплата и остальные кнопки молчат. «Назад» возвращает меню.', payLockKeyboard());
         return;
     }
-    const choice = payload && payload.a === 'support' ? String(payload.s || '') : (action === 'support' ? '' : '');
     if (action === 'admin') {
-        let open = null;
-        try { open = await db.openTicket(account); } catch (error) {}
-        if (open) {
-            desk.markLive(account, open.id);
-            await sendText(token, peerId, 'Диалог с поддержкой открыт. Можно писать дальше.', supportBoard(desk.liveState(open.id)));
-            return;
-        }
-        desk.save(account, desk.menuState());
-        await sendText(token, peerId, desk.greeting(), supportBoard(desk.menuState()));
+        await sendText(token, peerId, 'Напишите сообщение администратору. Пока открыто это окно, модели не запускаются. «Назад» возвращает меню.', payLockKeyboard());
         return;
     }
-    const prev = desk.get(account) || desk.menuState();
-    const result = desk.apply(prev, {
-        choice,
-        text: choice ? '' : text,
-        file: file && file.kind || '',
-        ref: file && file.url ? { url: file.url } : null,
-        site: siteLink()
-    });
-    try {
-        if (result.handoff) {
-            let ticketId = result.state.ticketId || prev.ticketId;
-            if (result.handoff.kind === 'line' && ticketId) {
-                await db.addTicketPost(ticketId, 'client', result.handoff.body);
-                await tellTelegramAdmin(`Продолжение #${ticketId}\nВК ${peerId}\n${result.handoff.body}`);
-            } else {
-                const ticket = await db.createTicket(account, `vk ${peerId}`, result.handoff.body, 'vk');
-                ticketId = ticket.id;
-                await tellTelegramAdmin(`Обращение #${ticket.id}\nВК ${peerId}\n${result.handoff.body}`);
-            }
-            result.state.ticketId = ticketId;
-        }
-        if (result.close) {
-            const ticketId = result.state.ticketId || prev.ticketId;
-            if (ticketId) await db.closeTicket(ticketId);
-            desk.clear(account);
-            await rememberDialog(account, '');
-            await sendText(token, peerId, result.text, mainMenu(peerId));
-            return;
-        }
-        desk.save(account, result.state);
-    } catch (error) {
-        desk.save(account, prev);
-        await sendText(token, peerId, 'Не получилось передать. Напишите ещё раз.', supportBoard(prev));
+    const raw = String(text || '').trim();
+    if (!raw) {
+        await sendText(token, peerId, 'Напишите сообщение администратору. «Назад» возвращает меню.', payLockKeyboard());
         return;
     }
-    await sendText(token, peerId, result.text, supportBoard(result.state));
-}
-
-async function tellTelegramAdmin(text) {
+    try { await db.createTicket(account, `vk ${peerId}`, raw, 'vk-admin'); } catch (error) {}
+    const note = `Сообщение администратору из ВК ${peerId}:\n${raw.slice(0, 1500)}`;
     for (const adminId of auth.adminIds()) {
-        try { await tellTelegram(adminId, String(text || '').slice(0, 4000)); } catch (error) {}
+        try { await tellTelegram(adminId, note); } catch (error) {}
     }
+    await sendText(token, peerId, 'Сообщение ушло администратору. Ответ придёт в этот чат. Можно написать ещё. Модели молчат, пока не нажмёте «Назад».', payLockKeyboard());
 }
 
 async function holdClub(token, peerId, account, text, action, groupId) {
@@ -2008,7 +1933,7 @@ async function holdClub(token, peerId, account, text, action, groupId) {
     return true;
 }
 
-async function reply(token, peerId, account, text, payload, groupId, photoUrls, voice, kinds) {
+async function reply(token, peerId, account, text, payload, groupId, photoUrls, voice) {
     let action = menuAction(text, payload);
     if (action === 'audit' && !auditHere(groupId) && !(payload && payload.a === 'audit')) action = '';
     if (action === 'opt_cancel') {
@@ -2025,7 +1950,7 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         return goBack(token, peerId, account, groupId);
     }
     const mode = await restoreDialog(account);
-    if (mode === 'admin' && modeHolds(mode, action)) return holdAdmin(token, peerId, account, text, action, payload, supportFile(photoUrls, voice, kinds));
+    if (mode === 'admin' && modeHolds(mode, action)) return holdAdmin(token, peerId, account, text, action);
     if (modeHolds(mode, action) && auditHere(groupId)) return holdDialog(token, peerId, account, text, action, groupId, mode);
     if (await holdDonutSurvey(token, peerId, account, text, action, payload, groupId)) return;
     if (action === 'quality' || action === 'duration' || action === 'size') {
@@ -3255,7 +3180,7 @@ async function handleUpdate(token, update, groupId) {
     const bonus = catalog.getGeneral().start_bonus;
     if (isNew && bonus > 0) await db.updateBalance(account, bonus, 'Приветственный бонус');
     const photos = await completePhotos(token, incoming);
-    await reply(token, incoming.peerId, account, incoming.text, incoming.payload, groupId, photos, incoming.voice, incoming.kinds);
+    await reply(token, incoming.peerId, account, incoming.text, incoming.payload, groupId, photos, incoming.voice);
 }
 
 async function noticeGroup(accountIdValue, groupId) {

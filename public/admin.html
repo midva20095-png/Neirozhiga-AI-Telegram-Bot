@@ -83,8 +83,6 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
 .head-side{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-left:auto}
 .head-links{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .head-links a,.head-links button{width:auto;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;padding:10px 14px;font-weight:800;line-height:1.2}
-.hub{margin:0 0 12px}
-.hub a{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-weight:800;color:inherit;text-decoration:none}
 .place{font-family:Unbounded,sans-serif;font-size:18px;margin:0}
 .cover{position:fixed;inset:0;z-index:30;overflow:auto;background:rgba(5,2,12,.82);padding:16px}
 .cover .sheet{max-width:760px;margin:0 auto}
@@ -93,7 +91,6 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
 </head>
 <body>
 <h1>Админ <i>НейроЯга</i></h1>
-<p class="hub"><a href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a></p>
 <div id="dropAlarm" style="display:none"></div>
 <div class="cover" id="dropDialog" style="display:none"></div>
 <p class="note" id="intro">Вход по паролю. Дальше отдельно Telegram и каждое сообщество ВК: клиенты, баланс, модели, шаблоны, поддержка, рейтинг и донат.</p>
@@ -111,10 +108,12 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
 
 <div class="card" id="door" style="display:none">
   <h3>Куда войти</h3>
-  <p class="note">Telegram и ВКонтакте открываются отдельно.</p>
+  <p class="note">Telegram и ВКонтакте открываются отдельно. Админка сайта — в той же сетке.</p>
   <div class="door">
     <button type="button" onclick="enterPlace('tg')"><strong>Telegram</strong><span class="meta">Клиенты, модели и шаблоны</span></button>
     <button type="button" onclick="enterPlace('vk')"><strong>ВКонтакте</strong><span class="meta">Каждое сообщество отдельно</span></button>
+    <a href="https://neiroyaga-backend-production.up.railway.app/admin" target="_blank" rel="noopener"><strong>Админка сайта</strong><span class="meta">Шаблоны, клиенты и лента babayagaland.ru</span></a>
+    <a href="https://vkdonutassistantbot-production.up.railway.app/admin" target="_blank" rel="noopener"><strong>Админка второго бота</strong><span class="meta">Кафедра: кнопка «Добавить сообщество» и уроки</span></a>
   </div>
 </div>
 
@@ -136,6 +135,10 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
       <p class="note" id="placeNote"></p>
     </div>
     <div class="head-side">
+      <div class="head-links">
+        <a class="ghost" href="https://neiroyaga-backend-production.up.railway.app/admin" target="_blank" rel="noopener">Админка сайта</a>
+        <a class="ghost" href="https://vkdonutassistantbot-production.up.railway.app/admin" target="_blank" rel="noopener">Админка второго бота</a>
+      </div>
       <div class="head-links">
         <button class="ghost" type="button" id="backPlace" onclick="place==='vk'?showCommunities():showDoor()">Другой вход</button>
         <button class="ghost" type="button" onclick="logout()">Выйти</button>
@@ -2424,18 +2427,10 @@ async function loadTickets(status){
   const list = d.tickets||[];
   const ticketNote = inCommunity() ? '<p class="note">Обращения только этого сообщества.</p>' : '';
   el.innerHTML = '<div class="card"><h3>Поддержка · '+placeName()+'</h3>'+ticketNote+'<div class="row">'+
-    ['open','closed','all'].map(s=>'<button class="'+(s===status?'':'ghost')+'" onclick="loadTickets(\''+s+'\')">'+({open:'Открытые',closed:'Закрытые',all:'Все'}[s])+'</button>').join('')+'</div></div>'+
-    (list.length?list.map(t=>{
-      const posts = Array.isArray(t.posts) && t.posts.length ? t.posts : [];
-      const thread = posts.length
-        ? posts.map(p=>'<p>'+(p.role==='admin'?'<span class="note">Поддержка: </span>':p.role==='note'?'<span class="note">':'')+esc(p.body)+'</p>').join('')
-        : '<p>'+esc(t.message)+'</p>'+(t.answer?'<p class="note">Поддержка: '+esc(t.answer)+'</p>':'');
-      const live = t.status !== 'closed';
-      const box = live
-        ? '<textarea id="ans-'+t.id+'" placeholder="Ответ клиенту"></textarea><div class="row" style="margin-top:8px"><button onclick="answer('+t.id+')">Ответить</button><button class="ghost" onclick="closeTicket('+t.id+')">Закрыть диалог</button></div>'
-        : '';
-      return '<div class="card"><div class="note">#'+t.id+' · '+esc(ticketWho(t))+' · '+(live?'<span class="bad">открыт</span>':'<span class="ok">закрыт</span>')+'</div>'+thread+box+'</div>';
-    }).join(''):'<div class="card"><div class="note">Нет обращений</div></div>');
+    ['open','answered','all'].map(s=>'<button class="'+(s===status?'':'ghost')+'" onclick="loadTickets(\''+s+'\')">'+({open:'Открытые',answered:'Отвеченные',all:'Все'}[s])+'</button>').join('')+'</div></div>'+
+    (list.length?list.map(t=>'<div class="card"><div class="note">#'+t.id+' · '+esc(ticketWho(t))+' · '+(t.status==='open'?'<span class="bad">открыт</span>':'<span class="ok">отвечен</span>')+'</div>'+
+      '<p>'+esc(t.message)+'</p>'+(t.answer?('<p class="note">Ответ: '+esc(t.answer)+'</p>'):('<textarea id="ans-'+t.id+'" placeholder="Ответ клиенту"></textarea><div class="row" style="margin-top:8px"><button onclick="answer('+t.id+')">Ответить</button></div>'))+
+      '</div>').join(''):'<div class="card"><div class="note">Нет обращений</div></div>');
 }
 function ticketWho(t){
   const id = String(t.user_id);
@@ -2448,11 +2443,6 @@ async function answer(id){
   const answer = (ta&&ta.value||'').trim();
   if (!answer) return alert('Введите ответ');
   const d = await api('/api/admin/tickets/answer',{method:'POST',body:JSON.stringify({id,answer})});
-  if (d.ok) loadTickets('open'); else alert(d.error||'Ошибка');
-}
-async function closeTicket(id){
-  if (!confirm('Закрыть диалог #'+id+'?')) return;
-  const d = await api('/api/admin/tickets/close',{method:'POST',body:JSON.stringify({id})});
   if (d.ok) loadTickets('open'); else alert(d.error||'Ошибка');
 }
 
