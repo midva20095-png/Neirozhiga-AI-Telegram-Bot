@@ -196,6 +196,73 @@ body.tickets-on #section-tickets{display:flex !important;flex-direction:column;f
   .tdesk.show .ttalk{display:flex}
   .tback{display:inline-flex}
 }
+body:has(#panel[style*="block"]){display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;column-gap:18px;row-gap:8px;max-width:1360px;height:100vh;margin:0 auto;padding:16px 20px 24px;background:#090512;align-items:start;overflow:hidden}
+body:has(#panel[style*="block"])::before{content:"";grid-column:1;grid-row:1 / -1;border-radius:20px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+body:has(#panel[style*="block"]) > #dropAlarm{grid-column:1 / -1;grid-row:1;position:relative;top:auto}
+body:has(#panel[style*="block"]) > h1{grid-column:1;grid-row:2;margin:0;padding:16px 16px 0;font-size:26px;line-height:1.15}
+body:has(#panel[style*="block"]) #panel{display:contents !important}
+body:has(#panel[style*="block"]) .head{display:contents}
+body:has(#panel[style*="block"]) .head > div:first-child{grid-column:1;grid-row:3;min-width:0;padding:8px 16px 0}
+body:has(#panel[style*="block"]) > #gate{grid-column:1;grid-row:4;width:auto;margin:0 12px}
+body:has(#panel[style*="block"]) #tabs{grid-column:1;grid-row:5;align-self:stretch;min-height:0}
+body:has(#panel[style*="block"]) .head-side{grid-column:1;grid-row:6;flex-direction:column;align-items:stretch;margin:0;padding:4px 12px 14px;gap:8px}
+body:has(#panel[style*="block"]) [id^="section-"]{grid-column:2;grid-row:2 / -1;min-width:0;align-self:stretch;min-height:0;overflow:auto}
+body:has(#panel[style*="block"]) .place{display:inline-flex;max-width:100%;padding:3px 10px;border-radius:999px;background:rgba(157,78,221,.22);border:1px solid rgba(157,78,221,.45);font-size:13px}
+body:has(#panel[style*="block"]) #placeNote{white-space:normal;margin:8px 0 0}
+body:has(#panel[style*="block"]) #gate.card{padding:10px 12px;margin-bottom:0;border-radius:14px;background:rgba(255,255,255,.04);box-shadow:inset 0 1px 0 rgba(255,255,255,.1);overflow:visible}
+body:has(#panel[style*="block"]) #gate .gate-row{flex-direction:column;align-items:stretch;gap:8px}
+body:has(#panel[style*="block"]) #gateNote{font-size:12px;line-height:1.35}
+body:has(#panel[style*="block"]) .switch{width:100%;justify-content:space-between}
+body:has(#panel[style*="block"]) .head-links{flex-direction:column;align-items:stretch}
+body:has(#panel[style*="block"]) .head-links a,body:has(#panel[style*="block"]) .head-links button{width:100%;justify-content:flex-start}
+body:has(#panel[style*="block"]) #tabs{display:flex;flex-direction:column;flex-wrap:nowrap;overflow:auto;white-space:normal;gap:4px;margin:0;padding:8px 10px;background:transparent;border:0;border-radius:0}
+body:has(#panel[style*="block"]) #tabs button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;justify-content:flex-start;padding:9px 10px}
+body:has(#panel[style*="block"]) #tabs button::before{content:"";width:18px;height:18px;flex:0 0 auto;background:center / 18px no-repeat}
+body:has(#panel[style*="block"]) #tabs .count{margin-left:auto}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('home')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Cpath d='M4 10.5 12 4l8 6.5V20H4z'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('stats')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M5 19V11M10 19V6M15 19V9M20 19V13'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('rate')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='m12 3 2.2 4.6L19 8.2l-3.5 3.4.8 4.9L12 14.8 7.7 16.5l.8-4.9L5 8.2l4.8-.6z'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('shop')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Cpath d='M6 8h12l-1 12H7z'/%3E%3Cpath d='M9 8V6a3 3 0 0 1 6 0v2'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('donut')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Ccircle cx='12' cy='12' r='2.4'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('assist')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='9' cy='9' r='3'/%3E%3Ccircle cx='16' cy='10' r='2.2'/%3E%3Cpath d='M4.5 18.5c.6-2.3 2.5-3.7 4.5-3.7s3.9 1.4 4.5 3.7M14.2 15c1.2-.4 2.4-.3 3.5.7 1 .9 1.3 2 1.5 3'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('users')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='8' r='3'/%3E%3Cpath d='M5.5 19c.8-2.6 3.2-4 6.5-4s5.7 1.4 6.5 4'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('ban')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cpath d='m8 16 8-8'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('tpl')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 3v3M12 18v3M4 12H1M23 12h-3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('models')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Crect x='7' y='7' width='10' height='10' rx='2'/%3E%3Cpath d='M12 3v4M12 17v4M3 12h4M17 12h4'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('packages')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M12 3 20 7.5v9L12 21 4 16.5v-9z'/%3E%3Cpath d='M12 12 20 7.5M12 12v9M12 12 4 7.5'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('tickets')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M5 6h14v9H8l-3 3z'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('broadcast')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M4 12 20 5l-6 14-2.2-4.6z'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('journal')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Cpath d='M7 4h10v16H7zM10 8h4M10 12h4M10 16h3'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) #tabs button[onclick*="go('settings')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.8 5.8l1.8 1.8M16.4 16.4l1.8 1.8M18.2 5.8l-1.8 1.8M7.6 16.4l-1.8 1.8'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) [id^="section-"] .card{background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.025));border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 12px 28px rgba(0,0,0,.28)}
+.grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.stat{position:relative;overflow:hidden;min-height:96px;padding:14px 14px 14px 64px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:radial-gradient(120px 80px at 100% 0%,rgba(157,78,221,.28),transparent 70%),rgba(255,255,255,.03);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.stat .n{font-size:28px;font-weight:700}
+.stat::before{content:"";position:absolute;left:14px;top:16px;width:36px;height:36px;border-radius:12px;background:rgba(157,78,221,.24) center / 18px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M5 19V11M10 19V6M15 19V9M20 19V13'/%3E%3C/svg%3E")}
+.stat:nth-child(3n+2)::before{background-color:rgba(255,0,127,.18);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='8' r='3'/%3E%3Cpath d='M5.5 19c.8-2.6 3.2-4 6.5-4s5.7 1.4 6.5 4'/%3E%3C/svg%3E")}
+.stat:nth-child(3n)::before{background-color:rgba(16,185,129,.18);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cpath d='M12 8v8M9.5 10.5c.6-1 1.6-1.5 2.5-1.5 1.6 0 2.5 1 2.5 2s-.8 1.8-2.5 2-2.5.8-2.5 2 1 2 2.5 2c1 0 1.9-.5 2.4-1.4'/%3E%3C/svg%3E")}
+body:has(#panel[style*="block"]) input,body:has(#panel[style*="block"]) select,body:has(#panel[style*="block"]) textarea{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.12);transition:border-color .2s,box-shadow .2s}
+body:has(#panel[style*="block"]) input:focus,body:has(#panel[style*="block"]) select:focus,body:has(#panel[style*="block"]) textarea:focus{border-color:#9d4edd;box-shadow:0 0 0 3px rgba(157,78,221,.28)}
+body:has(#panel[style*="block"]) tbody tr:hover td{background:rgba(157,78,221,.1)}
+body.tickets-on:has(#panel[style*="block"]){height:100dvh;max-height:100dvh;min-height:0;overflow:hidden;padding:12px 16px}
+body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden}
+@media(max-width:767px){
+  body:has(#panel[style*="block"]){display:flex;flex-direction:column;max-width:none;height:auto;overflow:auto;padding:12px}
+  body:has(#panel[style*="block"])::before{display:none}
+  body:has(#panel[style*="block"]) #panel{display:flex !important;flex-direction:column;min-width:0}
+  body:has(#panel[style*="block"]) .head{display:flex;flex-wrap:wrap;overflow:visible;margin:0 0 8px;padding:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:16px}
+  body:has(#panel[style*="block"]) .head > div:first-child{flex:1 0 100%;padding:0}
+  body:has(#panel[style*="block"]) .head-side{flex-direction:row;margin:8px 0 0;padding:0;width:100%;overflow-x:auto}
+  body:has(#panel[style*="block"]) .head-links{flex-direction:row}
+  body:has(#panel[style*="block"]) .head-links a,body:has(#panel[style*="block"]) .head-links button{width:auto}
+  body:has(#panel[style*="block"]) > #gate{width:100%;margin:0 0 8px}
+  body:has(#panel[style*="block"]) [id^="section-"]{overflow:visible;max-height:none}
+  body:has(#panel[style*="block"]) #tabs{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;width:100%;margin:0 0 12px;padding:6px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:14px}
+  body:has(#panel[style*="block"]) #tabs button{width:auto;flex:0 0 auto}
+  body:has(#panel[style*="block"]) [id^="section-"]{width:100%}
+  body.tickets-on:has(#panel[style*="block"]){display:flex;height:100dvh;overflow:hidden}
+  body.tickets-on #section-tickets{flex:1}
+}
 </style>
 </head>
 <body>
