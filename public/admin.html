@@ -92,6 +92,8 @@ details summary{cursor:pointer;color:var(--mut);font-weight:700}
 .actions{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .actions button{width:100%}
 .actions button:last-child{background:transparent;border:1px solid rgba(255,255,255,.16);box-shadow:none;color:#a79cc4;border-radius:12px}
+a.backhub{display:inline-flex;align-items:center;width:auto;margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:transparent;box-shadow:none;color:#a79cc4;font-weight:800;line-height:1.2;text-decoration:none;white-space:nowrap}
+a.backhub:hover{border-color:rgba(255,0,127,.75);color:#f3efff}
 body:not(:has(#panel[style*="block"])){min-height:100vh;display:flex;flex-direction:column;justify-content:safe center;background:#090512;max-width:none;padding:24px 16px}
 body:not(:has(#panel[style*="block"])) > #gate,
 body:not(:has(#panel[style*="block"])) > #door,
@@ -213,12 +215,14 @@ body.tickets-on #section-tickets{display:flex !important;flex-direction:column;f
 </div>
 
 <div class="card" id="login">
+  <a class="backhub" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
   <div class="secret"><input id="pass" type="password" placeholder="Пароль администратора" autocomplete="current-password"><button type="button" class="eye" aria-label="Показать пароль" tabindex="-1"></button></div>
   <button type="button" onclick="login()">Войти</button>
   <p id="lerr" class="bad"></p>
 </div>
 
 <div class="card" id="door" style="display:none">
+  <a class="backhub" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
   <h3>Куда войти</h3>
   <p class="note">Telegram и ВКонтакте открываются отдельно.</p>
   <div class="door">
@@ -228,6 +232,7 @@ body.tickets-on #section-tickets{display:flex !important;flex-direction:column;f
 </div>
 
 <div class="card" id="communities" style="display:none">
+  <a class="backhub" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
   <h3>Сообщество</h3>
   <p class="note">Откроется кабинет только этого сообщества.</p>
   <div class="homes" id="communityDoor"></div>
