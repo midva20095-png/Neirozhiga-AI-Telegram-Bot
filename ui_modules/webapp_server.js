@@ -1861,7 +1861,13 @@ function startWebApp() {
     app.get('/api/admin/users', requireAdmin, async (req, res) => {
         try {
             const q = (req.query.q || '').toString().trim();
-            const onlyBlocked = req.query.blocked === '1';
+            const blocked = req.query.blocked === '1' ? 'blocked' : req.query.blocked === '0' ? 'blocked = false' : '';
+            const balance = req.query.balance === 'plus' ? 'balance > 0' : req.query.balance === 'zero' ? 'balance <= 0' : '';
+            const seen = req.query.seen === '1' ? "last_seen >= NOW() - INTERVAL '1 day'"
+                : req.query.seen === '7' ? "last_seen >= NOW() - INTERVAL '7 days'"
+                : req.query.seen === '30' ? "last_seen >= NOW() - INTERVAL '30 days'"
+                : req.query.seen === 'idle' ? "(last_seen IS NULL OR last_seen < NOW() - INTERVAL '30 days')"
+                : '';
             const platform = adminPlatform(req.query.platform);
             const group = String(req.query.group || '').replace(/\D/g, '');
             const digits = q.replace(/\D/g, '');
@@ -1877,12 +1883,13 @@ function startWebApp() {
                 params.push(group);
                 groupSql = ` AND user_id IN (SELECT user_id FROM vk_member WHERE group_id = $${params.length})`;
             }
+            const extra = [blocked, balance, seen].filter(Boolean).map(part => ` AND ${part}`).join('');
             const result = await db.pool.query(
                 `SELECT user_id::text AS user_id, username, balance, current_model, blocked, gens, spent, created_at, last_seen, vk_group::text AS vk_group,
                         COALESCE((SELECT string_agg(m.group_id::text, ',' ORDER BY m.seen_at DESC) FROM vk_member m WHERE m.user_id = users.user_id), '') AS groups
                  FROM users
-                 WHERE ${search} ${gate}${groupSql}${onlyBlocked ? ' AND blocked' : ''}
-                 ORDER BY last_seen DESC NULLS LAST LIMIT ${onlyBlocked ? 200 : 100}`,
+                 WHERE ${search} ${gate}${groupSql}${extra}
+                 ORDER BY last_seen DESC NULLS LAST LIMIT ${blocked === 'blocked' ? 200 : 100}`,
                 params
             );
             res.json({ users: result.rows });
@@ -1940,6 +1947,17 @@ function startWebApp() {
             res.json({ ok: true });
         } catch (e) {
             res.status(400).json({ error: e.message });
+        }
+    });
+
+    app.get('/api/admin/broadcast/audience', requireAdmin, async (req, res) => {
+        try {
+            const platform = adminPlatform(req.query.platform) || 'tg';
+            const total = await db.listUserIds(platform, {});
+            const subscribers = platform === 'vk' ? await db.listUserIds(platform, { mail: true }) : total;
+            res.json({ ok: true, total: total.length, subscribers: subscribers.length });
+        } catch (e) {
+            res.status(500).json({ ok: false, error: e.message });
         }
     });
 

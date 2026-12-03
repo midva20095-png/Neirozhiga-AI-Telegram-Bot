@@ -1127,6 +1127,15 @@ async function supportClose(id) {
   return res.rows[0] || null;
 }
 
+async function supportReopen(id) {
+  const res = await pool.query(
+    `UPDATE support_tickets SET status = 'open'
+     WHERE id = $1 AND status IN ('closed', 'answered') RETURNING *`,
+    [id]
+  );
+  return res.rows[0] || null;
+}
+
 async function supportDigest(platform, groupId) {
   const params = [];
   const parts = [];
@@ -1432,8 +1441,8 @@ async function getAnalytics(platform, groupId, period) {
       regs: regMap.get(label) || 0,
       gens: genMap.get(label) || 0,
     })),
-    payers: payers.rows.map(row => ({ title: row.name || row.id, rub: row.rub, count: row.n })),
-    activeClients: busy.rows.map(row => ({ title: row.name || row.id, count: row.n, credits: row.credits })),
+    payers: payers.rows.map(row => ({ id: row.id, title: row.name || row.id, rub: row.rub, count: row.n })),
+    activeClients: busy.rows.map(row => ({ id: row.id, title: row.name || row.id, count: row.n, credits: row.credits })),
   };
 }
 
@@ -2058,6 +2067,7 @@ module.exports = {
   supportSweepFiles,
   supportMarkRead,
   supportClose,
+  supportReopen,
   supportDigest,
   supportPostsAfter,
   supportInGroup,

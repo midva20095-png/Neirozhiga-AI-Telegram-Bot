@@ -107,6 +107,12 @@ function memoryDb() {
             row.answered_at = now();
             return row;
         },
+        async supportReopen(id) {
+            const row = state.tickets.find((item) => item.id === Number(id) && (item.status === 'closed' || item.status === 'answered'));
+            if (!row) return null;
+            row.status = 'open';
+            return row;
+        },
         async supportDigest(platform, groupId) {
             const group = String(groupId || '').replace(/\D/g, '');
             return state.tickets.filter((item) => {
@@ -232,6 +238,11 @@ test('админ завершает открытый диалог из бота 
         assert.equal(done.data.tickets.some((item) => item.id === bot.id && item.status === 'closed'), true);
         const again = await call(base, 'POST', '/api/admin/tickets/close', { id: bot.id }, { 'x-admin': '1' });
         assert.equal(again.status, 400);
+        const reopened = await call(base, 'POST', '/api/admin/tickets/reopen', { id: bot.id }, { 'x-admin': '1' });
+        assert.equal(reopened.status, 200);
+        assert.equal(bot.status, 'open');
+        const back = await call(base, 'GET', '/api/admin/tickets?status=open&platform=vk', null, { 'x-admin': '1' });
+        assert.equal(back.data.tickets.some((item) => item.id === bot.id && item.status === 'open'), true);
     } finally {
         await new Promise((resolve) => server.close(resolve));
     }
