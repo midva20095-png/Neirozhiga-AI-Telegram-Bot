@@ -478,6 +478,21 @@ function router(deps) {
         }
     });
 
+    routes.post('/api/admin/tickets/reopen', deps.requireAdmin, async (req, res) => {
+        try {
+            const id = Number(req.body && req.body.id);
+            const ticket = id ? await db.supportGetTicket(id) : null;
+            if (!ticket || !isClosedStatus(ticket.status)) {
+                return res.status(400).json({ error: 'Нет закрытого диалога' });
+            }
+            const opened = await db.supportReopen(ticket.id);
+            if (!opened) return res.status(400).json({ error: 'Нет закрытого диалога' });
+            res.json({ ok: true });
+        } catch (error) {
+            res.status(500).json({ error: error.message });
+        }
+    });
+
     return routes;
 }
 

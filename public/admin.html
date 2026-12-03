@@ -163,15 +163,26 @@ body.tickets-on #section-tickets{display:flex !important;flex-direction:column;f
 .tdot{width:8px;height:8px;border-radius:50%;background:#ff2d95;flex:0 0 auto}
 .tempty{color:var(--mut);text-align:center;padding:28px 12px}
 .ttalk{position:relative}
-.thead{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--line)}
-.thead .who{flex:1;min-width:0}
+.thead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--line)}
+.thead .who{flex:1 1 140px;min-width:0}
 .thead b,.thead span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .thead span{color:var(--mut);font-size:12px}
+.thead-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-left:auto}
 .tback{width:auto;flex:0 0 auto;background:transparent;border:1px solid var(--line);color:inherit;padding:6px 10px;font-size:13px;white-space:nowrap}
-.tclose{width:auto;flex:0 0 auto;margin:0;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:800;line-height:1.2;white-space:nowrap;color:#f3efff;background:linear-gradient(180deg,rgba(157,78,221,.42),rgba(255,0,127,.22));border:1px solid rgba(255,0,127,.65);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 18px rgba(157,78,221,.45)}
+.tclose,.tclient,.treopen{width:auto;flex:0 0 auto;margin:0;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:800;line-height:1.2;white-space:nowrap}
+.tclose{color:#f3efff;background:linear-gradient(180deg,rgba(157,78,221,.42),rgba(255,0,127,.22));border:1px solid rgba(255,0,127,.65);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 18px rgba(157,78,221,.45)}
 .tclose:hover{border-color:#ff007f;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 0 22px rgba(255,0,127,.55)}
-.tshut{flex:0 0 auto;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:800;line-height:1.2;white-space:nowrap;color:#ffb3c7;background:rgba(255,80,120,.14);border:1px solid rgba(255,80,120,.5)}
+.tclient,.treopen{color:#f3efff;background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(157,78,221,.2));border:1px solid rgba(157,78,221,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 14px rgba(157,78,221,.28)}
+.treopen{background:linear-gradient(180deg,rgba(0,212,255,.2),rgba(157,78,221,.22));border-color:rgba(0,212,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 16px rgba(0,212,255,.28)}
 .tback{display:none}
+button.aslink{background:transparent;border:0;border-radius:0;padding:0;box-shadow:none;color:#f3efff;font-weight:700;text-align:left;text-decoration:underline;text-underline-offset:3px}
+button.aslink:hover{color:#ff7ad9}
+.dirty{position:sticky;top:0;z-index:3;margin:0 0 12px;padding:10px 14px;border-radius:999px;border:1px solid rgba(255,176,32,.7);background:linear-gradient(180deg,rgba(255,176,32,.28),rgba(255,45,149,.14));color:#ffe7b0;font-weight:800;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 0 18px rgba(255,176,32,.32)}
+.dirty[hidden]{display:none}
+.ufilters,.tplbar{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
+.ufilters .kicker{margin-top:0}
+.bpreview{margin-top:12px;padding:14px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.025));box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.bpreview .btext{white-space:pre-wrap;word-break:break-word;margin-top:8px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);min-height:48px}
 .tlog{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
 .tlog .bubble{max-width:78%;padding:10px 12px;border-radius:16px;white-space:pre-wrap;word-break:break-word}
 .tlog .bubble.me{margin-left:auto;background:linear-gradient(135deg,#b366ff,#ff2d95);color:#fff;border-bottom-right-radius:6px}
@@ -202,7 +213,7 @@ body.tickets-on #section-tickets{display:flex !important;flex-direction:column;f
   .tdesk.show .tlist{display:none}
   .tdesk.show .ttalk{display:flex}
   .tback{display:inline-flex}
-  .tclose{padding:7px 10px;font-size:12px}
+  .tclose,.tclient,.treopen{padding:7px 10px;font-size:12px}
 }
 body:has(#panel[style*="block"]){display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr);column-gap:18px;row-gap:8px;max-width:1360px;height:100vh;margin:0 auto;padding:16px 20px 24px;background:#090512;align-items:start;overflow:hidden}
 body:has(#panel[style*="block"])::before{content:"";grid-column:1;grid-row:1 / -1;border-radius:20px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
@@ -391,10 +402,14 @@ let ticketScope = '';
 let ticketTail = 0;
 let ticketOpenStatus = '';
 let ticketFiles = [];
+const ticketDrafts = {};
 const ticketBlob = {};
 let assistWatch = 0;
 let users=[], templates=[], modelsData=[], groupsData={}, providersData={}, packagesData=[], generalData={};
 let usersQuery = '';
+let userBalance = '';
+let userBlocked = '';
+let userSeen = '';
 let openUserId = '';
 const KINDNAME = {sys:'система', pay:'оплата', kie:'Kie', gen:'сбой', tpl:'шаблон'};
 let tplEdit = null, tplImage = '', tplImageTouched = false, modelsMsg = '';
@@ -1960,6 +1975,17 @@ function statsChart(rows){
 function statsTable(title, rows, heads, cells){
   return '<div class="card"><h3>'+title+'</h3>'+(rows.length ? '<table><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(cells).join('')+'</table>' : '<p class="note">Пока пусто</p>')+'</div>';
 }
+function clientStatCell(row){
+  const title = esc(row.title);
+  if (!row.id) return title;
+  return '<button type="button" class="aslink" data-client="'+esc(row.id)+'">'+title+'</button>';
+}
+function openClientCard(id){
+  if (cur === 'tickets' && ticketPick) stashTicketDraft(ticketPick);
+  openUserId = String(id || '');
+  if (!openUserId) return;
+  go('users');
+}
 async function loadStats(){
   const el = document.getElementById('section-stats');
   el.innerHTML = '<div class="card">Загрузка…</div>';
@@ -1990,12 +2016,13 @@ async function loadStats(){
       statsTable('Модели', a.models||[], ['Модель','Запусков','Кредитов'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
       '</div><div class="grid">'+
       statsTable('Шаблоны', a.templates||[], ['Шаблон','Запусков','Кредитов'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
-      statsTable('Кто платит', a.payers||[], ['Клиент','Сумма','Оплат'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.rub+' ₽</td><td>'+row.count+'</td></tr>')+
+      statsTable('Кто платит', a.payers||[], ['Клиент','Сумма','Оплат'], row => '<tr><td>'+clientStatCell(row)+'</td><td>'+row.rub+' ₽</td><td>'+row.count+'</td></tr>')+
       '</div>'+
-      statsTable('Кто чаще генерирует', a.activeClients||[], ['Клиент','Запусков','Кредитов'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
+      statsTable('Кто чаще генерирует', a.activeClients||[], ['Клиент','Запусков','Кредитов'], row => '<tr><td>'+clientStatCell(row)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
       '<div class="card"><h3>За всё время</h3><div class="grid">'+
       life.map(c=>'<div class="stat"><div class="n">'+(c[1]??0)+'</div><div class="l">'+c[0]+'</div></div>').join('')+'</div></div>';
     el.querySelectorAll('[data-period]').forEach(b => { b.onclick = () => { statsPeriod = b.getAttribute('data-period'); loadStats(); }; });
+    el.querySelectorAll('[data-client]').forEach(b => { b.onclick = () => openClientCard(b.getAttribute('data-client')); });
   }catch(e){ el.innerHTML = failCard(e.message, 'loadStats()'); }
 }
 
@@ -2039,12 +2066,19 @@ function whenAt(value){
   if (Number.isNaN(date.getTime())) return '—';
   return date.toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
 }
+function userPills(group, current, items){
+  return '<div class="periods" data-uf="'+group+'">'+items.map(item =>
+    '<button type="button" data-v="'+item[0]+'"'+(current===item[0]?' class="on"':'')+'>'+item[1]+'</button>').join('')+'</div>';
+}
 async function loadUsers(q){
   const el = document.getElementById('section-users');
   usersQuery = q || '';
   let d;
   try {
-    d = await api('/api/admin/users?platform='+place+'&q='+encodeURIComponent(usersQuery)+groupQuery());
+    const filters = (userBalance ? '&balance='+encodeURIComponent(userBalance) : '')+
+      (userBlocked ? '&blocked='+encodeURIComponent(userBlocked) : '')+
+      (userSeen ? '&seen='+encodeURIComponent(userSeen) : '');
+    d = await api('/api/admin/users?platform='+place+'&q='+encodeURIComponent(usersQuery)+filters+groupQuery());
   } catch (e) {
     el.innerHTML = failCard(e.message, 'loadUsers(\'\')');
     return;
@@ -2061,6 +2095,9 @@ async function loadUsers(q){
   el.innerHTML =
     '<div class="card" id="uedit" style="display:none"></div>'+
     '<div class="card"><h3>Клиенты · '+placeName()+'</h3>'+scopeNote+'<div class="row"><input id="q" placeholder="'+hint+'" value="'+esc(usersQuery)+'"><button type="button" id="userSearch">Найти</button></div>'+
+    '<div class="ufilters"><div class="kicker">Баланс</div>'+userPills('balance', userBalance, [['','Все'],['plus','Есть кредиты'],['zero','Ноль']])+
+    '<div class="kicker">Чёрный список</div>'+userPills('block', userBlocked, [['','Все'],['1','В списке'],['0','Не в списке']])+
+    '<div class="kicker">Последний визит</div>'+userPills('seen', userSeen, [['','Все'],['1','Сутки'],['7','7 дней'],['30','30 дней'],['idle','Давно']])+'</div>'+
     '<table><tr><th>Откуда</th><th>Номер</th><th>Имя</th><th>Баланс</th><th>Модель</th><th>Ген.</th><th>Статус</th><th></th></tr>'+
     users.map(u=>{
       const who = clientWho(u);
@@ -2072,6 +2109,18 @@ async function loadUsers(q){
   const field = document.getElementById('q');
   if (search) search.onclick = () => loadUsers(field.value);
   if (field) field.onkeydown = event => { if (event.key === 'Enter') loadUsers(field.value); };
+  el.querySelectorAll('[data-uf]').forEach(box => {
+    box.querySelectorAll('button').forEach(btn => {
+      btn.onclick = () => {
+        const value = btn.getAttribute('data-v') || '';
+        const key = box.getAttribute('data-uf');
+        if (key === 'balance') userBalance = value;
+        if (key === 'block') userBlocked = value;
+        if (key === 'seen') userSeen = value;
+        loadUsers((document.getElementById('q') || {}).value || usersQuery);
+      };
+    });
+  });
   el.querySelectorAll('[data-open]').forEach(button => {
     button.onclick = () => editUser(button.getAttribute('data-open'));
   });
@@ -2353,6 +2402,54 @@ function modeBlock(model, selectedQuality, selectedDuration){
   }
   return html;
 }
+let tplQuery = '';
+let tplView = 'all';
+function tplMatches(t){
+  if (tplView === 'hidden' && t.active) return false;
+  if (tplView === 'tg' && t.audience !== 'tg') return false;
+  if (tplView === 'vk' && t.audience !== 'vk') return false;
+  const q = tplQuery.trim().toLowerCase();
+  return !q || String(t.title || '').toLowerCase().indexOf(q) >= 0;
+}
+function tplCardHtml(t){
+  const src = safeImg(t.image);
+  const saved = modelsData.find(m=>m.key===t.model);
+  const from = saved ? serviceName(saved.provider) : 'модель не из списка';
+  const picked = saved && (saved.qualities||[]).find(x=>x.id===t.quality);
+  const mode = picked ? ' · '+picked.name : (t.duration ? ' · '+t.duration+' сек' : '');
+  const where = t.audience==='vk' ? 'Только ВК' : t.audience==='tg' ? 'Только Telegram' : 'Оба чата';
+  const channelLink = t.link ? (place==='vk' ? '<div class="note">Ссылка открывает этот шаблон в приложении ВК.</div>' : '')+'<div class="note tpl-link">'+esc(t.link)+'</div>' : '';
+  const share = (t.link ? '<button class="ghost" type="button" data-admin-copy="'+esc(t.link)+'">Копировать ссылку</button>' : '')+(t.audience==='vk' ? '' : '<button class="ghost" onclick="tplChannel('+t.id+')">В канал</button>');
+  const themes = String(t.topics||'').trim();
+  return '<div class="acard'+(t.active?'':' off')+'">'+(src?'<img src="'+esc(src)+'" alt="">':'<div class="ph"></div>')+
+    '<div class="abody"><b>'+esc(t.title)+'</b><div><em>'+t.cost+' кр.</em></div><div class="note">'+esc(themes||'без категории')+' · '+esc(where)+' · '+esc(from)+' · '+esc((saved&&saved.name)||t.model||'')+esc(mode)+(t.active?'':' · скрыт')+'</div>'+
+    channelLink+
+    '<div class="tpl-actions"><button class="ghost" onclick="editTpl('+t.id+')">Править</button>'+
+    '<button class="ghost" onclick="toggleTpl('+t.id+')">'+(t.active?'Скрыть':'Показать')+'</button>'+
+    share+
+    '<button class="danger" onclick="delTpl('+t.id+')">Удалить</button></div></div></div>';
+}
+function tplGalleryHtml(){
+  if (!templates.length) return '<p class="note">Пока пусто. Загрузите фото, напишите название и нажмите «Добавить шаблон в кабинет».</p>';
+  const shown = templates.filter(tplMatches);
+  if (!shown.length) return '<p class="note">Ничего не найдено.</p>';
+  return '<div class="agallery">'+shown.map(tplCardHtml).join('')+'</div>';
+}
+function bindTplCopy(root){
+  (root || document).querySelectorAll('[data-admin-copy]').forEach(function(button){
+    button.onclick = function(){
+      const url = button.getAttribute('data-admin-copy') || '';
+      if (!url) return;
+      navigator.clipboard.writeText(url).then(function(){ alert('Ссылка скопирована:\n'+url); }).catch(function(){ prompt('Ссылка на шаблон', url); });
+    };
+  });
+}
+function paintTplGallery(){
+  const box = document.getElementById('tplGallery');
+  if (!box) return;
+  box.innerHTML = tplGalleryHtml();
+  bindTplCopy(box);
+}
 async function loadTpl(){
   const el = document.getElementById('section-tpl');
   if (!modelsData.length || !Object.keys(providersData).length) {
@@ -2412,30 +2509,18 @@ async function loadTpl(){
     (editing?'<button class="ghost" type="button" onclick="newTpl()">Отмена</button>':'')+'</div></div>'+
     '<div class="card"><h3>Категории</h3>'+topicCatalog()+'</div>'+
     '<div class="card"><h3>Шаблоны</h3><p class="note">'+templates.length+' всего. Список один и для Telegram, и для ВК. Метка на карточке показывает, где шаблон виден человеку. Новый шаблон по умолчанию открыт в обоих чатах.</p>'+
-    (templates.length ? '<div class="agallery">'+templates.map(t=>{
-      const src = safeImg(t.image);
-      const saved = modelsData.find(m=>m.key===t.model);
-      const from = saved ? serviceName(saved.provider) : 'модель не из списка';
-      const picked = saved && (saved.qualities||[]).find(x=>x.id===t.quality);
-      const mode = picked ? ' · '+picked.name : (t.duration ? ' · '+t.duration+' сек' : '');
-      const where = t.audience==='vk' ? 'Только ВК' : t.audience==='tg' ? 'Только Telegram' : 'Оба чата';
-      const channelLink = t.link ? (place==='vk' ? '<div class="note">Ссылка открывает этот шаблон в приложении ВК.</div>' : '')+'<div class="note tpl-link">'+esc(t.link)+'</div>' : '';
-      const share = (t.link ? '<button class="ghost" type="button" data-admin-copy="'+esc(t.link)+'">Копировать ссылку</button>' : '')+(t.audience==='vk' ? '' : '<button class="ghost" onclick="tplChannel('+t.id+')">В канал</button>');
-      const themes = String(t.topics||'').trim();
-      return '<div class="acard'+(t.active?'':' off')+'">'+(src?'<img src="'+esc(src)+'" alt="">':'<div class="ph"></div>')+
-        '<div class="abody"><b>'+esc(t.title)+'</b><div><em>'+t.cost+' кр.</em></div><div class="note">'+esc(themes||'без категории')+' · '+esc(where)+' · '+esc(from)+' · '+esc((saved&&saved.name)||t.model||'')+esc(mode)+(t.active?'':' · скрыт')+'</div>'+
-        channelLink+
-        '<div class="tpl-actions"><button class="ghost" onclick="editTpl('+t.id+')">Править</button>'+
-        '<button class="ghost" onclick="toggleTpl('+t.id+')">'+(t.active?'Скрыть':'Показать')+'</button>'+
-        share+
-        '<button class="danger" onclick="delTpl('+t.id+')">Удалить</button></div></div></div>';
-    }).join('')+'</div>' : '<p class="note">Пока пусто. Загрузите фото, напишите название и нажмите «Добавить шаблон в кабинет».</p>')+
-    '</div>';
-  document.querySelectorAll('[data-admin-copy]').forEach(function(button){
-    button.onclick = function(){
-      const url = button.getAttribute('data-admin-copy') || '';
-      if (!url) return;
-      navigator.clipboard.writeText(url).then(function(){ alert('Ссылка скопирована:\n'+url); }).catch(function(){ prompt('Ссылка на шаблон', url); });
+    '<div class="tplbar"><input id="tplFind" placeholder="Поиск по названию" value="'+esc(tplQuery)+'">'+
+    '<div class="periods" id="tplViews">'+[['all','Все'],['hidden','Скрытые'],['tg','Только Telegram'],['vk','Только ВК']].map(item =>
+      '<button type="button" data-view="'+item[0]+'"'+(tplView===item[0]?' class="on"':'')+'>'+item[1]+'</button>').join('')+
+    '</div></div><div id="tplGallery"></div></div>';
+  paintTplGallery();
+  const tplFind = document.getElementById('tplFind');
+  if (tplFind) tplFind.oninput = function(){ tplQuery = tplFind.value; paintTplGallery(); };
+  document.querySelectorAll('#tplViews button').forEach(function(btn){
+    btn.onclick = function(){
+      tplView = btn.getAttribute('data-view') || 'all';
+      document.querySelectorAll('#tplViews button').forEach(function(item){ item.classList.toggle('on', item === btn); });
+      paintTplGallery();
     };
   });
   const file = document.getElementById('tfile');
@@ -2593,7 +2678,7 @@ async function loadModels(){
   const lead = place==='vk'
     ? 'Галочка включает модель только в чате и кабинете ВК. Цена общая с Telegram: если изменить её здесь, она изменится и там. Выключение в Telegram эту галочку само не снимает.'
     : 'Галочка включает модель в Telegram. Во ВК включение отдельное: его меняют, войдя в админку ВКонтакте. Цена общая для обоих чатов.';
-  let html = '<div class="card"><h3>Модели · '+placeName()+'</h3><p class="note">'+lead+' Если сервис упал, нажмите «Выключить» у его блока и сохраните. 0 — бесплатно. У моделей с режимами цена задаёт базовый запуск. Для GigaChat поле «В день» — потолок, пустое поле снимает лимит.</p><p class="note">Kie сейчас '+(d.kie?'<b class="ok">подключён</b>.':'<b class="bad">без ключа</b>, раздел и так скрыт.')+'</p>'+(modelsMsg?'<p class="ok">'+esc(modelsMsg)+'</p>':'');
+  let html = '<div class="card"><h3>Модели · '+placeName()+'</h3><p class="dirty" id="modelsDirty" hidden>Есть несохранённые изменения</p><p class="note">'+lead+' Если сервис упал, нажмите «Выключить» у его блока и сохраните. 0 — бесплатно. У моделей с режимами цена задаёт базовый запуск. Для GigaChat поле «В день» — потолок, пустое поле снимает лимит.</p><p class="note">Kie сейчас '+(d.kie?'<b class="ok">подключён</b>.':'<b class="bad">без ключа</b>, раздел и так скрыт.')+'</p>'+(modelsMsg?'<p class="ok">'+esc(modelsMsg)+'</p>':'');
   const order = Object.keys(providersData);
   const used = {};
   function block(id, title, list){
@@ -2613,11 +2698,34 @@ async function loadModels(){
   html += block('', 'Другой сервис', rest);
   html += '<div class="row" style="margin-top:12px"><button onclick="saveModels()">Сохранить модели</button></div><p id="mmsg"></p></div>';
   el.innerHTML = html;
+  armModelsDirty();
+}
+let modelsClean = '';
+function modelsState(){
+  return JSON.stringify([...document.querySelectorAll('#section-models .mrow')].map(row => ({
+    k: row.dataset.key,
+    c: (row.querySelector('.f-cost') || {}).value || '',
+    l: (row.querySelector('.f-limit') || {}).value || '',
+    e: !!((row.querySelector('.f-en') || {}).checked)
+  })));
+}
+function paintModelsDirty(){
+  const box = document.getElementById('modelsDirty');
+  if (box) box.hidden = modelsState() === modelsClean;
+}
+function armModelsDirty(){
+  modelsClean = modelsState();
+  paintModelsDirty();
+  document.querySelectorAll('#section-models input').forEach(el => {
+    el.addEventListener('input', paintModelsDirty);
+    el.addEventListener('change', paintModelsDirty);
+  });
 }
 function setService(provider, on){
   document.querySelectorAll('#section-models .mrow').forEach(row=>{
     if ((row.dataset.provider||'')===provider) row.querySelector('.f-en').checked = on;
   });
+  paintModelsDirty();
 }
 async function saveModels(){
   const models = {};
@@ -2664,13 +2772,30 @@ async function loadJournal(){
 async function loadPackages(){
   const el = document.getElementById('section-packages');
   const d = await api('/api/admin/packages'); packagesData = d.packages||[];
-  renderPackages();
+  renderPackages(true);
 }
-function renderPackages(){
+let packagesClean = '';
+function packagesState(){
+  return JSON.stringify(collectPkg());
+}
+function paintPackagesDirty(){
+  const box = document.getElementById('packagesDirty');
+  if (box) box.hidden = packagesState() === packagesClean;
+}
+function armPackagesDirty(){
+  document.querySelectorAll('#pkgrows input').forEach(el => {
+    el.addEventListener('input', paintPackagesDirty);
+    el.addEventListener('change', paintPackagesDirty);
+  });
+  paintPackagesDirty();
+}
+function renderPackages(reset){
   const el = document.getElementById('section-packages');
-  el.innerHTML = '<div class="card"><h3>Пакеты · '+placeName()+'</h3><p class="note">Пакеты одни: их видят и в Telegram, и во ВК. Изменение здесь меняет оплату в обоих чатах.</p><div id="pkgrows">'+
+  el.innerHTML = '<div class="card"><h3>Пакеты · '+placeName()+'</h3><p class="dirty" id="packagesDirty" hidden>Есть несохранённые изменения</p><p class="note">Пакеты одни: их видят и в Telegram, и во ВК. Изменение здесь меняет оплату в обоих чатах.</p><div id="pkgrows">'+
     packagesData.map((p,i)=>pkgRow(p,i)).join('')+'</div>'+
     '<div class="row" style="margin-top:8px"><button class="ghost" onclick="addPkg()">+ Пакет</button><button onclick="savePackages()">Сохранить пакеты</button></div><p id="pmsg"></p></div>';
+  if (reset) packagesClean = packagesState();
+  armPackagesDirty();
 }
 function pkgRow(p,i){
   return '<div class="row" data-i="'+i+'"><input class="p-title" placeholder="Название" value="'+esc(p.title||'')+'">'+
@@ -2685,11 +2810,11 @@ function collectPkg(){
   });
   return arr;
 }
-function addPkg(){ packagesData = collectPkg(); packagesData.push({title:'',credits:'',price:''}); renderPackages(); }
-function rmPkg(i){ packagesData = collectPkg(); packagesData.splice(i,1); renderPackages(); }
+function addPkg(){ packagesData = collectPkg(); packagesData.push({title:'',credits:'',price:''}); renderPackages(false); }
+function rmPkg(i){ packagesData = collectPkg(); packagesData.splice(i,1); renderPackages(false); }
 async function savePackages(){
   const d = await api('/api/admin/packages',{method:'POST',body:JSON.stringify({packages:collectPkg()})});
-  if (d.ok){ packagesData = d.packages||[]; renderPackages(); document.getElementById('pmsg').textContent='Сохранено'; }
+  if (d.ok){ packagesData = d.packages||[]; renderPackages(true); document.getElementById('pmsg').textContent='Сохранено'; }
   else alert(d.error||'Ошибка');
 }
 
@@ -2822,10 +2947,21 @@ function paintTalkEmpty(){
   if (!talk || ticketPick) return;
   talk.innerHTML = '<div class="tempty">Выберите диалог</div>';
 }
-function openTicket(id){
+function stashTicketDraft(id){
+  const key = Number(id || ticketPick);
+  if (!key) return;
   const ta = document.getElementById('ans');
-  if (ta && ticketPick && ticketPick !== id) ticketFiles = [];
+  const live = !id || Number(id) === Number(ticketPick);
+  const text = live && ta ? ta.value : ((ticketDrafts[key] && ticketDrafts[key].text) || '');
+  const files = live ? ticketFiles.slice() : ((ticketDrafts[key] && ticketDrafts[key].files) || []);
+  if (!String(text || '').trim() && !files.length) { delete ticketDrafts[key]; return; }
+  ticketDrafts[key] = { text: text, files: files };
+}
+function openTicket(id){
+  if (ticketPick && ticketPick !== id) stashTicketDraft(ticketPick);
   ticketPick = id;
+  const draft = ticketDrafts[id];
+  ticketFiles = draft && draft.files ? draft.files.slice() : [];
   const row = ticketRows.find(function(item){ return item.id === id; });
   ticketFocus = row || null;
   renderTalk();
@@ -2898,9 +3034,11 @@ function renderTalk(){
   ticketTail = posts.reduce(function(max, post){ return Math.max(max, Number(post.id)||0); }, 0);
   const open = row.status === 'open';
   const created = ticketWhen(row);
-  const close = open
-    ? '<button type="button" class="tclose" id="tclose">Завершить диалог</button>'
-    : '<span class="tshut">Закрыт</span>';
+  const close = '<div class="thead-actions"><button type="button" class="tclient" id="tclient">Карточка</button>'+
+    (open
+      ? '<button type="button" class="tclose" id="tclose">Завершить диалог</button>'
+      : '<button type="button" class="treopen" id="treopen">Открыть снова</button>')+
+    '</div>';
   const compose = open
     ? '<div class="tcompose"><div class="tpre" id="tpre"></div><div class="tbar">'+
       '<button type="button" class="tclip" id="tclip" aria-label="Прикрепить">📎</button>'+
@@ -2914,9 +3052,27 @@ function renderTalk(){
   bindTicketImages(talk);
   paintTicketFiles();
   const back = document.getElementById('tback');
-  if (back) back.onclick = function(){ ticketPick = 0; ticketFocus = null; ticketFiles = []; paintTicketList(); paintTalkEmpty(); };
+  if (back) back.onclick = function(){
+    stashTicketDraft(ticketPick);
+    ticketPick = 0;
+    ticketFocus = null;
+    ticketFiles = [];
+    paintTicketList();
+    paintTalkEmpty();
+  };
+  const card = document.getElementById('tclient');
+  if (card) card.onclick = function(){ openClientCard(row.user_id); };
   const shut = document.getElementById('tclose');
   if (shut) shut.onclick = function(){ closeTicket(row.id); };
+  const again = document.getElementById('treopen');
+  if (again) again.onclick = function(){ reopenTicket(row.id); };
+  const draft = ticketDrafts[row.id];
+  const ta = document.getElementById('ans');
+  if (ta && draft && draft.text) {
+    ta.value = draft.text;
+    growTicket();
+    paintTicketSend();
+  }
   const logBox = document.getElementById('tlog');
   if (logBox) {
     logBox.scrollTop = logBox.scrollHeight;
@@ -2956,6 +3112,7 @@ function paintTicketFiles(){
       if (file && file.local) URL.revokeObjectURL(file.local);
       paintTicketFiles();
       paintTicketSend();
+      stashTicketDraft();
     };
   });
 }
@@ -2971,7 +3128,7 @@ function wireTicketCompose(row){
     addTicketFiles(list);
   };
   if (ta) {
-    ta.oninput = function(){ growTicket(); paintTicketSend(); };
+    ta.oninput = function(){ growTicket(); paintTicketSend(); stashTicketDraft(row.id); };
     ta.onkeydown = function(ev){
       if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
       if (!window.matchMedia || !window.matchMedia('(pointer: fine)').matches) return;
@@ -3006,6 +3163,7 @@ async function addTicketFiles(list){
     }
   }
   paintTicketSend();
+  stashTicketDraft();
 }
 async function pullTicketPosts(){
   if (!ticketPick || !document.getElementById('tlog')) return;
@@ -3082,6 +3240,7 @@ async function answer(id){
   if (ta) ta.value = '';
   ticketFiles.forEach(function(file){ if (file.local) URL.revokeObjectURL(file.local); });
   ticketFiles = [];
+  delete ticketDrafts[id];
   paintTicketFiles();
   growTicket();
   paintTicketSend();
@@ -3109,7 +3268,23 @@ async function closeTicket(id){
     }
     ticketFocus = row;
   }
+  ticketFiles.forEach(function(file){ if (file.local) URL.revokeObjectURL(file.local); });
   ticketFiles = [];
+  delete ticketDrafts[id];
+  renderTalk();
+  paintTicketList();
+  watchTickets();
+  refreshTicketList().catch(function(){});
+}
+async function reopenTicket(id){
+  if (!confirm('Открыть диалог снова?')) return;
+  const d = await api('/api/admin/tickets/reopen',{method:'POST',body:JSON.stringify({id:id})});
+  if (!d.ok) return alert(d.error||'Ошибка');
+  const row = (ticketFocus && ticketFocus.id === id) ? ticketFocus : ticketRows.find(function(item){ return item.id === id; });
+  if (row) {
+    row.status = 'open';
+    ticketFocus = row;
+  }
   renderTalk();
   paintTicketList();
   watchTickets();
@@ -3117,23 +3292,51 @@ async function closeTicket(id){
 }
 
 /* ---- Рассылка ---- */
+let broadcastAudience = null;
 function renderBroadcast(){
   const vk = place==='vk';
+  broadcastAudience = null;
   document.getElementById('section-broadcast').innerHTML =
     '<div class="card"><h3>Рассылка · '+placeName()+'</h3><p class="note">'+(vk
       ? 'Рассылка общая для всех сообществ. «Подписавшимся» — только тем, кто нажал «Подписаться». «Всем клиентам» — всем, кто уже открывал бота, кроме чёрного списка. Рейтинг при этом остаётся у каждого сообщества свой.'
       : 'Сообщение получат клиенты Telegram, кроме чёрного списка. Поддерживается Markdown.')+'</p>'+
     '<textarea id="bcast" placeholder="Текст рассылки"></textarea>'+
+    '<div class="bpreview"><p class="note" id="bcount">Считаю получателей…</p><div class="btext" id="btext">Текст появится здесь</div></div>'+
     '<div class="row" style="margin-top:8px">'+(vk
       ? '<button onclick="sendBroadcast(true)">Подписавшимся</button><button class="ghost" onclick="sendBroadcast(false)">Всем клиентам</button>'
       : '<button onclick="sendBroadcast(false)">Отправить клиентам Telegram</button>')+
     '</div><p id="bmsg"></p></div>';
+  const area = document.getElementById('bcast');
+  if (area) area.oninput = paintBroadcastPreview;
+  paintBroadcastPreview();
+  loadBroadcastAudience();
+}
+function paintBroadcastPreview(){
+  const area = document.getElementById('bcast');
+  const text = document.getElementById('btext');
+  const count = document.getElementById('bcount');
+  if (text) text.textContent = (area && area.value.trim()) || 'Текст появится здесь';
+  if (!count || !broadcastAudience) return;
+  count.textContent = place==='vk'
+    ? 'Подписавшимся: '+broadcastAudience.subscribers+'. Всем клиентам: '+broadcastAudience.total+'.'
+    : 'Получателей: '+broadcastAudience.total+'.';
+}
+async function loadBroadcastAudience(){
+  try {
+    const d = await api('/api/admin/broadcast/audience?platform='+place);
+    broadcastAudience = d && d.ok ? d : null;
+  } catch (e) { broadcastAudience = null; }
+  const count = document.getElementById('bcount');
+  if (!broadcastAudience && count) count.textContent = 'Не удалось посчитать получателей.';
+  else paintBroadcastPreview();
 }
 async function sendBroadcast(subscribers){
   const text = document.getElementById('bcast').value.trim();
   if (!text) return alert('Введите текст');
+  if (!broadcastAudience) return alert('Сначала дождитесь числа получателей');
+  const total = subscribers ? broadcastAudience.subscribers : broadcastAudience.total;
   const who = subscribers ? 'подписавшимся' : ('клиентам '+placeName());
-  if (!confirm('Отправить рассылку '+who+'?')) return;
+  if (!confirm('Отправить рассылку '+total+' '+who+'?')) return;
   document.getElementById('bmsg').textContent = 'Отправка…';
   const body = { text: text, platform: place };
   if (subscribers) body.subscribers = true;
