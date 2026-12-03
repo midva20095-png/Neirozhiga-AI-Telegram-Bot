@@ -129,7 +129,6 @@ body:not(:has(#panel[style*="block"])):not(:has(#door[style*="block"])):not(:has
 #gate:has(#gateBtn:not(.danger)) .swcap::before{content:"Закрыт"}
 .head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap;margin-bottom:12px;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:16px}
 .head > div:first-child{min-width:0;flex:1}
-.head-side{display:flex;flex-direction:row;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto}
 .head-links{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end}
 .head-links a,.head-links button{width:auto;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;padding:10px 14px;font-weight:800;line-height:1.2;white-space:nowrap}
 .place{font-family:Unbounded,sans-serif;font-size:18px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -233,7 +232,11 @@ body.tickets-on:has(#panel[style*="block"]) #work > #section-tickets{overflow:hi
 .topbar .head-links{flex:0 0 auto}
 .banline{flex-wrap:nowrap;align-items:center}
 .banline>input{flex:1 1 auto;min-width:0;width:auto}
-.banline>button{flex:0 0 auto;width:auto}
+.banline>button,.row>.fit{flex:0 0 auto;width:auto}
+.treplies{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.treplies button{width:auto;flex:0 0 auto;padding:6px 10px;border-radius:999px;background:#1c1233;border:1px solid var(--line);font-size:12px;font-weight:700}
+.treplies button .x{margin-left:6px;opacity:.7}
+.treplies input{width:auto;flex:1 1 140px;min-width:0;margin:0;padding:6px 10px}
 body:has(#panel[style*="block"]) .place{display:inline-flex;max-width:100%;padding:3px 10px;border-radius:999px;background:rgba(157,78,221,.22);border:1px solid rgba(157,78,221,.45);font-size:13px}
 body:has(#panel[style*="block"]) #placeNote{white-space:normal;margin:8px 0 0}
 body:has(#panel[style*="block"]) #gate.card{padding:10px 12px;margin-bottom:0;border-radius:14px;background:rgba(255,255,255,.04);box-shadow:inset 0 1px 0 rgba(255,255,255,.1);overflow:visible}
@@ -422,8 +425,6 @@ let userSeen = '';
 let openUserId = '';
 const KINDNAME = {sys:'система', pay:'оплата', kie:'Kie', gen:'сбой', tpl:'шаблон'};
 let tplEdit = null, tplImage = '', tplImageTouched = false, modelsMsg = '';
-let rateGroup = sessionStorage.getItem('ny_admin_group') || '';
-let donutGroup = sessionStorage.getItem('ny_admin_donut') || '';
 let assistPack = { dons: [], requests: [] };
 let coursePack = { lessons: [], sections: [] };
 let setupUserId = '';
@@ -456,6 +457,25 @@ async function api(path, opts){
     }
   }
   throw new Error((last && last.name === 'AbortError') ? 'Связь оборвалась. Нажмите «Повторить».' : 'Сервер не ответил. Нажмите «Повторить».');
+}
+function userFilterQuery(){
+  return (userBalance ? '&balance='+encodeURIComponent(userBalance) : '')+
+    (userBlocked ? '&blocked='+encodeURIComponent(userBlocked) : '')+
+    (userSeen ? '&seen='+encodeURIComponent(userSeen) : '');
+}
+async function downloadCsv(path, name){
+  const r = await fetch(path, { headers: token ? { Authorization: 'Bearer '+token } : {} });
+  if (r.status === 401) { logout(); return; }
+  if (!r.ok) return;
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
 }
 function failCard(message, again){
   return '<div class="card" data-retry="1"><p class="bad">'+esc(message || 'Раздел не открылся.')+'</p><button type="button" onclick="'+again+'">Повторить</button></div>';
@@ -605,10 +625,7 @@ function showCommunities(){
   armAssistWatch();
 }
 function renderCommunityDoor(){
-  const alarm = assistNeed
-    ? '<button type="button" class="alarm" onclick="enterAssist()">Кафедра: '+esc(assistNeed)+' заявок</button>'
-    : '';
-  document.getElementById('communityDoor').innerHTML = alarm + homes.map(item =>
+  document.getElementById('communityDoor').innerHTML = homes.map(item =>
     '<button type="button" onclick="enterCommunity(\''+esc(item.id)+'\')">'+
     '<strong>'+esc(item.title)+'</strong>'+
     '<span class="meta">'+esc(item.id)+'</span>'+
@@ -636,13 +653,6 @@ function enterCommunity(id){
   vkHome = String(id||'');
   sessionStorage.setItem('ny_admin_home', vkHome);
   openCabinet('home');
-}
-function enterAssist(){
-  const id = vkHome && /^\d+$/.test(vkHome) ? vkHome : ((homes[0] && homes[0].id) || '');
-  if (!id) return;
-  vkHome = String(id);
-  sessionStorage.setItem('ny_admin_home', vkHome);
-  openCabinet('assist');
 }
 function enterShared(){
   vkHome = 'shared';
@@ -827,29 +837,6 @@ async function loadHome(){
     '</div></div>';
 }
 
-function communityTitle(item){
-  return item && item.name ? item.name : ('Сообщество '+(item && item.id || ''));
-}
-function renderCommunities(list){
-  if (!list.length) return '<div class="card"><h3>Сообщества</h3><p class="note">Ключи сообществ не заданы.</p></div>';
-  return '<div class="card"><h3>Сообщества</h3><p class="note">Рейтинг у каждого сообщества свой. Аудит и клуб есть только во втором. Клиенты, баланс и рассылка общие.</p>'+
-    list.map(item=>{
-      const tools = ['кабинет', 'модели'];
-      if (item.audit) tools.push('аудит');
-      if (item.club) tools.push('клуб');
-      return '<div class="stat" style="margin-top:8px"><div class="n" style="font-size:16px">'+esc(communityTitle(item))+'</div>'+
-        '<div class="l">'+esc(item.id)+' · '+(item.online?'<span class="ok">подключён</span>':'<span class="bad">нет связи</span>')+'</div>'+
-        (item.events?'<div class="note">События рейтинга: '+esc(item.events)+'</div>':'<div class="note">События рейтинга появятся после подключения.</div>')+
-        (item.hint?'<div class="note">'+esc(item.hint)+'</div>':'')+
-        '<div class="note">В чате: '+tools.join(', ')+'</div>'+
-        '<div class="row" style="margin-top:8px"><button class="ghost" type="button" onclick="openRate(\''+esc(item.id)+'\')">Рейтинг</button><button class="ghost" type="button" onclick="openDonut(\''+esc(item.id)+'\')">Донаты</button></div></div>';
-    }).join('')+'</div>';
-}
-function openRate(id){
-  rateGroup = String(id||'');
-  sessionStorage.setItem('ny_admin_group', rateGroup);
-  go('rate');
-}
 function courseCard(course) {
   coursePack = course && course.lessons ? course : { lessons: [], sections: [], shelves: [], error: course && course.error };
   if (coursePack.error && !coursePack.lessons.length) {
@@ -1116,35 +1103,6 @@ async function setCommunityGate(closed){
     return;
   }
   await loadAssist();
-}
-async function saveDemo(){
-  const msg = document.getElementById('demomsg');
-  const groupId = (document.getElementById('demoGroup') || {}).value || '';
-  const token = (document.getElementById('demoToken') || {}).value || '';
-  if (msg) msg.textContent = 'Проверяю ключ и заполняю карточку…';
-  const data = await api('/api/admin/vk/assistant/demo', { method:'POST', body: JSON.stringify({ groupId: groupId, token: token }), timeout: 90000 });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Не получилось';
-    return;
-  }
-  if (msg) msg.textContent = data.pending
-    ? 'Карточка сохранена. Второй бот её ещё не принял.'
-    : 'Готово. Люди могут писать сообществу и смотреть бота.';
-  loadAssist();
-}
-async function stopDemo(){
-  if (!confirm('Отключить демонстрацию? Тестовое сообщество перестанет отвечать.')) return;
-  const msg = document.getElementById('demomsg');
-  if (msg) msg.textContent = 'Отключаю демонстрацию…';
-  const data = await api('/api/admin/vk/assistant/demo/stop', { method:'POST', body:'{}', timeout: 90000 });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Не получилось';
-    return;
-  }
-  const note = data.stopped ? 'Демонстрация отключена.' : 'Демонстрация уже выключена.';
-  await loadAssist();
-  const fresh = document.getElementById('demomsg');
-  if (fresh) fresh.textContent = note;
 }
 async function syncAssist(){
   const msg = document.getElementById('assistmsg');
@@ -1729,11 +1687,6 @@ async function closeSetup(){
   document.getElementById('setupDialog').style.display = 'none';
   loadAssist();
 }
-function openDonut(id){
-  donutGroup = String(id||'');
-  sessionStorage.setItem('ny_admin_donut', donutGroup);
-  go('donut');
-}
 const DONUT_KIND = { create:'подписка', prolong:'продление', cancel:'отписка', expire:'срок истёк' };
 function donutWhen(value){
   const date = new Date(value);
@@ -2007,6 +1960,20 @@ function statsChart(rows){
   return '<svg viewBox="0 0 '+w+' '+h+'" width="100%" height="160">'+path('revenue','#ff007f')+path('regs','#9d4edd')+path('gens','#3ee08f')+'</svg>'+
     '<div class="legend"><i style="background:#ff007f"></i>Выручка <i style="background:#9d4edd"></i>Регистрации <i style="background:#3ee08f"></i>Генерации</div>';
 }
+function peakChart(rows){
+  const list = rows || [];
+  const w = 640, h = 160, pad = 16;
+  let max = 1;
+  list.forEach(row => { if (Number(row.gens) > max) max = Number(row.gens); });
+  if (!list.length || list.every(row => !Number(row.gens))) return '<p class="note">За период пусто</p>';
+  const d = list.map((row, i) => {
+    const x = pad + (list.length < 2 ? (w - pad * 2) / 2 : i * (w - pad * 2) / (list.length - 1));
+    const y = h - pad - (Number(row.gens) / max) * (h - pad * 2);
+    return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+  }).join(' ');
+  return '<svg viewBox="0 0 '+w+' '+h+'" width="100%" height="160"><path d="'+d+'" fill="none" stroke="#3ee08f" stroke-width="2"/></svg>'+
+    '<div class="legend"><i style="background:#3ee08f"></i>Генерации</div>';
+}
 function statsTable(title, rows, heads, cells){
   return '<div class="card"><h3>'+title+'</h3>'+(rows.length ? '<table><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(cells).join('')+'</table>' : '<p class="note">Пока пусто</p>')+'</div>';
 }
@@ -2034,7 +2001,7 @@ async function loadStats(){
       ['Выручка', (a.revenue??0)+' ₽'],['Оплат', a.payments??0],['Средний чек', (a.average??0)+' ₽'],
       ['Новые регистрации', a.registrations??0],['Писали 1 / 7 / 30 дней', (a.active?.day??0)+' / '+(a.active?.week??0)+' / '+(a.active?.month??0)],
       ['Генерировали', a.generators??0],['В первую генерацию', pctText(a.toGeneration)],['В первую оплату', pctText(a.toPayment)],
-      ['Повторные оплаты', a.repeatBuyers??0],['Ошибки генерации', pctText(a.errorRate)]
+      ['Повторные оплаты', a.repeatBuyers??0],['Доля повторных оплат', pctText(a.repeatShare)],['Ошибки генерации', pctText(a.errorRate)]
     ];
     const life = [
       ['Клиенты '+placeName(), stats.users_total],['Активны за сутки', stats.active_day],
@@ -2043,21 +2010,30 @@ async function loadStats(){
       ['Потрачено кредитов', stats.spent_total],['Начислено всего', stats.credited_total],
       ['Открытых обращений', stats.tickets_open]
     ];
+    const hold = a.retention || {};
     el.innerHTML = '<div class="card"><h3>Статистика · '+placeName()+'</h3>'+periodButtons()+
+      '<div class="row"><button type="button" class="ghost fit" id="csvPays">Экспорт оплат</button></div>'+
       '<div class="grid">'+cells.map(c=>'<div class="stat"><div class="n">'+c[1]+'</div><div class="l">'+c[0]+'</div></div>').join('')+'</div></div>'+
+      '<div class="card"><h3>Удержание</h3><div class="grid">'+
+      '<div class="stat"><div class="n">'+pctText(hold.week)+'</div><div class="l">Вернулись через 7 дней</div></div>'+
+      '<div class="stat"><div class="n">'+pctText(hold.month)+'</div><div class="l">Вернулись через 30 дней</div></div>'+
+      '</div></div>'+
       '<div class="card"><h3>Динамика</h3>'+statsChart(a.chart)+'</div>'+
+      (a.peaks ? '<div class="card"><h3>Пиковые часы</h3>'+peakChart(a.peaks)+'</div>' : '')+
       '<div class="grid">'+
       statsTable('Пакеты', a.packages||[], ['Пакет','Оплат','Сумма'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.rub+' ₽</td></tr>')+
       statsTable('Модели', a.models||[], ['Модель','Запусков','Кредитов'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
       '</div><div class="grid">'+
       statsTable('Шаблоны', a.templates||[], ['Шаблон','Запусков','Кредитов'], row => '<tr><td>'+esc(row.title)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
-      statsTable('Кто платит', a.payers||[], ['Клиент','Сумма','Оплат'], row => '<tr><td>'+clientStatCell(row)+'</td><td>'+row.rub+' ₽</td><td>'+row.count+'</td></tr>')+
+      statsTable('Кто платит', a.payers||[], ['Клиент','Сумма','Оплат','LTV','На генерации'], row => '<tr><td>'+clientStatCell(row)+'</td><td>'+row.rub+' ₽</td><td>'+row.count+'</td><td>'+(row.ltv||0)+' ₽</td><td>'+(row.spent||0)+'</td></tr>')+
       '</div>'+
       statsTable('Кто чаще генерирует', a.activeClients||[], ['Клиент','Запусков','Кредитов'], row => '<tr><td>'+clientStatCell(row)+'</td><td>'+row.count+'</td><td>'+row.credits+'</td></tr>')+
       '<div class="card"><h3>За всё время</h3><div class="grid">'+
       life.map(c=>'<div class="stat"><div class="n">'+(c[1]??0)+'</div><div class="l">'+c[0]+'</div></div>').join('')+'</div></div>';
     el.querySelectorAll('[data-period]').forEach(b => { b.onclick = () => { statsPeriod = b.getAttribute('data-period'); loadStats(); }; });
     el.querySelectorAll('[data-client]').forEach(b => { b.onclick = () => openClientCard(b.getAttribute('data-client')); });
+    const csvPays = document.getElementById('csvPays');
+    if (csvPays) csvPays.onclick = () => downloadCsv('/api/admin/export/payments?platform='+place+groupQuery(), 'payments.csv');
   }catch(e){ el.innerHTML = failCard(e.message, 'loadStats()'); }
 }
 
@@ -2110,10 +2086,7 @@ async function loadUsers(q){
   usersQuery = q || '';
   let d;
   try {
-    const filters = (userBalance ? '&balance='+encodeURIComponent(userBalance) : '')+
-      (userBlocked ? '&blocked='+encodeURIComponent(userBlocked) : '')+
-      (userSeen ? '&seen='+encodeURIComponent(userSeen) : '');
-    d = await api('/api/admin/users?platform='+place+'&q='+encodeURIComponent(usersQuery)+filters+groupQuery());
+    d = await api('/api/admin/users?platform='+place+'&q='+encodeURIComponent(usersQuery)+userFilterQuery()+groupQuery());
   } catch (e) {
     el.innerHTML = failCard(e.message, 'loadUsers(\'\')');
     return;
@@ -2129,7 +2102,7 @@ async function loadUsers(q){
     : '';
   el.innerHTML =
     '<div class="card" id="uedit" style="display:none"></div>'+
-    '<div class="card"><h3>Клиенты · '+placeName()+'</h3>'+scopeNote+'<div class="row"><input id="q" placeholder="'+hint+'" value="'+esc(usersQuery)+'"><button type="button" id="userSearch">Найти</button></div>'+
+    '<div class="card"><h3>Клиенты · '+placeName()+'</h3>'+scopeNote+'<div class="row"><input id="q" placeholder="'+hint+'" value="'+esc(usersQuery)+'"><button type="button" id="userSearch">Найти</button><button type="button" class="ghost fit" id="csvUsers">Экспорт в CSV</button></div>'+
     '<div class="ufilters"><div class="kicker">Баланс</div>'+userPills('balance', userBalance, [['','Все'],['plus','Есть кредиты'],['zero','Ноль']])+
     '<div class="kicker">Чёрный список</div>'+userPills('block', userBlocked, [['','Все'],['1','В списке'],['0','Не в списке']])+
     '<div class="kicker">Последний визит</div>'+userPills('seen', userSeen, [['','Все'],['1','Сутки'],['7','7 дней'],['30','30 дней'],['idle','Давно']])+'</div>'+
@@ -2144,6 +2117,8 @@ async function loadUsers(q){
   const field = document.getElementById('q');
   if (search) search.onclick = () => loadUsers(field.value);
   if (field) field.onkeydown = event => { if (event.key === 'Enter') loadUsers(field.value); };
+  const csv = document.getElementById('csvUsers');
+  if (csv) csv.onclick = () => downloadCsv('/api/admin/export/users?platform='+place+'&q='+encodeURIComponent((field && field.value) || usersQuery)+userFilterQuery()+groupQuery(), 'clients.csv');
   el.querySelectorAll('[data-uf]').forEach(box => {
     box.querySelectorAll('button').forEach(btn => {
       btn.onclick = () => {
@@ -2203,6 +2178,9 @@ async function editUser(id, quiet){
   const history = (d.history||[]).map(row =>
     '<tr><td>'+whenAt(row.created_at)+'</td><td>'+esc(row.reason||'')+'</td><td class="'+(Number(row.delta)>=0?'ok':'bad')+'">'+(Number(row.delta)>0?'+':'')+row.delta+'</td><td>'+row.balance+'</td></tr>'
   ).join('');
+  const runs = (d.runs||[]).map(row =>
+    '<tr><td>'+whenAt(row.at)+'</td><td>'+esc(row.model||'—')+'</td><td>'+esc(row.template||'—')+'</td><td>'+(row.status==='refund'?'<span class="bad">Возврат</span>':'<span class="ok">Готово</span>')+'</td></tr>'
+  ).join('');
   box.innerHTML = '<h3>'+who.where+' · '+esc(who.num)+(who.name?(' · '+esc(who.name)):'')+'</h3>'+
     '<p class="note">'+esc(who.where)+'</p>'+
     '<p class="note">Баланс <b class="ok">'+u.balance+'</b> кр. общий для аккаунта · генераций '+(u.gens||0)+' · потрачено '+(u.spent||0)+'</p>'+
@@ -2211,6 +2189,8 @@ async function editUser(id, quiet){
     '<button type="button" class="danger" id="banGo">'+(u.blocked?'Убрать из ЧС':'В чёрный список')+'</button></div>'+
     '<label>Личное сообщение клиенту</label><textarea id="pm" placeholder="Текст сообщения"></textarea>'+
     '<div class="row" style="margin-top:8px"><button type="button" id="pmGo">Отправить сообщение</button></div><p id="umsg"></p>'+
+    '<h3 style="margin-top:14px">Последние генерации и сбои</h3><table><tr><th>Когда</th><th>Модель</th><th>Шаблон</th><th>Статус</th></tr>'+
+    (runs||'<tr><td colspan="4" class="note">Генераций ещё нет.</td></tr>')+'</table>'+
     '<h3 style="margin-top:14px">История</h3><table><tr><th>Когда</th><th>Операция</th><th>Сумма</th><th>Остаток</th></tr>'+
     (history||'<tr><td colspan="4" class="note">Операций ещё нет.</td></tr>')+'</table>';
   document.getElementById('balGo').onclick = () => applyBal(openUserId);
@@ -2679,14 +2659,6 @@ async function toggleTpl(id){
   loadTpl();
 }
 async function delTpl(id){ if(!confirm('Удалить шаблон?'))return; await api('/api/admin/templates/delete',{method:'POST',body:JSON.stringify({id})}); loadTpl(); }
-async function tplLink(id){
-  try {
-    const d = await api('/api/admin/templates/link',{method:'POST',body:JSON.stringify({id, audience: place})});
-    if (!d.url) { alert(d.error||'Ссылка не собрана'); return; }
-    try { await navigator.clipboard.writeText(d.url); alert('Ссылка скопирована:\n'+d.url); }
-    catch (e) { prompt('Ссылка на шаблон', d.url); }
-  } catch (e) { alert(e.message); }
-}
 async function tplChannel(id){
   if (!confirm('Опубликовать шаблон в канале? Текст задания в пост не попадёт.')) return;
   try {
@@ -2787,6 +2759,8 @@ async function saveModels(){
 }
 
 /* ---- Пакеты ---- */
+let ledgerQuery = '';
+let ledgerSign = '';
 async function loadJournal(){
   const el = document.getElementById('section-journal');
   el.innerHTML = '<div class="card">Загрузка…</div>';
@@ -2798,9 +2772,31 @@ async function loadJournal(){
       const kind = KINDNAME[it.kind] || it.kind;
       return '<tr><td>'+esc(t)+'</td><td>'+esc(kind)+'</td><td>'+esc(it.message)+'</td></tr>';
     }).join('');
+    let ledger = { rows: [] };
+    try {
+      ledger = await api('/api/admin/ledger?platform='+place+groupQuery()+'&q='+encodeURIComponent(ledgerQuery)+(ledgerSign ? '&sign='+encodeURIComponent(ledgerSign) : ''));
+    } catch (err) { ledger = { error: err.message, rows: [] }; }
+    const ops = (ledger.rows || []).map(row =>
+      '<tr><td>'+whenAt(row.created_at)+'</td><td>'+esc(row.username || row.user_id)+'</td><td class="'+(Number(row.delta)>=0?'ok':'bad')+'">'+(Number(row.delta)>0?'+':'')+row.delta+'</td><td>'+esc(row.reason||'')+'</td></tr>'
+    ).join('');
+    const signs = [['','Все'],['plus','Начисления'],['minus','Списания']].map(item =>
+      '<button type="button" data-sign="'+item[0]+'"'+(ledgerSign===item[0]?' class="on"':'')+'>'+item[1]+'</button>'
+    ).join('');
     el.innerHTML = '<div class="card"><h3>Журнал</h3><p class="note">Общий журнал обоих чатов. Шаблоны пишутся отдельно: старт, размер фото, модель и ответ сервиса, если фото или генерация не прошли. Текст запроса сюда не попадает.</p>'+
       (rows?'<table><tr><th>Когда</th><th></th><th>Событие</th></tr>'+rows+'</table>':'<p class="note">Пока пусто. После перезапуска здесь появится «Бот запущен».</p>')+
-      '<div class="row" style="margin-top:12px"><button class="ghost" onclick="loadJournal()">Обновить</button></div></div>';
+      '<div class="row" style="margin-top:12px"><button class="ghost" onclick="loadJournal()">Обновить</button></div></div>'+
+      '<div class="card"><h3>Операции</h3><div class="row"><input id="ledQ" placeholder="Причина, номер или имя" value="'+esc(ledgerQuery)+'"><button type="button" id="ledGo">Найти</button></div>'+
+      '<div class="periods" id="ledSign">'+signs+'</div>'+
+      (ledger.error ? '<p class="bad">'+esc(ledger.error)+'</p>' : '')+
+      '<table><tr><th>Когда</th><th>Клиент</th><th>Сумма</th><th>Причина</th></tr>'+
+      (ops||'<tr><td colspan="4" class="note">Таких операций нет.</td></tr>')+'</table></div>';
+    const led = document.getElementById('ledQ');
+    const go = document.getElementById('ledGo');
+    if (go) go.onclick = function(){ ledgerQuery = led ? led.value.trim() : ''; loadJournal(); };
+    if (led) led.onkeydown = function(event){ if (event.key === 'Enter') { ledgerQuery = led.value.trim(); loadJournal(); } };
+    el.querySelectorAll('[data-sign]').forEach(function(btn){
+      btn.onclick = function(){ ledgerSign = btn.getAttribute('data-sign') || ''; loadJournal(); };
+    });
   }catch(e){ el.innerHTML = failCard(e.message, 'loadJournal()'); }
 }
 
@@ -2989,12 +2985,82 @@ function stashTicketDraft(id){
   const live = !id || Number(id) === Number(ticketPick);
   const text = live && ta ? ta.value : ((ticketDrafts[key] && ticketDrafts[key].text) || '');
   const files = live ? ticketFiles.slice() : ((ticketDrafts[key] && ticketDrafts[key].files) || []);
+  persistDraftText(key, text);
   if (!String(text || '').trim() && !files.length) { delete ticketDrafts[key]; return; }
   ticketDrafts[key] = { text: text, files: files };
+}
+function replyStore(){
+  try {
+    const list = JSON.parse(localStorage.getItem('ny_admin_replies') || '[]');
+    return Array.isArray(list) ? list.map(function(item){ return String(item || '').trim(); }).filter(Boolean) : [];
+  } catch (e) { return []; }
+}
+function saveReplies(list){
+  try { localStorage.setItem('ny_admin_replies', JSON.stringify(list)); } catch (e) {}
+}
+function persistDraftText(key, text){
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('ny_admin_drafts') || '{}') || {}; } catch (e) { saved = {}; }
+  if (String(text || '').trim()) saved[String(key)] = text;
+  else delete saved[String(key)];
+  try { localStorage.setItem('ny_admin_drafts', JSON.stringify(saved)); } catch (e) {}
+}
+function storedDraft(key){
+  try {
+    const saved = JSON.parse(localStorage.getItem('ny_admin_drafts') || '{}') || {};
+    return saved[String(key)] || '';
+  } catch (e) { return ''; }
+}
+function replyChips(){
+  return replyStore().map(function(text, index){
+    return '<button type="button" data-reply="'+index+'">'+esc(text)+'<span class="x" data-drop="'+index+'">×</span></button>';
+  }).join('')+'<input id="replyNew" placeholder="Свой шаблон"><button type="button" id="replyAdd">Добавить</button>';
+}
+function bindReplies(){
+  const box = document.getElementById('treplies');
+  if (!box) return;
+  box.querySelectorAll('[data-reply]').forEach(function(btn){
+    btn.onclick = function(event){
+      if (event.target && event.target.getAttribute && event.target.getAttribute('data-drop') != null) return;
+      const text = replyStore()[Number(btn.getAttribute('data-reply'))] || '';
+      const field = document.getElementById('ans');
+      if (!field || !text) return;
+      field.value = field.value.trim() ? (field.value.replace(/\s+$/, '') + '\n' + text) : text;
+      growTicket();
+      paintTicketSend();
+      stashTicketDraft(ticketPick);
+    };
+  });
+  box.querySelectorAll('[data-drop]').forEach(function(mark){
+    mark.onclick = function(event){
+      event.preventDefault();
+      event.stopPropagation();
+      const list = replyStore();
+      list.splice(Number(mark.getAttribute('data-drop')), 1);
+      saveReplies(list);
+      const host = document.getElementById('treplies');
+      if (host) { host.innerHTML = replyChips(); bindReplies(); }
+    };
+  });
+  const add = document.getElementById('replyAdd');
+  const field = document.getElementById('replyNew');
+  if (add) add.onclick = function(){
+    const text = (field && field.value || '').trim();
+    if (!text) return;
+    const list = replyStore();
+    list.push(text);
+    saveReplies(list);
+    const host = document.getElementById('treplies');
+    if (host) { host.innerHTML = replyChips(); bindReplies(); }
+  };
 }
 function openTicket(id){
   if (ticketPick && ticketPick !== id) stashTicketDraft(ticketPick);
   ticketPick = id;
+  if (!ticketDrafts[id]) {
+    const text = storedDraft(id);
+    if (text) ticketDrafts[id] = { text: text, files: [] };
+  }
   const draft = ticketDrafts[id];
   ticketFiles = draft && draft.files ? draft.files.slice() : [];
   const row = ticketRows.find(function(item){ return item.id === id; });
@@ -3075,7 +3141,7 @@ function renderTalk(){
       : '<button type="button" class="treopen" id="treopen">Открыть снова</button>')+
     '</div>';
   const compose = open
-    ? '<div class="tcompose"><div class="tpre" id="tpre"></div><div class="tbar">'+
+    ? '<div class="tcompose"><div class="treplies" id="treplies">'+replyChips()+'</div><div class="tpre" id="tpre"></div><div class="tbar">'+
       '<button type="button" class="tclip" id="tclip" aria-label="Прикрепить">📎</button>'+
       '<input id="tfile" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>'+
       '<textarea id="ans" rows="1" placeholder="Ответ"></textarea>'+
@@ -3119,6 +3185,7 @@ function renderTalk(){
   }
   const jump = document.getElementById('tjump');
   if (jump) jump.onclick = function(){ if (logBox) logBox.scrollTop = logBox.scrollHeight; jump.hidden = true; };
+  bindReplies();
   wireTicketCompose(row);
   const desk = document.getElementById('ticketDesk');
   if (desk) desk.classList.toggle('show', window.matchMedia('(max-width:760px)').matches);
@@ -3276,6 +3343,7 @@ async function answer(id){
   ticketFiles.forEach(function(file){ if (file.local) URL.revokeObjectURL(file.local); });
   ticketFiles = [];
   delete ticketDrafts[id];
+  persistDraftText(id, '');
   paintTicketFiles();
   growTicket();
   paintTicketSend();
@@ -3306,6 +3374,7 @@ async function closeTicket(id){
   ticketFiles.forEach(function(file){ if (file.local) URL.revokeObjectURL(file.local); });
   ticketFiles = [];
   delete ticketDrafts[id];
+  persistDraftText(id, '');
   renderTalk();
   paintTicketList();
   watchTickets();
@@ -3400,12 +3469,11 @@ async function saveSettings(){
     site_url: document.getElementById('g-site').value.trim(),
     support_enabled: document.getElementById('g-support').value==='1'
   };
-  const help = document.getElementById('g-help');
-  if (help) general.help_text = help.value.trim();
   const d = await api('/api/admin/general',{method:'POST',body:JSON.stringify({general})});
   document.getElementById('gmsg').textContent = d.ok?'Сохранено':(d.error||'Ошибка');
 }
 
+window.addEventListener('beforeunload', function(){ if (ticketPick) stashTicketDraft(ticketPick); });
 if (token) showPanel();
 document.getElementById('pass').addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
 document.querySelectorAll('.eye').forEach(function(btn){
