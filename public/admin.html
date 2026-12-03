@@ -271,6 +271,12 @@ body:has(#panel[style*="block"]) [id^="section-"] .card{background:linear-gradie
 .periods{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
 .periods button{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:#cbb6e2;font-weight:700}
 .periods button.on{background:linear-gradient(135deg,#9d4edd,#ff007f);color:#fff;border-color:transparent}
+#section-assist .asub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:10px;background:rgba(24,19,38,.75);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);border-radius:14px}
+#section-assist .asub button{width:auto;flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#cbb6e2;font-size:13px;font-weight:700;white-space:nowrap}
+#section-assist .asub button.on{background:linear-gradient(135deg,#9d4edd,#ff007f);color:#fff;border-color:transparent}
+#section-assist .apane{display:none}
+#section-assist .apane.on{display:block}
+@media(max-width:767px){#section-assist .asub{margin-bottom:12px;padding:8px}}
 .legend{display:flex;gap:12px;align-items:center;color:#cbb6e2;font-size:12px;margin-top:6px}
 .legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .stat::before{content:"";position:absolute;left:14px;top:16px;width:36px;height:36px;border-radius:12px;background:rgba(157,78,221,.24) center / 18px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M5 19V11M10 19V6M15 19V9M20 19V13'/%3E%3C/svg%3E")}
@@ -1013,6 +1019,31 @@ async function removeLesson(id) {
   const fresh = document.getElementById('lessonmsg');
   if (fresh) fresh.textContent = 'Урок «' + name + '» удалён.';
 }
+let assistPane = 'gate';
+function assistBar(){
+  const items = [['gate','Управление входом'],['course','Разделы и уроки'],['dons','Доны и доступ'],['all','Все блоки']];
+  return '<div class="asub">'+items.map(function(item){
+    return '<button type="button" data-apane="'+item[0]+'"'+(assistPane===item[0]?' class="on"':'')+'>'+item[1]+'</button>';
+  }).join('')+'</div>';
+}
+function assistPaneOn(key){
+  return assistPane === 'all' || assistPane === key;
+}
+function bindAssistPanes(){
+  const root = document.getElementById('section-assist');
+  if (!root) return;
+  root.querySelectorAll('[data-apane]').forEach(function(btn){
+    btn.onclick = function(){
+      assistPane = btn.getAttribute('data-apane') || 'gate';
+      root.querySelectorAll('[data-apane]').forEach(function(item){
+        item.classList.toggle('on', item.getAttribute('data-apane') === assistPane);
+      });
+      root.querySelectorAll('.apane').forEach(function(pane){
+        pane.classList.toggle('on', assistPane === 'all' || pane.getAttribute('data-pane') === assistPane);
+      });
+    };
+  });
+}
 async function loadAssist(){
   const el = document.getElementById('section-assist');
   el.innerHTML = '<div class="card">Смотрю помощника…</div>';
@@ -1035,7 +1066,9 @@ async function loadAssist(){
   } catch (error) {
     course = { error: 'Уроки второго бота не открылись.' };
   }
-  el.innerHTML = '<div class="card"><h3>Где кафедра</h3>'+
+  el.innerHTML = assistBar()+
+    '<div class="apane'+(assistPaneOn('gate')?' on':'')+'" data-pane="gate">'+
+    '<div class="card"><h3>Где кафедра</h3>'+
     '<p class="note">Кафедра — это второй бот. Сообщество, в котором он отвечает донам, добавляется в его админке кнопкой «Добавить сообщество». Эта вкладка показывает донов и уроки. Дверь «ВКонтакте» выше ведёт в управление сообществами основного бота: клиенты, рейтинг, кнопки. Туда сообщество кафедры не добавляется.</p>'+
     '<p><a class="ghost" href="https://vkdonutassistantbot-production.up.railway.app/admin" target="_blank" rel="noopener" style="display:inline-block;padding:10px 14px;border-radius:12px">Открыть админку второго бота</a></p></div>'+
     '<div class="card"><h3>Вход в кафедру</h3>'+
@@ -1050,8 +1083,11 @@ async function loadAssist(){
     '<div class="row"><button type="button" class="'+(data.shopGate ? 'ghost' : '')+'" onclick="setShopGate(\'\')">Открыть</button>'+
     '<button type="button" class="'+(data.shopGate === 'all' ? '' : 'ghost')+'" onclick="setShopGate(\'all\')">Для всех</button>'+
     '<button type="button" class="'+(data.shopGate === 'new' ? '' : 'ghost')+'" onclick="setShopGate(\'new\')">Для новых</button></div>'+
-    '<p id="shopgatemsg" class="note"></p></div>'+
+    '<p id="shopgatemsg" class="note"></p></div></div>'+
+    '<div class="apane'+(assistPaneOn('course')?' on':'')+'" data-pane="course">'+
     courseCard(course)+
+    '</div>'+
+    '<div class="apane'+(assistPaneOn('dons')?' on':'')+'" data-pane="dons">'+
     '<div class="card"><h3>Доступ донов</h3>'+
     '<p class="note">'+line+' Список берётся из основного бота: кто оплатил донат НейроЯги. Пока донат жив, второй бот открывает этому человеку кафедру в его сообществе. Чужим в том же диалоге кафедра закрыта. Когда срок кончился, второй бот замолкает только у этого номера. Кнопка «Закрыть кафедру» оставляет донат и прячет материалы: у человека появляется кнопка «Повысить уровень».</p>'+
     '<div class="grid">'+
@@ -1076,8 +1112,9 @@ async function loadAssist(){
         (item.active ? '<button type="button" class="ghost" onclick="setCourse('+item.userId+','+(item.course === false ? 'true' : 'false')+')">'+(item.course === false ? 'Открыть кафедру' : 'Закрыть кафедру')+'</button>' : '')+
         '</div></div>';
     }).join('') : '<p class="note">Донов пока нет. Нажмите «Взять донов из ВК» или дождитесь новой подписки.</p>')+
-    '</div>';
+    '</div></div>';
   bindCourseDesk();
+  bindAssistPanes();
 }
 function shopGateLine(gate){
   if (gate === 'all') return '<span class="bad">Закрыто для всех.</span> Никто не входит в «Моё сообщество», пока идёт обновление.';
