@@ -220,12 +220,20 @@ body:has(#panel[style*="block"])::before{content:"";grid-column:1;grid-row:1 / -
 body:has(#panel[style*="block"]) > #dropAlarm{grid-column:1 / -1;grid-row:1;position:relative;top:auto}
 body:has(#panel[style*="block"]) > h1{grid-column:1;grid-row:2;margin:0;padding:16px 16px 0;font-size:26px;line-height:1.15}
 body:has(#panel[style*="block"]) #panel{display:contents !important}
-body:has(#panel[style*="block"]) .head{display:contents}
-body:has(#panel[style*="block"]) .head > div:first-child{grid-column:1;grid-row:3;min-width:0;padding:8px 16px 0}
+body:has(#panel[style*="block"]) .side-meta{grid-column:1;grid-row:3;min-width:0;padding:8px 16px 0}
 body:has(#panel[style*="block"]) > #gate{grid-column:1;grid-row:4;width:auto;margin:0 12px}
 body:has(#panel[style*="block"]) #tabs{grid-column:1;grid-row:5;align-self:stretch;min-height:0;overflow-x:hidden;overflow-y:auto}
-body:has(#panel[style*="block"]) .head-side{grid-column:2;grid-row:2;flex-direction:row;align-items:center;justify-content:flex-end;align-self:start;justify-self:end;z-index:4;width:max-content;max-width:calc(100% - 28px);margin:14px 14px 0 0;padding:0;gap:8px;background:transparent}
-body:has(#panel[style*="block"]) [id^="section-"]{grid-column:2;grid-row:2 / -1;min-width:0;align-self:stretch;min-height:0;overflow:auto}
+body:has(#panel[style*="block"]) #work{grid-column:2;grid-row:2 / -1;min-width:0;min-height:0;align-self:stretch;display:flex;flex-direction:column;overflow:hidden}
+body:has(#panel[style*="block"]) #work > [id^="section-"]{flex:1 1 auto;min-width:0;min-height:0;overflow:auto}
+body.tickets-on:has(#panel[style*="block"]) #work > #section-tickets{overflow:hidden;display:flex !important;flex-direction:column}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;background:rgba(24,19,38,.75);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:14px 20px;margin-bottom:20px;flex:0 0 auto}
+.topbar-copy{min-width:0;flex:1 1 auto}
+.topbar h2{margin:0;font-size:22px;line-height:1.2;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .note{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .head-links{flex:0 0 auto}
+.banline{flex-wrap:nowrap;align-items:center}
+.banline>input{flex:1 1 auto;min-width:0;width:auto}
+.banline>button{flex:0 0 auto;width:auto}
 body:has(#panel[style*="block"]) .place{display:inline-flex;max-width:100%;padding:3px 10px;border-radius:999px;background:rgba(157,78,221,.22);border:1px solid rgba(157,78,221,.45);font-size:13px}
 body:has(#panel[style*="block"]) #placeNote{white-space:normal;margin:8px 0 0}
 body:has(#panel[style*="block"]) #gate.card{padding:10px 12px;margin-bottom:0;border-radius:14px;background:rgba(255,255,255,.04);box-shadow:inset 0 1px 0 rgba(255,255,255,.1);overflow:visible}
@@ -234,8 +242,6 @@ body:has(#panel[style*="block"]) #gateNote{font-size:12px;line-height:1.35}
 body:has(#panel[style*="block"]) .switch{width:100%;justify-content:space-between}
 body:has(#panel[style*="block"]) .head-links{flex-direction:row;align-items:center;flex-wrap:nowrap}
 body:has(#panel[style*="block"]) .head-links a,body:has(#panel[style*="block"]) .head-links button{width:auto;justify-content:center;padding:8px 12px}
-body:has(#panel[style*="block"]) [id^="section-"] > .card:first-child > h3:first-child,body:has(#panel[style*="block"]) [id^="section-"] > .card:first-child[style*="display:none"] + .card > h3:first-child{display:flex;align-items:center;min-height:34px;padding-right:420px;box-sizing:border-box}
-body:has(#panel[style*="block"]) #section-tickets .ttools{padding-right:420px;box-sizing:border-box}
 body:has(#panel[style*="block"]) #tabs{display:flex;flex-direction:column;flex-wrap:nowrap;overflow-x:hidden;overflow-y:auto;white-space:normal;gap:2px;margin:0;padding:4px 10px 12px;background:transparent;border:0;border-radius:0}
 body:has(#panel[style*="block"]) #tabs button{display:flex;align-items:center;gap:10px;width:100%;flex:0 0 auto;text-align:left;justify-content:flex-start;padding:7px 10px}
 body:has(#panel[style*="block"]) #tabs button::before{content:"";width:18px;height:18px;flex:0 0 auto;background:center / 18px no-repeat}
@@ -276,20 +282,21 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   body:has(#panel[style*="block"]){display:flex;flex-direction:column;width:100%;max-width:100%;height:auto;overflow-x:hidden;overflow-y:auto;padding:12px}
   body:has(#panel[style*="block"])::before{display:none}
   body:has(#panel[style*="block"]) #panel{display:flex !important;flex-direction:column;min-width:0;max-width:100%}
-  body:has(#panel[style*="block"]) .head{display:flex;flex-wrap:wrap;min-width:0;max-width:100%;overflow:hidden;margin:0 0 8px;padding:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:16px}
-  body:has(#panel[style*="block"]) .head > div:first-child{flex:1 0 100%;min-width:0;padding:0}
-  body:has(#panel[style*="block"]) .head-side{flex-direction:row;justify-content:flex-start;align-self:auto;justify-self:auto;z-index:auto;width:100%;min-width:0;max-width:100%;margin:8px 0 0;padding:0;overflow-x:auto}
-  body:has(#panel[style*="block"]) .head-links{flex-direction:row;gap:6px}
-  body:has(#panel[style*="block"]) .head-links a,body:has(#panel[style*="block"]) .head-links button{width:auto;padding:8px 8px;font-size:13px}
-  body:has(#panel[style*="block"]) [id^="section-"] > .card:first-child > h3:first-child,body:has(#panel[style*="block"]) [id^="section-"] > .card:first-child[style*="display:none"] + .card > h3:first-child{display:block;min-height:0;padding-right:0}
-  body:has(#panel[style*="block"]) #section-tickets .ttools{padding-right:0}
+  body:has(#panel[style*="block"]) .side-meta{width:100%;min-width:0;margin:0 0 8px;padding:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:16px}
+  body:has(#panel[style*="block"]) #work{display:flex;flex-direction:column;width:100%;min-width:0;overflow:visible}
+  body:has(#panel[style*="block"]) #work > [id^="section-"]{overflow:visible;max-height:none;flex:none}
+  body:has(#panel[style*="block"]) .topbar{flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;margin-bottom:12px}
+  body:has(#panel[style*="block"]) .topbar h2,.topbar .note{white-space:normal}
+  body:has(#panel[style*="block"]) .topbar .head-links{width:100%;justify-content:flex-start;flex-wrap:wrap;gap:6px}
+  body:has(#panel[style*="block"]) .head-links a,body:has(#panel[style*="block"]) .head-links button{width:auto;padding:8px 10px;font-size:13px}
   body:has(#panel[style*="block"]) > #gate{width:100%;margin:0 0 8px}
   body:has(#panel[style*="block"]) [id^="section-"]{overflow:visible;max-height:none}
   body:has(#panel[style*="block"]) #tabs{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;width:100%;min-width:0;max-width:100%;margin:0 0 12px;padding:6px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:14px}
   body:has(#panel[style*="block"]) #tabs button{width:auto;flex:0 0 auto}
   body:has(#panel[style*="block"]) [id^="section-"]{width:100%}
   body.tickets-on:has(#panel[style*="block"]){display:flex;height:100dvh;overflow:hidden}
-  body.tickets-on #section-tickets{flex:1}
+  body.tickets-on #work{flex:1;min-height:0;overflow:hidden}
+  body.tickets-on #section-tickets{flex:1;min-height:0;overflow:hidden}
 }
 </style>
 </head>
@@ -339,22 +346,23 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
 
 <div class="cover" id="setupDialog" style="display:none"></div>
 <div id="panel" style="display:none">
-  <div class="head">
-    <div>
-      <div class="place" id="placeTitle">Telegram</div>
-      <p class="note" id="placeNote"></p>
-    </div>
-    <div class="head-side">
-      <div class="head-links">
-        <a class="ghost" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
-      </div>
-      <div class="head-links">
-        <button class="ghost" type="button" id="backPlace" onclick="place==='vk'?showCommunities():showDoor()">Другой вход</button>
-        <button class="ghost" type="button" onclick="logout()">Выйти</button>
-      </div>
-    </div>
+  <div class="side-meta">
+    <div class="place" id="placeTitle">Telegram</div>
+    <p class="note" id="placeNote"></p>
   </div>
   <div class="tabs" id="tabs"></div>
+  <div id="work">
+  <header class="topbar" id="topbar">
+    <div class="topbar-copy">
+      <h2 id="tabTitle">Статистика</h2>
+      <p class="note" id="tabHint">Выручка, оплаты и активность.</p>
+    </div>
+    <div class="head-links">
+      <a class="ghost" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
+      <button class="ghost" type="button" id="backPlace" onclick="place==='vk'?showCommunities():showDoor()">Другой вход</button>
+      <button class="ghost" type="button" onclick="logout()">Выйти</button>
+    </div>
+  </header>
   <div id="section-home"></div>
   <div id="section-stats"></div>
   <div id="section-rate"></div>
@@ -370,6 +378,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   <div id="section-tickets"></div>
   <div id="section-broadcast"></div>
   <div id="section-settings"></div>
+  </div>
 </div>
 
 <script>
@@ -695,9 +704,35 @@ function armAssistWatch(){
   if (assistWatch) clearInterval(assistWatch);
   assistWatch = setInterval(watchAssist, 20000);
 }
+const TAB_COPY = {
+  home: ['Обзор', 'Сводка этого сообщества.'],
+  stats: ['Статистика', 'Выручка, оплаты и активность.'],
+  rate: ['Рейтинг', 'Баллы и призы этого сообщества.'],
+  shop: ['Магазин', 'Товары и заявки сообщества.'],
+  donut: ['Донат', 'Подписки и отписки.'],
+  assist: ['Кафедра', 'Заявки, уроки и доступ.'],
+  users: ['Клиенты', 'Баланс, поиск и карточка.'],
+  ban: ['ЧС · Чёрный список', 'Кто не может писать боту.'],
+  tpl: ['Шаблоны', 'Карточки кабинета Telegram и ВК.'],
+  models: ['Модели', 'Цены и включение сервисов.'],
+  packages: ['Пакеты', 'Одинаковые пакеты для Telegram и ВК.'],
+  tickets: ['Поддержка', 'Открытые диалоги и ответы.'],
+  broadcast: ['Рассылка', 'Сообщение клиентам этого входа.'],
+  journal: ['Журнал', 'События обоих чатов.'],
+  settings: ['Настройки', 'Бонус, модель по умолчанию и сайт.']
+};
+function paintTopbar(){
+  const copy = TAB_COPY[cur] || [cur, ''];
+  const named = cur === 'home' || cur === 'rate' || cur === 'shop' || cur === 'donut';
+  const title = document.getElementById('tabTitle');
+  const hint = document.getElementById('tabHint');
+  if (title) title.textContent = named ? (copy[0] + ' · ' + placeName()) : copy[0];
+  if (hint) hint.textContent = copy[1];
+}
 function go(k){
   cur=k;
   document.body.classList.toggle('tickets-on', k==='tickets');
+  paintTopbar();
   renderTabs();
   ['home','stats','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings'].forEach(t=>{
     const node = document.getElementById('section-'+t);
@@ -2029,7 +2064,7 @@ async function loadStats(){
 /* ---- Чёрный список ---- */
 async function loadBan(){
   const el = document.getElementById('section-ban');
-  el.innerHTML = '<div class="card"><div class="row"><input id="banId" placeholder="Номер клиента"><button type="button" id="banAdd">В список</button></div><div id="banList">Загрузка…</div></div>';
+  el.innerHTML = '<div class="card"><div class="row banline"><input id="banId" placeholder="Номер клиента"><button type="button" id="banAdd">В список</button></div><div id="banList">Загрузка…</div></div>';
   document.getElementById('banAdd').onclick = async () => {
     const id = String(document.getElementById('banId').value || '').replace(/\D/g, '');
     if (!id) return;
