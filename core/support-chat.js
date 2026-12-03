@@ -459,11 +459,19 @@ function router(deps) {
         try {
             const id = Number(req.body && req.body.id);
             const ticket = id ? await db.supportGetTicket(id) : null;
-            if (!ticket || !isAppSource(ticket.source) || ticket.status !== 'open') {
+            if (!ticket || ticket.status !== 'open') {
                 return res.status(400).json({ error: 'Нет открытого диалога' });
             }
             const closed = await db.supportClose(ticket.id);
-            if (closed) await db.supportAddPost(closed.id, 'system', CLOSED_MARK);
+            if (!closed) return res.status(400).json({ error: 'Нет открытого диалога' });
+            if (isAppSource(ticket.source)) {
+                await db.supportAddPost(closed.id, 'system', CLOSED_MARK);
+            } else {
+                const posts = await db.supportPosts([closed.id]);
+                if (posts.length) await db.supportAddPost(closed.id, 'system', CLOSED_MARK);
+                const vkUser = Number(closed.user_id) < 0;
+                try { await deps.tellClient(closed.user_id, 'Диалог закрыт.', !vkUser); } catch (error) {}
+            }
             res.json({ ok: true });
         } catch (error) {
             res.status(500).json({ error: error.message });
