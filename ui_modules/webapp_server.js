@@ -1852,9 +1852,134 @@ function startWebApp() {
         catch (e) { res.status(500).json({ error: e.message }); }
     });
 
+    function adminScope(platform, group, alias) {
+        const params = [];
+        const gate = platform === 'vk' ? `${alias}.user_id < 0` : platform === 'tg' ? `${alias}.user_id > 0` : 'TRUE';
+        const id = String(group || '').replace(/\D/g, '');
+        const groupSql = id ? ` AND ${alias}.vk_group = $${params.push(id) && params.length}` : '';
+        return { where: `${gate}${groupSql}`, params };
+    }
+    function adminPct(part, whole) {
+        if (!whole) return null;
+        return Math.round((Number(part) * 1000) / Number(whole)) / 10;
+    }
+    async function attachAdminInsights(analytics, platform, group, period) {
+        const payers = analytics.payers || [];
+        const ids = payers.map(row => String(row.id || '')).filter(Boolean);
+        if (ids.length) {
+            const extra = await db.pool.query(
+                `SELECT u.user_id::text AS id,
+                        COALESCE((SELECT SUM(p.credits)::int FROM yookassa_payment p WHERE p.user_id = u.user_id::text), 0) AS ltv,
+                        COALESCE((SELECT (-SUM(h.delta))::int FROM history h WHERE h.user_id = u.user_id AND h.delta < 0
+                          AND (h.reason LIKE 'Генерация · %' OR h.reason LIKE 'Шаблон · %' OR h.reason LIKE 'ВК · %')), 0) AS spent
+                 FROM users u WHERE u.user_id::text = ANY($1::text[])`,
+                [ids]
+            );
+            const byId = new Map(extra.rows.map(row => [row.id, row]));
+            analytics.payers = payers.map(row => {
+                const found = byId.get(String(row.id)) || {};
+                return Object.assign({}, row, { ltv: Number(found.ltv) || 0, spent: Number(found.spent) || 0 });
+            });
+        }
+        const scope = adminScope(platform, group, 'u');
+        const kept = await db.pool.query(
+            `SELECT COUNT(*) FILTER (WHERE u.created_at <= NOW() - INTERVAL '7 days')::int AS base7,
+                    COUNT(*) FILTER (WHERE u.created_at <= NOW() - INTERVAL '7 days' AND u.last_seen >= u.created_at + INTERVAL '7 days')::int AS back7,
+                    COUNT(*) FILTER (WHERE u.created_at <= NOW() - INTERVAL '30 days')::int AS base30,
+                    COUNT(*) FILTER (WHERE u.created_at <= NOW() - INTERVAL '30 days' AND u.last_seen >= u.created_at + INTERVAL '30 days')::int AS back30
+             FROM users u WHERE ${scope.where}`,
+            scope.params
+        );
+        const hold = kept.rows[0] || {};
+        analytics.retention = { week: adminPct(hold.back7, hold.base7), month: adminPct(hold.back30, hold.base30) };
+        const days = period === 'today' ? 1 : period === '7' ? 7 : period === '30' ? 30 : 0;
+        if (days) {
+            const span = days === 1
+                ? `(date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')`
+                : `(now() - interval '${days} days')`;
+            const hours = await db.pool.query(
+                `SELECT to_char((h.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Moscow', 'HH24') AS hour,
+                        COUNT(*)::int AS n
+                 FROM history h JOIN users u ON u.user_id = h.user_id
+                 WHERE ${scope.where} AND h.delta < 0
+                   AND (h.reason LIKE 'Генерация · %' OR h.reason LIKE 'Шаблон · %' OR h.reason LIKE 'ВК · %')
+                   AND h.created_at >= ${span}
+                 GROUP BY 1`,
+                scope.params
+            );
+            const byHour = new Map(hours.rows.map(row => [row.hour, Number(row.n) || 0]));
+            analytics.peaks = Array.from({ length: 24 }, (_, hour) => {
+                const label = String(hour).padStart(2, '0');
+                return { label, gens: Math.round(((byHour.get(label) || 0) / days) * 10) / 10 };
+            });
+        }
+    }
+    async function adminRuns(userId) {
+        const id = String(userId);
+        const works = await db.pool.query(
+            `SELECT w.model, w.created_at, COALESCE(t.title, '') AS template
+             FROM works w LEFT JOIN templates t ON t.id = w.template_id
+             WHERE w.user_id = $1 ORDER BY w.created_at DESC LIMIT 20`,
+            [id]
+        );
+        const hist = await db.pool.query(
+            `SELECT created_at, reason FROM history
+             WHERE user_id = $1 AND (
+               reason LIKE 'Генерация · %' OR reason LIKE 'Шаблон · %' OR reason LIKE 'ВК · %'
+               OR reason = 'Возврат · генерация не вышла'
+             ) ORDER BY id DESC LIMIT 40`,
+            [id]
+        );
+        const used = new Set();
+        const rows = [];
+        hist.rows.forEach(row => {
+            const reason = String(row.reason || '');
+            const refund = reason === 'Возврат · генерация не вышла';
+            const at = new Date(row.created_at).getTime();
+            let model = '';
+            let template = '';
+            if (reason.startsWith('Шаблон · ')) template = reason.slice('Шаблон · '.length);
+            else if (reason.startsWith('Генерация · ')) model = reason.slice('Генерация · '.length);
+            else if (reason.startsWith('ВК · ')) model = reason.slice('ВК · '.length);
+            if (!refund) {
+                const match = works.rows.findIndex((work, index) => {
+                    if (used.has(index)) return false;
+                    if (Math.abs(new Date(work.created_at).getTime() - at) > 2 * 60 * 1000) return false;
+                    if (model && work.model && work.model !== model) return false;
+                    return true;
+                });
+                if (match >= 0) {
+                    used.add(match);
+                    if (!template) template = works.rows[match].template || '';
+                    if (!model) model = works.rows[match].model || '';
+                }
+            }
+            rows.push({ at: row.created_at, model, template, status: refund ? 'refund' : 'ok' });
+        });
+        works.rows.forEach((work, index) => {
+            if (used.has(index)) return;
+            rows.push({ at: work.created_at, model: work.model || '', template: work.template || '', status: 'ok' });
+        });
+        rows.sort((a, b) => new Date(b.at) - new Date(a.at));
+        return rows.slice(0, 20);
+    }
+    function sendCsv(res, name, rows) {
+        const cell = value => {
+            const text = value == null ? '' : String(value);
+            return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+        };
+        const body = '\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n');
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="' + name + '"');
+        res.send(body);
+    }
+
     app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
         try {
-            res.json({ ok: true, analytics: await db.getAnalytics(adminPlatform(req.query.platform) || undefined, req.query.group, req.query.period) });
+            const platform = adminPlatform(req.query.platform) || undefined;
+            const analytics = await db.getAnalytics(platform, req.query.group, req.query.period);
+            await attachAdminInsights(analytics, platform, req.query.group, req.query.period);
+            res.json({ ok: true, analytics });
         } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
     });
 
@@ -1902,7 +2027,8 @@ function startWebApp() {
         try {
             const found = await db.adminClient(req.query.userId);
             if (!found) return res.status(404).json({ ok: false, error: 'Клиент не найден' });
-            res.json({ ok: true, user: found.user, history: found.history });
+            const runs = await adminRuns(found.user.user_id);
+            res.json({ ok: true, user: found.user, history: found.history, runs });
         } catch (e) {
             res.status(500).json({ ok: false, error: e.message });
         }
@@ -2065,6 +2191,99 @@ function startWebApp() {
             providers: catalog.PROVIDERS,
             kie: !!String(process.env.KIE_API_KEY || '').trim()
         });
+    });
+
+    app.get('/api/admin/export/users', requireAdmin, async (req, res) => {
+        try {
+            const q = (req.query.q || '').toString().trim();
+            const blocked = req.query.blocked === '1' ? 'blocked' : req.query.blocked === '0' ? 'blocked = false' : '';
+            const balance = req.query.balance === 'plus' ? 'balance > 0' : req.query.balance === 'zero' ? 'balance <= 0' : '';
+            const seen = req.query.seen === '1' ? "last_seen >= NOW() - INTERVAL '1 day'"
+                : req.query.seen === '7' ? "last_seen >= NOW() - INTERVAL '7 days'"
+                : req.query.seen === '30' ? "last_seen >= NOW() - INTERVAL '30 days'"
+                : req.query.seen === 'idle' ? "(last_seen IS NULL OR last_seen < NOW() - INTERVAL '30 days')"
+                : '';
+            const platform = adminPlatform(req.query.platform);
+            const group = String(req.query.group || '').replace(/\D/g, '');
+            const digits = q.replace(/\D/g, '');
+            const gate = platform === 'vk' ? 'AND user_id < 0' : platform === 'tg' ? 'AND user_id > 0' : '';
+            const params = [`%${q}%`];
+            let search = `(user_id::text ILIKE $1 OR COALESCE(username,'') ILIKE $1)`;
+            if (digits) {
+                params.push(`%${digits}`);
+                search = `(${search} OR user_id::text LIKE $${params.length})`;
+            }
+            let groupSql = '';
+            if (group) {
+                params.push(group);
+                groupSql = ` AND user_id IN (SELECT user_id FROM vk_member WHERE group_id = $${params.length})`;
+            }
+            const extra = [blocked, balance, seen].filter(Boolean).map(part => ` AND ${part}`).join('');
+            const result = await db.pool.query(
+                `SELECT user_id::text AS user_id, COALESCE(username, '') AS username, balance,
+                        blocked, COALESCE(gens, 0) AS gens, COALESCE(spent, 0) AS spent, created_at, last_seen
+                 FROM users WHERE ${search} ${gate}${groupSql}${extra}
+                 ORDER BY last_seen DESC NULLS LAST LIMIT 20000`,
+                params
+            );
+            const rows = [['Номер', 'Имя', 'Баланс', 'ЧС', 'Генерации', 'Потрачено', 'Регистрация', 'Визит']];
+            result.rows.forEach(row => rows.push([
+                row.user_id, row.username, row.balance, row.blocked ? 'да' : '', row.gens, row.spent,
+                row.created_at ? new Date(row.created_at).toISOString() : '',
+                row.last_seen ? new Date(row.last_seen).toISOString() : ''
+            ]));
+            sendCsv(res, 'clients.csv', rows);
+        } catch (e) { res.status(500).json({ error: e.message }); }
+    });
+
+    app.get('/api/admin/export/payments', requireAdmin, async (req, res) => {
+        try {
+            const scope = adminScope(adminPlatform(req.query.platform), req.query.group, 'u');
+            const result = await db.pool.query(
+                `SELECT p.payment_id, p.user_id, COALESCE(u.username, '') AS username, p.credits, p.created_at
+                 FROM yookassa_payment p JOIN users u ON u.user_id::text = p.user_id
+                 WHERE ${scope.where}
+                 ORDER BY p.created_at DESC LIMIT 20000`,
+                scope.params
+            );
+            const rows = [['Платёж', 'Номер', 'Имя', 'Сумма', 'Когда']];
+            result.rows.forEach(row => rows.push([
+                row.payment_id, row.user_id, row.username, row.credits,
+                row.created_at ? new Date(row.created_at).toISOString() : ''
+            ]));
+            sendCsv(res, 'payments.csv', rows);
+        } catch (e) { res.status(500).json({ error: e.message }); }
+    });
+
+    app.get('/api/admin/ledger', requireAdmin, async (req, res) => {
+        try {
+            const scope = adminScope(adminPlatform(req.query.platform), req.query.group, 'u');
+            const params = scope.params.slice();
+            const q = String(req.query.q || '').trim();
+            let search = '';
+            if (q) {
+                params.push(`%${q}%`);
+                const n = params.length;
+                search = ` AND (h.reason ILIKE $${n} OR u.user_id::text ILIKE $${n} OR COALESCE(u.username,'') ILIKE $${n})`;
+            }
+            const sign = req.query.sign === 'plus' ? ' AND h.delta > 0' : req.query.sign === 'minus' ? ' AND h.delta < 0' : '';
+            const result = await db.pool.query(
+                `SELECT h.created_at, u.user_id::text AS user_id, COALESCE(u.username, '') AS username,
+                        h.delta, h.balance, h.reason
+                 FROM history h JOIN users u ON u.user_id = h.user_id
+                 WHERE ${scope.where}
+                   AND h.reason NOT LIKE 'Генерация · %'
+                   AND h.reason NOT LIKE 'Шаблон · %'
+                   AND h.reason NOT LIKE 'ВК · %'
+                   AND h.reason NOT LIKE 'Возврат%'
+                   AND h.reason <> 'Пополнение ЮKassa'
+                   AND h.reason <> 'Приветственный бонус'
+                   ${search}${sign}
+                 ORDER BY h.id DESC LIMIT 200`,
+                params
+            );
+            res.json({ ok: true, rows: result.rows });
+        } catch (e) { res.status(500).json({ error: e.message }); }
     });
 
     app.get('/api/admin/journal', requireAdmin, async (req, res) => {
