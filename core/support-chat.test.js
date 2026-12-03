@@ -207,6 +207,31 @@ test('создание диалога, ответ админа и закрыти
         const after = await call(base, 'GET', '/api/support', null, { 'x-user': '42' });
         assert.equal(after.data.dialog.closed, true);
         assert.equal(after.data.dialog.posts.some((post) => post.body === 'Диалог закрыт'), true);
+        assert.equal(notes.length, 1);
+    } finally {
+        await new Promise((resolve) => server.close(resolve));
+    }
+});
+
+test('админ завершает открытый диалог из бота и клиент получает уведомление', async () => {
+    support.resetSupportLimits();
+    const db = memoryDb();
+    const notes = [];
+    const { server, base } = await listen(db, notes);
+    try {
+        const bot = await db.createTicket('-771473930', 'vk:771473930', 'Не пришло фото', 'bot');
+        const closed = await call(base, 'POST', '/api/admin/tickets/close', { id: bot.id }, { 'x-admin': '1' });
+        assert.equal(closed.status, 200);
+        assert.equal(bot.status, 'closed');
+        assert.equal(notes.length, 1);
+        assert.equal(notes[0].userId, '-771473930');
+        assert.equal(notes[0].text, 'Диалог закрыт.');
+        const listed = await call(base, 'GET', '/api/admin/tickets?status=open&platform=vk', null, { 'x-admin': '1' });
+        assert.equal(listed.data.tickets.some((item) => item.id === bot.id), false);
+        const done = await call(base, 'GET', '/api/admin/tickets?status=closed&platform=vk', null, { 'x-admin': '1' });
+        assert.equal(done.data.tickets.some((item) => item.id === bot.id && item.status === 'closed'), true);
+        const again = await call(base, 'POST', '/api/admin/tickets/close', { id: bot.id }, { 'x-admin': '1' });
+        assert.equal(again.status, 400);
     } finally {
         await new Promise((resolve) => server.close(resolve));
     }
