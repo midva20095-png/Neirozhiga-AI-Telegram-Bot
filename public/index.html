@@ -596,6 +596,15 @@ function parseUser(raw){
   try { const p = new URLSearchParams(raw); const u = JSON.parse(p.get('user')||'null'); if (u && u.id) return u.id; } catch(e){}
   return null;
 }
+function launchGoal(hash, search) {
+  const raw = String(hash || '').replace(/^#/, '');
+  const hp = new URLSearchParams(raw);
+  const sp = new URLSearchParams(String(search || '').replace(/^\?/, ''));
+  const tk = hp.get('tk') || sp.get('tk') || '';
+  const goal = raw.split('&')[0].split('?')[0];
+  if (goal === 'rate' || goal === 'site' || goal === 'shop' || goal === 'sub' || goal === 'help') return { tk: tk, tab: goal };
+  return { tk: tk, tab: (hp.get('go') || sp.get('go')) === 'help' ? 'help' : '' };
+}
 function detectAuth(){
   const w = tg();
   if (w && w.initData) { initData = w.initData; }
@@ -603,15 +612,14 @@ function detectAuth(){
   const hash = (location.hash||'').replace(/^#/,'');
   const hp = new URLSearchParams(hash);
   const sp = new URLSearchParams(location.search);
-  if (hp.get('tk')) token = hp.get('tk');
-  else if (sp.get('tk')) token = sp.get('tk');
+  const launch = launchGoal(location.hash, location.search);
+  if (launch.tk) token = launch.tk;
   const namedTpl = String(hp.get('tpl') || sp.get('tpl') || '').replace(/^local:/, '');
   pendingTpl = /^\d{1,12}$/.test(namedTpl) ? namedTpl : (hashTpl(location.href) || hashTpl(window.__nyTpl || ''));
   if (pendingTpl) tab = 'tpl';
   if (hp.get('pkg') || sp.get('pkg')) pendingPkg = hp.get('pkg') || sp.get('pkg');
   window.__vkPaid = hp.get('paid') === '1' || sp.get('paid') === '1';
-  const goal = hash.split('&')[0].split('?')[0];
-  window.__vkGoal = (goal === 'rate' || goal === 'site' || goal === 'shop' || goal === 'sub' || goal === 'help') ? goal : '';
+  window.__vkGoal = launch.tab || '';
   if (sp.get('vk_user_id') && window.__vkGoal !== 'rate' && window.__vkGoal !== 'site' && window.__vkGoal !== 'help') wantMenu = true;
   if (window.__vkGoal === 'rate') { wantMenu = false; tab = 'rate'; }
   if (window.__vkGoal === 'shop') { wantMenu = false; tab = 'shop'; }
