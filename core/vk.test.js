@@ -178,6 +178,12 @@ test('меню ВК открывает кабинет и не считает к�
     const menu = JSON.parse(vk.mainMenu());
     const labels = menu.buttons.flat().map(button => button.action.label);
     assert.deepEqual(labels, ['Кабинет', 'Баланс', 'Модели', 'Пополнить', 'Перенос', 'Справка', 'Рейтинг', 'Поддержка']);
+    const colorOf = (label) => menu.buttons.flat().find(button => button.action.label === label).color;
+    assert.equal(colorOf('Баланс'), 'primary');
+    assert.equal(colorOf('Модели'), 'primary');
+    assert.equal(colorOf('Пополнить'), 'positive');
+    assert.equal(colorOf('Перенос'), 'primary');
+    assert.equal(colorOf('Поддержка'), 'secondary');
     const supportButton = menu.buttons.flat().find(button => button.action.label === 'Поддержка');
     assert.equal(JSON.parse(supportButton.action.payload).a, 'admin');
     for (const row of menu.buttons) {
@@ -197,9 +203,16 @@ test('меню ВК открывает кабинет и не считает к�
     assert.doesNotMatch(cabinet.action.link, /vk\.com\/app|vk\.ru\/app/);
     assert.doesNotMatch(vk.cabinetLink(-10, 'pack_100'), /yookassa|yoomoney/);
     const pay = JSON.parse(vk.payKeyboard());
-    assert.equal(pay.buttons.at(-1)[0].action.label, 'Назад');
+    assert.equal(pay.buttons.at(-1)[0].action.label, '← Меню');
+    assert.equal(JSON.parse(pay.buttons.at(-1)[0].action.payload).a, 'pay_back');
+    if (pay.buttons.length > 1) assert.equal(pay.buttons[0][0].color, 'positive');
     const locked = JSON.parse(vk.payLockKeyboard());
     assert.deepEqual(locked.buttons.map(row => row.map(button => button.action.label)), [['Назад']]);
+    assert.equal(JSON.parse(locked.buttons[0][0].action.payload).a, 'pay_back');
+    const menuBack = JSON.parse(vk.menuBackKeyboard());
+    assert.deepEqual(menuBack.buttons.map(row => row.map(button => button.action.label)), [['← Меню']]);
+    assert.equal(JSON.parse(menuBack.buttons[0][0].action.payload).a, 'pay_back');
+    assert.equal(vk.spareKeyboard(vk.menuBackKeyboard()), vk.payLockKeyboard());
     process.env.WEBAPP_URL = 'https://bot.example';
     const support = JSON.parse(vk.supportLockKeyboard(-10, '214554778'));
     assert.ok(support.buttons.length <= 10);
@@ -209,7 +222,7 @@ test('меню ВК открывает кабинет и не считает к�
     assert.match(support.buttons[0][0].action.link, /^https:\/\/bot\.example\/vk\.html\?tk=-10\./);
     assert.match(support.buttons[0][0].action.link, /goal=help/);
     assert.equal(JSON.parse(support.buttons[1][0].action.payload).a, 'pay_back');
-    assert.equal(support.buttons[1][0].action.label, 'Назад');
+    assert.equal(support.buttons[1][0].action.label, '← Меню');
     assert.equal(vk.spareKeyboard(vk.supportLockKeyboard(-10)), vk.payLockKeyboard());
     assert.equal(JSON.parse(vk.spareKeyboard(vk.payLockKeyboard())).buttons.length, 0);
     const menuLabels = JSON.parse(vk.mainMenu(10)).buttons.flat().map(button => button.action.label);
@@ -235,11 +248,14 @@ test('меню ВК открывает кабинет и не считает к�
     const sections = JSON.parse(vk.sectionKeyboard());
     assert.equal(sections.inline, false);
     assert.ok(sections.buttons.length <= 10);
-    assert.equal(sections.buttons.at(-1)[0].action.label, 'Назад');
+    assert.equal(sections.buttons.at(-1)[0].action.label, '← Меню');
+    assert.equal(JSON.parse(sections.buttons.at(-1)[0].action.payload).a, 'pay_back');
     assert.equal(vk.menuAction('Справка/Рейтинг'), 'more');
     assert.equal(vk.menuAction('Назад'), 'pay_back');
+    assert.equal(vk.menuAction('← Меню'), 'pay_back');
     assert.equal(vk.menuAction('Отмена'), 'opt_cancel');
     assert.equal(vk.menuAction('К разделам'), 'models');
+    assert.equal(vk.menuAction('← Разделы'), 'models');
     assert.equal(vk.menuAction('Картинки', { g: 'image' }), 'group');
     assert.equal(vk.menuAction('Чат', { m: 'flash' }), 'model');
     assert.equal(vk.menuAction('Пополнить'), 'pay');
@@ -341,6 +357,59 @@ test('комментарий сообщества сначала уходит о
     assert.equal(note[0].from_group, '1');
     assert.equal(note[0].reply_to_comment, undefined);
     assert.doesNotMatch(JSON.stringify(reply), /access_token|vk1\.a\./);
+});
+
+test('текущая модель помечена, подсказки закрытых режимов на месте', () => {
+    assert.equal(vk.place('Модели', '💬 Текст'), 'Меню › Модели › 💬 Текст');
+    assert.equal(vk.here('Меню › Поддержка'), 'Вы в разделе: Меню › Поддержка.');
+    assert.equal(vk.closedHint('support'), 'Вы в разделе: Меню › Поддержка.\nСейчас открыто окно поддержки. Нажмите «← Меню», чтобы вернуться.');
+    assert.equal(vk.closedHint('audit'), 'Вы в разделе: Меню › Аудит.\nСейчас открыт аудит. Нажмите «← Меню», чтобы вернуться.');
+    assert.equal(vk.closedHint('club'), 'Вы в разделе: Меню › Клуб.\nСейчас открыт клуб. Нажмите «← Меню», чтобы вернуться.');
+    const catalog = require('./catalog');
+    let group = '';
+    let picked = null;
+    for (const name of Object.keys(catalog.GROUPS)) {
+        const list = catalog.modelsByGroup(name, 'vk').slice(0, 9);
+        if (!list.length) continue;
+        group = name;
+        picked = list[0];
+        break;
+    }
+    assert.ok(picked);
+    const marked = JSON.parse(vk.modelKeyboard(group, picked.key));
+    assert.ok(marked.buttons.length <= 10);
+    const modelRows = marked.buttons.filter(row => row.some(button => JSON.parse(button.action.payload).m));
+    assert.ok(modelRows.length <= 9);
+    const hit = marked.buttons.flat().find(button => JSON.parse(button.action.payload).m === picked.key);
+    assert.equal(hit.action.label.startsWith('● '), true);
+    assert.equal(hit.color, 'primary');
+    assert.ok(hit.action.label.length <= 40);
+    marked.buttons.flat().forEach(button => {
+        const payload = JSON.parse(button.action.payload || '{}');
+        if (payload.m && payload.m !== picked.key) {
+            assert.equal(String(button.action.label).startsWith('● '), false);
+            assert.equal(button.color, 'secondary');
+        }
+    });
+    assert.equal(marked.buttons.at(-1)[0].action.label, '← Разделы');
+    assert.equal(JSON.parse(marked.buttons.at(-1)[0].action.payload).a, 'models');
+    const plain = JSON.parse(vk.modelKeyboard(group, ''));
+    assert.equal(plain.buttons.flat().some(button => String(button.action.label).startsWith('● ')), false);
+    assert.equal(plain.buttons.flat().some(button => button.color === 'primary'), false);
+    const banana = catalog.getModel('nano-banana');
+    const first = vk.choiceKeyboard(banana, { quality: '', duration: 0, aspect: '' });
+    assert.equal(JSON.parse(first.keyboard).buttons.at(-1)[0].action.label, '← Меню');
+    assert.ok(JSON.parse(first.keyboard).buttons.length <= 10);
+    const quality = banana.qualities[0].id;
+    const later = vk.choiceKeyboard(banana, { quality, duration: 0, aspect: '' });
+    assert.equal(JSON.parse(later.keyboard).buttons.at(-1)[0].action.label, 'Назад');
+    assert.equal(JSON.parse(later.keyboard).buttons.at(-1)[0].action.payload.includes('pay_back'), true);
+    const fs = require('fs');
+    const path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, 'vk.js'), 'utf8');
+    const status = src.slice(src.indexOf('async function sendStatus'), src.indexOf('async function sendHelp'));
+    assert.match(status, /Баланс: \$\{balance\} кр\./);
+    assert.match(status, /Модель:/);
 });
 
 test('большая картинка шаблона для стены остаётся тем же файлом', async () => {
