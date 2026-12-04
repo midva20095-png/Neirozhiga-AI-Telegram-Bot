@@ -111,5 +111,8 @@ test('просмотр видео передаёт токен в адресе, �
     assert.match(page, /function workWatchUrl\(id\)/);
     assert.match(page, /\?tk=' \+ encodeURIComponent\(token \|\| ''\)/);
     assert.match(page, /setTimeout\(function\(\)\{ finish\(false\); \}, 10000\)/);
-    assert.match(page, /Файл отправлен в чат\. Сохраните его оттуда\./);
+    const saveSrc = fs.readFileSync(path.join(__dirname, '../public/save-work.js'), 'utf8');
+    assert.match(saveSrc, /Отправлено в чат ✓\. Файл придёт от сообщества/);
+    assert.match(page, /nySave\.sentStatus\(\)/);
+    assert.doesNotMatch(page, /Файл отправлен в чат\. Сохраните его оттуда\./);
 });

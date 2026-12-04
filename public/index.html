@@ -408,8 +408,12 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .tile .cap{padding:8px 10px 10px}
 .tile .cap b{display:block}
 .tile .cap span{display:block;color:var(--mut);font-size:12px;font-weight:600}
-.tile .dl,.tile .ch{display:block;width:100%;border:0;background:transparent;color:#00d4ff;font-weight:800;text-align:left;padding:0 10px 8px}
+.tile .dl,.tile .ch,.tile .tochat{display:block;width:100%;border:0;background:transparent;color:#00d4ff;font-weight:800;text-align:left;padding:0 10px 8px}
 .tile .ch{color:#d7b0ff;padding-bottom:10px}
+.tile .tochat{color:#8b849c}
+.tile .dl.hot,.tile .tochat.hot{color:#fff}
+.tile .savehint,.tile .savestate{margin:0;padding:0 10px 8px;color:#b9a7e6;font-size:12px;font-weight:700}
+.tile .savestate:empty{display:none}
 .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,.2)}
 .banners{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .banner{position:relative;display:block;width:100%;padding:0;border:0;border-radius:18px;overflow:hidden;background:#140c24;cursor:pointer;transition:transform .18s ease}
@@ -945,6 +949,7 @@ function paintTabs(tabName, helpChat){
   });
 }
 function draw(){
+  releaseWorkFiles();
   document.body.classList.remove('sup-open');
   const logoNow = document.querySelector('.logo');
   if (logoNow) logoNow.textContent = 'НейроЯга';
@@ -999,6 +1004,7 @@ function draw(){
     box.insertAdjacentHTML('afterbegin', '<button type="button" class="back" id="cab-back">Кабинет</button>');
   }
   bind();
+  if (tab === 'hist') watchWorkImages();
   pinSupportBar();
 }
 function vkAdmin(){
@@ -5268,18 +5274,27 @@ function viewWorks(){
   if (worksFailed && (!works || !works.length)) return '<div class="card"><div class="empty">Картинки не загрузились.</div><button class="btn" type="button" onclick="ensureWorks(true)">Повторить</button></div>';
   if (!works) return '<div class="card"><div class="empty">Загружаю картинки…</div></div>';
   if (!works.length) return '<div class="card"><div class="empty">Картинок пока нет. Новые появятся здесь после генерации в кабинете или в чате бота.</div></div>';
+  const mobile = vkMobileHere();
+  const ios = mobile && window.nySave && nySave.isIosClient(currentVkPlatform(), navigator.userAgent);
   return '<div class="groupttl">Мои работы</div><div class="gallery">'+works.map(function(w){
-    const media = w.kind==='video'
+    const kind = w.kind || 'image';
+    const media = kind==='video'
       ? '<video data-watch="'+w.id+'" src="'+esc(workWatchUrl(w.id))+'" preload="metadata" playsinline controls></video>'
-      : w.kind==='audio'
+      : kind==='audio'
         ? '<audio data-work="'+w.id+'" controls></audio>'
         : '<img data-work="'+w.id+'" alt="">';
     const when = w.created_at ? new Date(w.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
     const cap = (w.prompt||'').slice(0, 80);
-    const open = vkMobileHere() ? '<button type="button" class="dl" data-open="'+w.id+'" data-kind="'+esc(w.kind||'image')+'">Открыть</button>' : '';
-    return '<div class="tile">'+media+'<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>'+
-      '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(w.kind||'image')+'">Скачать</button>'+
-      open+
+    const hint = mobile && window.nySave ? nySave.workHint(kind, ios) : '';
+    const actions = mobile
+      ? '<button type="button" class="dl" data-save="'+w.id+'" data-kind="'+esc(kind)+'">Сохранить</button>'+
+        '<button type="button" class="tochat" data-send="'+w.id+'">Прислать в чат</button>'+
+        '<button type="button" class="dl" data-open="'+w.id+'" data-kind="'+esc(kind)+'">Открыть</button>'+
+        '<p class="savehint">'+esc(hint)+'</p><p class="savestate"></p>'
+      : '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>';
+    const mark = mobile && ios && kind !== 'video' && kind !== 'audio' ? ' data-iosimage="1"' : '';
+    return '<div class="tile" data-workid="'+w.id+'" data-kind="'+esc(kind)+'"'+mark+'>'+media+'<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>'+
+      actions+
       '<button type="button" class="ch" data-ch="'+w.id+'"'+(w.shared?' disabled':'')+'>'+(w.shared?'Уже в канале':'В канал')+'</button></div>';
   }).join('')+'</div>';
 }
@@ -5874,6 +5889,8 @@ function bind(){
   });
   document.querySelectorAll('[data-out]').forEach(function(el){ el.onclick = function(ev){ ev.preventDefault(); openOut(el.dataset.out); }; });
   document.querySelectorAll('[data-dl]').forEach(function(el){ el.onclick = function(){ downloadWork(el.dataset.dl, el.dataset.kind); }; });
+  document.querySelectorAll('[data-save]').forEach(function(el){ el.onclick = function(){ saveWorkFile(el.dataset.save, el.dataset.kind, el); }; });
+  document.querySelectorAll('[data-send]').forEach(function(el){ el.onclick = function(){ sendWorkOut(el.dataset.send, el.closest('.tile')); }; });
   document.querySelectorAll('[data-open]').forEach(function(el){ el.onclick = function(){ openWork(el.dataset.open, el.dataset.kind); }; });
   document.querySelectorAll('[data-ch]').forEach(function(el){ el.onclick = function(){ shareWork(el.dataset.ch, el); }; });
   document.querySelectorAll('[data-work]').forEach(function(el){
@@ -5892,12 +5909,12 @@ function bind(){
       fail.className = 'vfail';
       fail.innerHTML = '<p class="empty">Видео не загрузилось.</p>'+
         '<button type="button" class="dl">Открыть</button>'+
-        '<button type="button" class="ch">В чат</button>';
+        '<button type="button" class="tochat">Прислать в чат</button>';
       const cap = tile.querySelector('.cap');
       if (cap) tile.insertBefore(fail, cap);
       else tile.prepend(fail);
       fail.querySelector('.dl').onclick = function(){ openWork(id, 'video'); };
-      fail.querySelector('.ch').onclick = function(){ sendWorkOut(id); };
+      fail.querySelector('.tochat').onclick = function(){ sendWorkOut(id, tile); };
     });
   });
   wireSupport();
@@ -6030,15 +6047,222 @@ async function saveInBrowser(id, name){
     }
   }
 }
-async function sendWorkOut(id){
+let preparedWork = null;
+const workFetches = new Map();
+let workObserver = null;
+let visibleWorkImages = [];
+function releaseWorkFiles(){
+  preparedWork = null;
+  workFetches.forEach(function(ctrl){ try { ctrl.abort(); } catch (e) {} });
+  workFetches.clear();
+  visibleWorkImages = [];
+  if (workObserver) { workObserver.disconnect(); workObserver = null; }
+}
+function workTile(id){
+  return document.querySelector('.tile[data-workid="'+id+'"]');
+}
+function paintWork(tile, step){
+  if (!tile || !step) return;
+  tile.setAttribute('data-savestate', step.state || 'idle');
+  const button = tile.querySelector('[data-save]');
+  const state = tile.querySelector('.savestate');
+  const chat = tile.querySelector('[data-send]');
+  if (button && step.label) button.textContent = step.label;
+  if (button) button.classList.toggle('hot', !!step.highlight);
+  if (state && step.status != null) state.textContent = step.status;
+  if (chat) chat.classList.toggle('hot', !!step.chatHot);
+}
+function canShareKind(kind){
+  if (!navigator.canShare || !navigator.share) return false;
   try {
-    await sendWorkToChat(id);
-    alert('Файл отправлен в чат. Сохраните его оттуда.');
+    const type = kind === 'video' ? 'video/mp4' : kind === 'audio' ? 'audio/mpeg' : 'image/jpeg';
+    const ext = kind === 'video' ? 'mp4' : kind === 'audio' ? 'mp3' : 'jpg';
+    const probe = new File([new Uint8Array([0])], 'probe.'+ext, { type: type });
+    return navigator.canShare({ files: [probe] }) === true;
   } catch (e) {
-    alert(e.message || 'Не удалось скачать файл');
+    return false;
   }
 }
-function openWork(id, kind){
+function iosSaveHere(){
+  return vkMobileHere() && window.nySave && nySave.isIosClient(currentVkPlatform(), navigator.userAgent);
+}
+async function fetchWorkFile(id, kind, onProgress, signal){
+  const res = await fetch(workWatchUrl(id), { signal: signal });
+  if (!res.ok) throw new Error('load');
+  const total = Number(res.headers.get('content-length')) || 0;
+  const mime = String(res.headers.get('content-type') || '').split(';')[0];
+  if (!res.body || !res.body.getReader) {
+    const blob = await res.blob();
+    return new File([blob], workFileName(id, kind), { type: blob.type || mime });
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  while (true) {
+    const step = await reader.read();
+    if (step.done) break;
+    chunks.push(step.value);
+    loaded += step.value.byteLength || 0;
+    if (onProgress) onProgress(loaded, total);
+  }
+  const blob = new Blob(chunks, { type: mime });
+  return new File([blob], workFileName(id, kind), { type: mime });
+}
+function finishPrepared(id, file, tapped){
+  const tile = workTile(id);
+  const kind = tile ? tile.getAttribute('data-kind') : 'image';
+  const step = window.nySave.afterPrepare(kind, tapped);
+  if (step.share) return;
+  const primary = visibleWorkImages[0] || id;
+  const kept = nySave.keepPreparedFile(preparedWork, id, file, tapped ? id : primary);
+  if (!kept.stored) return;
+  preparedWork = kept.held;
+  if (tile) paintWork(tile, step);
+}
+function primaryWorkImage(){
+  return visibleWorkImages.length ? visibleWorkImages[0] : null;
+}
+function queueWorkImages(){
+  if (!window.nySave) return;
+  preparedWork = nySave.syncHeld(preparedWork, primaryWorkImage());
+  const start = nySave.imagePrefetchIds(visibleWorkImages, Array.from(workFetches.keys()), preparedWork && preparedWork.id);
+  start.forEach(function(id){ beginImageFetch(id); });
+}
+function beginImageFetch(id){
+  const key = String(id);
+  if (workFetches.has(key)) return;
+  if (preparedWork && String(preparedWork.id) === key) return;
+  const ctrl = new AbortController();
+  workFetches.set(key, ctrl);
+  const tile = workTile(id);
+  fetchWorkFile(id, 'image', function(loaded, total){
+    if (!tile) return;
+    const waiting = tile.getAttribute('data-wait') === '1';
+    if (!waiting && String(primaryWorkImage()) !== key) return;
+    const line = tile.querySelector('.savestate');
+    if (line) line.textContent = window.nySave.preparingStatus(loaded, total);
+    if (waiting) {
+      const button = tile.querySelector('[data-save]');
+      if (button) button.textContent = 'Готовлю…';
+    }
+  }, ctrl.signal).then(function(file){
+    workFetches.delete(key);
+    const tapped = tile && tile.getAttribute('data-wait') === '1';
+    if (tile) tile.removeAttribute('data-wait');
+    finishPrepared(id, file, tapped);
+  }).catch(function(error){
+    workFetches.delete(key);
+    if (error && error.name === 'AbortError') return;
+    if (tile && tile.getAttribute('data-wait') === '1') {
+      tile.removeAttribute('data-wait');
+      paintWork(tile, window.nySave.afterShare('Error'));
+    }
+  });
+}
+function watchWorkImages(){
+  if (!iosSaveHere() || !canShareKind('image') || !window.IntersectionObserver) return;
+  visibleWorkImages = [];
+  workObserver = new IntersectionObserver(function(entries){
+    entries.forEach(function(entry){
+      entry.target._workSeen = entry.isIntersecting;
+      if (entry.isIntersecting) return;
+      const state = entry.target.getAttribute('data-savestate') || '';
+      if (state === 'saving' || state === 'sending' || state === 'done') return;
+      const line = entry.target.querySelector('.savestate');
+      if (line && entry.target.getAttribute('data-wait') !== '1') line.textContent = '';
+    });
+    const next = [];
+    document.querySelectorAll('[data-iosimage]').forEach(function(tile){
+      if (tile._workSeen) next.push(tile.getAttribute('data-workid'));
+    });
+    visibleWorkImages = next;
+    queueWorkImages();
+  }, { threshold: 0.35 });
+  document.querySelectorAll('[data-iosimage]').forEach(function(tile){ workObserver.observe(tile); });
+}
+async function saveWorkFile(id, kind, button){
+  const tile = button ? button.closest('.tile') : workTile(id);
+  if (!tile || !window.nySave) { downloadWork(id, kind); return; }
+  const state = tile.getAttribute('data-savestate') || 'idle';
+  const held = preparedWork && String(preparedWork.id) === String(id) ? preparedWork.file : null;
+  const ios = nySave.isIosClient(currentVkPlatform(), navigator.userAgent);
+  const decision = nySave.onSavePress(state, {
+    ios: ios,
+    canShare: ios && canShareKind(kind),
+    prepared: !!held,
+    kind: kind
+  });
+  if (decision.ignore) return;
+  if (decision.action === 'share') {
+    paintWork(tile, decision);
+    try {
+      await navigator.share({ files: [held] });
+      if (preparedWork && String(preparedWork.id) === String(id)) preparedWork = null;
+      const done = nySave.afterShare('');
+      paintWork(tile, done);
+      const old = tile._saveTimer;
+      if (old) clearTimeout(old);
+      tile._saveTimer = setTimeout(function(){
+        if (tile.getAttribute('data-savestate') !== 'done') return;
+        paintWork(tile, { state: 'idle', label: 'Сохранить', status: '', highlight: false, chatHot: false });
+      }, 3000);
+    } catch (e) {
+      paintWork(tile, nySave.afterShare(e && e.name));
+    }
+    return;
+  }
+  if (decision.action === 'fetch') {
+    if (workFetches.has(String(id))) {
+      tile.setAttribute('data-wait', '1');
+      tile.setAttribute('data-savestate', 'preparing');
+      paintWork(tile, { state: 'preparing', label: 'Готовлю…', status: 'Готовлю…' });
+      return;
+    }
+    paintWork(tile, decision);
+    const ctrl = new AbortController();
+    workFetches.set(String(id), ctrl);
+    fetchWorkFile(id, kind, function(loaded, total){
+      paintWork(tile, { state: 'preparing', label: 'Готовлю…', status: nySave.preparingStatus(loaded, total) });
+    }, ctrl.signal).then(function(file){
+      workFetches.delete(String(id));
+      const step = nySave.afterPrepare(kind, true);
+      if (step.share) return;
+      preparedWork = { id: id, file: file };
+      paintWork(tile, step);
+    }).catch(function(error){
+      workFetches.delete(String(id));
+      if (error && error.name === 'AbortError') return;
+      paintWork(tile, nySave.afterShare('Error'));
+    });
+    return;
+  }
+  paintWork(tile, decision);
+  const name = workFileName(id, kind);
+  const ok = await askVkDownload(workUrl(id, name), name);
+  if (ok) {
+    const done = nySave.afterShare('');
+    paintWork(tile, done);
+    tile._saveTimer = setTimeout(function(){
+      if (tile.getAttribute('data-savestate') !== 'done') return;
+      paintWork(tile, { state: 'idle', label: 'Сохранить', status: '', highlight: false, chatHot: false });
+    }, 3000);
+    return;
+  }
+  paintWork(tile, nySave.afterShare('Error'));
+}
+async function sendWorkOut(id, tile){
+  const state = tile ? tile.getAttribute('data-savestate') || 'idle' : 'idle';
+  const press = window.nySave ? nySave.onChatPress(state) : { ignore: false, state: 'sending' };
+  if (press.ignore) return;
+  if (tile) tile.setAttribute('data-savestate', 'sending');
+  try {
+    await sendWorkToChat(id);
+    if (tile) paintWork(tile, { state: 'sent', label: 'Сохранить', status: nySave.sentStatus(), highlight: false, chatHot: false });
+  } catch (e) {
+    if (tile) paintWork(tile, nySave.afterShare('Error'));
+  }
+}
+function showWorkFull(id, kind){
   const old = document.getElementById('workfull');
   if (old) old.remove();
   const box = document.createElement('div');
@@ -6050,6 +6274,38 @@ function openWork(id, kind){
   else box.innerHTML = '<div class="workshot"><img src="'+url+'" alt=""><p class="workhint">Удерживайте картинку и выберите «Сохранить»</p></div>';
   box.onclick = function(event){ if (event.target === box) box.remove(); };
   document.body.appendChild(box);
+}
+function openWork(id, kind){
+  if (kind === 'image' && vkMobileHere() && window.vkBridge && typeof vkBridge.supports === 'function' && typeof vkBridge.send === 'function') {
+    let settled = false;
+    const timer = setTimeout(function(){
+      if (settled) return;
+      settled = true;
+      showWorkFull(id, 'image');
+    }, 3000);
+    Promise.resolve(vkBridge.supports('VKWebAppShowImages')).then(function(yes){
+      if (settled) return;
+      if (!yes) {
+        settled = true;
+        clearTimeout(timer);
+        showWorkFull(id, 'image');
+        return;
+      }
+      return vkBridge.send('VKWebAppShowImages', { images: [workWatchUrl(id)] }).then(function(data){
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!data || data.result !== true) showWorkFull(id, 'image');
+      });
+    }).catch(function(){
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      showWorkFull(id, 'image');
+    });
+    return;
+  }
+  showWorkFull(id, kind);
 }
 async function downloadWork(id, kind){
   const name = workFileName(id, kind);
@@ -6070,9 +6326,11 @@ async function downloadWork(id, kind){
     } catch (e) {}
   }
   if (route === 'vk-mobile') {
+    const tile = workTile(id);
+    const button = tile && tile.querySelector('[data-save]');
+    if (button) { saveWorkFile(id, kind, button); return; }
     const ok = await askVkDownload(url, name);
     if (ok) return;
-    await sendWorkOut(id);
     return;
   }
   if (route === 'vk-web' && insideFrame()) {

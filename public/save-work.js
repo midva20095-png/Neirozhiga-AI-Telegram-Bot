@@ -51,6 +51,115 @@
         return 'browser';
     }
 
+    function isIosClient(platform, ua) {
+        const value = String(platform || '');
+        if (value.indexOf('mobile_iphone') === 0 || value.indexOf('mobile_ipad') === 0) return true;
+        return /iPhone|iPad|iPod/i.test(String(ua || ''));
+    }
+
+    function workHint(kind, ios) {
+        if (!ios) return 'Файл сохранится на телефон';
+        if (kind === 'video') return 'Откроется меню. Нажмите «Сохранить видео»';
+        if (kind === 'audio') return 'Откроется меню. Нажмите «Сохранить в Файлы»';
+        return 'Откроется меню. Нажмите «Сохранить изображение»';
+    }
+
+    function preparePercent(loaded, total) {
+        const size = Number(total) || 0;
+        const done = Number(loaded) || 0;
+        if (size <= 0 || done <= 0) return 0;
+        return Math.max(0, Math.min(99, Math.floor((done / size) * 100)));
+    }
+
+    function preparingStatus(loaded, total) {
+        return 'Готовлю… ' + preparePercent(loaded, total) + '%';
+    }
+
+    function sentStatus() {
+        return 'Отправлено в чат ✓. Файл придёт от сообщества';
+    }
+
+    function afterPrepare(kind, tapped) {
+        const second = kind !== 'image' || !!tapped;
+        return {
+            share: false,
+            state: 'ready',
+            label: 'Сохранить',
+            status: second ? 'Файл готов. Нажмите «Сохранить» ещё раз' : '',
+            highlight: second
+        };
+    }
+
+    function onSavePress(state, opts) {
+        const current = String(state || 'idle');
+        if (current === 'preparing' || current === 'saving' || current === 'sending') {
+            return { ignore: true, share: false };
+        }
+        const options = opts || {};
+        const ios = !!options.ios;
+        const canShare = !!options.canShare;
+        const prepared = !!options.prepared;
+        if (ios && canShare && prepared) {
+            return { ignore: false, share: true, action: 'share', state: 'saving', label: 'Сохраняю…', status: 'Сохраняю…' };
+        }
+        if (ios && canShare) {
+            return { ignore: false, share: false, action: 'fetch', state: 'preparing', label: 'Готовлю…', status: 'Готовлю…' };
+        }
+        return { ignore: false, share: false, action: 'vk-download', state: 'saving', label: 'Сохраняю…', status: 'Сохраняю…' };
+    }
+
+    function onChatPress(state) {
+        const current = String(state || 'idle');
+        if (current === 'preparing' || current === 'saving' || current === 'sending') return { ignore: true };
+        return { ignore: false, state: 'sending' };
+    }
+
+    function afterShare(errorName) {
+        if (!errorName) {
+            return { state: 'done', label: 'Готово ✓', status: 'Готово ✓', highlight: false, chatHot: false };
+        }
+        if (errorName === 'AbortError') {
+            return { state: 'idle', label: 'Сохранить', status: '', highlight: false, chatHot: false };
+        }
+        if (errorName === 'NotAllowedError') {
+            return { state: 'ready', label: 'Сохранить', status: 'Нажмите «Сохранить» ещё раз', highlight: true, chatHot: false };
+        }
+        return {
+            state: 'error',
+            label: 'Сохранить',
+            status: 'Не получилось. Попробуйте «Прислать в чат»',
+            highlight: false,
+            chatHot: true
+        };
+    }
+
+    function imagePrefetchIds(visible, pending, heldId) {
+        const ids = [];
+        const seen = new Set((pending || []).map(function(id) { return String(id); }));
+        if (heldId != null && heldId !== '') seen.add(String(heldId));
+        (visible || []).forEach(function(id) {
+            if ((pending || []).length + ids.length >= 3) return;
+            const key = String(id);
+            if (seen.has(key)) return;
+            ids.push(id);
+            seen.add(key);
+        });
+        return ids;
+    }
+
+    function keepPreparedFile(held, id, file, primaryId) {
+        if (held && String(held.id) === String(primaryId) && String(id) !== String(primaryId)) {
+            return { held: held, stored: false };
+        }
+        return { held: { id: id, file: file }, stored: true };
+    }
+
+    function syncHeld(held, primaryId) {
+        if (!held) return null;
+        if (primaryId == null || String(held.id) !== String(primaryId)) return null;
+        return held;
+    }
+
     function attachmentName(name, ext) {
         const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mp3'].includes(ext) ? ext : 'bin';
         const base = String(name || '').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
@@ -75,5 +184,9 @@
         return null;
     }
 
-    return { versionAtLeast, telegramCanDownload, saveRoute, isVkMobile, downloadKind, attachmentName, bridgeDownload };
+    return {
+        versionAtLeast, telegramCanDownload, saveRoute, isVkMobile, downloadKind, attachmentName, bridgeDownload,
+        isIosClient, workHint, preparePercent, preparingStatus, sentStatus, afterPrepare, onSavePress, onChatPress,
+        afterShare, imagePrefetchIds, keepPreparedFile, syncHeld
+    };
 });
