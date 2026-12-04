@@ -188,6 +188,15 @@ async function initDB() {
     )
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS gen_durations (
+      id SERIAL PRIMARY KEY,
+      model_key TEXT NOT NULL,
+      seconds INTEGER NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS gen_durations_model_idx ON gen_durations (model_key, id DESC)');
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS site_pushes (
       id TEXT PRIMARY KEY,
       user_id BIGINT NOT NULL,
@@ -944,6 +953,29 @@ async function recordGeneration(userId, cost) {
     'UPDATE users SET gens = COALESCE(gens, 0) + 1, spent = COALESCE(spent, 0) + $2 WHERE user_id = $1',
     [String(userId), Math.max(0, Number(cost) || 0)]
   );
+}
+
+async function recordGenDuration(modelKey, seconds) {
+  const key = String(modelKey || '').trim().slice(0, 80);
+  const n = Math.round(Number(seconds));
+  if (!key || !(n > 0) || n > 24 * 60 * 60) return;
+  await pool.query('INSERT INTO gen_durations (model_key, seconds) VALUES ($1, $2)', [key, n]);
+  await pool.query(
+    `DELETE FROM gen_durations WHERE model_key = $1 AND id NOT IN (
+       SELECT id FROM gen_durations WHERE model_key = $1 ORDER BY id DESC LIMIT 20
+     )`,
+    [key]
+  );
+}
+
+async function recentGenDurations(modelKey) {
+  const key = String(modelKey || '').trim().slice(0, 80);
+  if (!key) return [];
+  const res = await pool.query(
+    'SELECT seconds FROM gen_durations WHERE model_key = $1 ORDER BY id DESC LIMIT 20',
+    [key]
+  );
+  return res.rows.map(row => Number(row.seconds)).filter(n => n > 0);
 }
 
 async function createTicket(userId, username, message, source) {
@@ -2047,6 +2079,8 @@ module.exports = {
   listJournal,
   touchUser,
   recordGeneration,
+  recordGenDuration,
+  recentGenDurations,
   createTicket,
   listTickets,
   rememberCommunity,
