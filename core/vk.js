@@ -1333,14 +1333,25 @@ async function uploadMessageVideo(token, file) {
 }
 
 async function sendDoc(token, peerId, file, caption, title) {
-    const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' });
-    const wait = String(file && file.type || '').startsWith('video/') ? 180000 : 60000;
-    const uploaded = await postFile(server.upload_url, 'file', file, wait);
-    const saved = await call(token, 'docs.save', { file: uploaded.file, title: title || file.title || 'Картинка' });
-    const doc = saved && (saved.doc || saved);
-    if (!doc || doc.id == null || doc.owner_id == null) throw new Error('vk doc');
-    await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`);
+    try {
+        const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' });
+        const wait = String(file && file.type || '').startsWith('video/') ? 180000 : 60000;
+        const uploaded = await postFile(server.upload_url, 'file', file, wait);
+        const saved = await call(token, 'docs.save', { file: uploaded.file, title: title || file.title || 'Картинка' });
+        const doc = saved && (saved.doc || saved);
+        if (!doc || doc.id == null || doc.owner_id == null) throw new Error('vk doc');
+        await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`);
+    } catch (error) {
+        const code = error && error.code != null && error.code !== '' ? error.code : '';
+        const message = error && error.message ? error.message : '';
+        const group = (typeof communityList === 'function' ? communityList() : []).find(item => item && item.token === token);
+        const who = group && group.id ? ` ${group.id}` : '';
+        console.error(`ВК${who}: файл в чат не ушёл: [${code}] ${message}`);
+        throw error;
+    }
 }
+
+let videoSaveRefusedNoted = false;
 
 async function sendMedia(token, peerId, buffer, kind, caption) {
     const file = mediaFile(kind, buffer);
@@ -1352,7 +1363,12 @@ async function sendMedia(token, peerId, buffer, kind, caption) {
             console.log('ВК: в чат ушло видео этой генерации.');
             return;
         } catch (error) {
-            console.error(`ВК не вставил видео (${error.message || ''}). Отправляю файлом.`);
+            if (!videoSaveRefusedNoted) {
+                videoSaveRefusedNoted = true;
+                const code = error && error.code != null && error.code !== '' ? error.code : '';
+                const message = error && error.message ? error.message : '';
+                console.error(`ВК не вставил видео: [${code}] ${message}`);
+            }
         }
     }
     await sendDoc(token, peerId, file, caption, file.title);
@@ -3284,7 +3300,9 @@ async function sendToUser(accountIdValue, buffer, mime, caption, groupId) {
             }
             return true;
         } catch (e) {
-            console.error(`ВК ${item.id}: файл в чат не ушёл.`);
+            const code = e && e.code != null && e.code !== '' ? e.code : '';
+            const message = e && e.message ? e.message : '';
+            console.error(`ВК ${item.id}: файл в чат не ушёл: [${code}] ${message}`);
             if (home) return false;
         }
     }
@@ -3560,5 +3578,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS
 };

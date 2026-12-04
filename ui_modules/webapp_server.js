@@ -212,6 +212,78 @@ function fillWorkRange(res, bytes, header) {
     res.status(range.status).send(slice);
 }
 
+const workSendJobs = new Map();
+
+function clearWorkSends(now) {
+    const at = Number(now) || Date.now();
+    for (const [key, job] of workSendJobs) {
+        if (job && job.promise) continue;
+        if (!job || !job.okAt || at - job.okAt >= 60000) workSendJobs.delete(key);
+    }
+}
+
+function clearWorkSendJobs() {
+    workSendJobs.clear();
+}
+
+async function sendWorkOnce(userId, workId, runner, now) {
+    const clock = typeof now === 'function' ? now : () => (now == null ? Date.now() : Number(now));
+    const at = clock();
+    clearWorkSends(at);
+    const key = String(userId) + ':' + String(workId);
+    const job = workSendJobs.get(key);
+    if (job && job.promise) return job.promise;
+    if (job && job.okAt && at - job.okAt < 60000) return { ok: true, already: true };
+    let promise;
+    promise = Promise.resolve().then(() => runner()).then((result) => {
+        workSendJobs.set(key, { okAt: clock() });
+        return result && result.ok ? result : { ok: true };
+    }).catch((error) => {
+        const current = workSendJobs.get(key);
+        if (current && current.promise === promise) workSendJobs.delete(key);
+        throw error;
+    });
+    workSendJobs.set(key, { promise });
+    return promise;
+}
+
+async function takeWorkSend(userId, workId, loader, runner, now) {
+    const row = await loader(userId, workId);
+    if (!row || !row.bytes) return { status: 404, body: { error: 'Файл не найден' } };
+    const body = await sendWorkOnce(userId, workId, () => runner(row), now);
+    return { status: 200, body };
+}
+
+async function deliverSavedWork(req, row, bot) {
+    const mime = row.mime || 'image/png';
+    if (String(req.userId).startsWith('-')) {
+        const sent = await vk.sendToUser(req.userId, row.bytes, mime, 'Файл из кабинета.', req.body && req.body.group);
+        if (!sent) {
+            const error = new Error('Не удалось отправить файл в чат ВК. Сохраните его из кабинета.');
+            error.status = 503;
+            throw error;
+        }
+        return { ok: true };
+    }
+    if (!bot) {
+        const error = new Error('Бот сейчас недоступен');
+        error.status = 503;
+        throw error;
+    }
+    const ext = mime === 'video/mp4' ? 'mp4' : mime === 'audio/mpeg' ? 'mp3' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+    const file = { source: row.bytes, filename: `neuroyaga.${ext}` };
+    if (mime.startsWith('image/') && mime !== 'image/webp' && row.bytes.length <= 9 * 1024 * 1024) {
+        await bot.telegram.sendPhoto(req.userId, file);
+    } else if (mime === 'video/mp4') {
+        await bot.telegram.sendVideo(req.userId, file);
+    } else if (mime === 'audio/mpeg') {
+        await bot.telegram.sendAudio(req.userId, file);
+    } else {
+        await bot.telegram.sendDocument(req.userId, file);
+    }
+    return { ok: true };
+}
+
 function startWebApp() {
     const app = express();
     app.use((req, res, next) => {
@@ -1099,31 +1171,18 @@ function startWebApp() {
 
     app.post('/api/works/:id/send', requireUser, async (req, res) => {
         try {
-            const row = await db.getWork(req.userId, req.params.id);
-            if (!row || !row.bytes) return res.status(404).json({ error: 'Файл не найден' });
-            const mime = row.mime || 'image/png';
-            if (String(req.userId).startsWith('-')) {
-                const sent = await vk.sendToUser(req.userId, row.bytes, mime, 'Файл из кабинета.', req.body && req.body.group);
-                if (!sent) return res.status(503).json({ error: 'Не удалось отправить файл в чат ВК. Сохраните его из кабинета.' });
-                return res.json({ ok: true });
-            }
-            const bot = app.locals.bot;
-            if (!bot) return res.status(503).json({ error: 'Бот сейчас недоступен' });
-            const ext = mime === 'video/mp4' ? 'mp4' : mime === 'audio/mpeg' ? 'mp3' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
-            const file = { source: row.bytes, filename: `neuroyaga.${ext}` };
-            if (mime.startsWith('image/') && mime !== 'image/webp' && row.bytes.length <= 9 * 1024 * 1024) {
-                await bot.telegram.sendPhoto(req.userId, file);
-            } else if (mime === 'video/mp4') {
-                await bot.telegram.sendVideo(req.userId, file);
-            } else if (mime === 'audio/mpeg') {
-                await bot.telegram.sendAudio(req.userId, file);
-            } else {
-                await bot.telegram.sendDocument(req.userId, file);
-            }
-            res.json({ ok: true });
+            const outcome = await takeWorkSend(
+                req.userId,
+                req.params.id,
+                (userId, id) => db.getWork(userId, id),
+                (row) => deliverSavedWork(req, row, app.locals.bot)
+            );
+            if (outcome.status !== 200) return res.status(outcome.status).json(outcome.body);
+            res.json(outcome.body);
         } catch (e) {
-            console.error('API /api/works/:id/send:', e.message);
-            res.status(500).json({ error: 'Не удалось отправить файл в чат' });
+            const status = Number(e && e.status) || 500;
+            if (status === 500) console.error('API /api/works/:id/send:', e.message);
+            res.status(status).json({ error: (e && e.message) || 'Не удалось отправить файл в чат' });
         }
     });
 
@@ -2404,4 +2463,4 @@ function startWebApp() {
     return app;
 }
 
-module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange };
+module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork };

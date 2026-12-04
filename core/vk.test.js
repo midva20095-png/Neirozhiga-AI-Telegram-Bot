@@ -464,6 +464,100 @@ test('справка ВК на всех частях держит главное
     }
 });
 
+test('отправка файла ВК сохраняет результат и ту же ошибку', async () => {
+    const axios = require('axios');
+    const originalPost = axios.post;
+    const logs = [];
+    const originalError = console.error;
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    const file = { buffer: Buffer.from('video'), filename: 'neuroyaga.mp4', type: 'video/mp4', title: 'Видео.mp4' };
+    try {
+        const calls = [];
+        axios.post = async (url) => {
+            calls.push(String(url));
+            if (String(url).includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc' } } };
+            if (String(url).includes('upload.example')) return { data: { file: 'abc' } };
+            if (String(url).includes('docs.save')) return { data: { response: { doc: { id: 7, owner_id: -5 } } } };
+            if (String(url).includes('messages.send')) return { data: { response: 1 } };
+            throw new Error('unexpected ' + url);
+        };
+        const result = await vk.sendDoc('token', 10, file, 'Файл', 'Видео.mp4');
+        assert.equal(result, undefined);
+        assert.equal(calls.some(url => url.includes('docs.save')), true);
+        assert.equal(calls.some(url => url.includes('messages.send')), true);
+        assert.equal(logs.length, 0);
+
+        const boom = new Error('upload broke');
+        boom.code = 901;
+        axios.post = async (url) => {
+            if (String(url).includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc' } } };
+            throw boom;
+        };
+        await assert.rejects(() => vk.sendDoc('token', 10, file, 'Файл', 'Видео.mp4'), (error) => error === boom);
+        assert.match(logs.at(-1), /\[901\] upload broke/);
+
+        axios.post = async () => ({ data: { error: { error_code: 15, error_msg: 'User authorization failed' } } });
+        await assert.rejects(() => vk.sendDoc('token', 10, file, 'Файл', 'Видео.mp4'), (error) => {
+            assert.equal(error.message, 'User authorization failed');
+            assert.equal(error.code, 15);
+            return true;
+        });
+    } finally {
+        axios.post = originalPost;
+        console.error = originalError;
+    }
+});
+
+test('отказ video.save пишется один раз, остальные ошибки каждый раз', async () => {
+    const axios = require('axios');
+    const originalPost = axios.post;
+    const logs = [];
+    const originalError = console.error;
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    const saved = {
+        VK_GROUP_ID: process.env.VK_GROUP_ID,
+        VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN,
+        VK_GROUP_ID_2: process.env.VK_GROUP_ID_2,
+        VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2
+    };
+    process.env.VK_GROUP_ID = '214554778';
+    process.env.VK_GROUP_TOKEN = 'token-club';
+    delete process.env.VK_GROUP_ID_2;
+    delete process.env.VK_GROUP_TOKEN_2;
+    try {
+        axios.post = async (url) => {
+            if (String(url).includes('video.save')) return { data: { error: { error_code: 15, error_msg: 'User authorization failed' } } };
+            if (String(url).includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc' } } };
+            if (String(url).includes('upload.example')) return { data: { file: 'abc' } };
+            if (String(url).includes('docs.save')) return { data: { response: { doc: { id: 3, owner_id: -214554778 } } } };
+            if (String(url).includes('messages.send')) return { data: { response: 1 } };
+            return { data: { response: {} } };
+        };
+        const buffer = Buffer.from('mp4');
+        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '214554778'), true);
+        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '214554778'), true);
+        const videoNotes = logs.filter(line => line.includes('не вставил видео'));
+        assert.equal(videoNotes.length, 1);
+        assert.match(videoNotes[0], /\[15\] User authorization failed/);
+
+        axios.post = async () => ({ data: { error: { error_code: 901, error_msg: 'file failed' } } });
+        const before = logs.filter(line => line.includes('файл в чат не ушёл')).length;
+        assert.equal(await vk.sendToUser(-230706467, buffer, 'audio/mpeg', 'звук', '214554778'), false);
+        assert.equal(await vk.sendToUser(-230706467, buffer, 'audio/mpeg', 'звук', '214554778'), false);
+        const chatNotes = logs.filter(line => line.includes('файл в чат не ушёл'));
+        assert.equal(chatNotes.length - before, 4);
+        assert.match(chatNotes.at(-1), /214554778: файл в чат не ушёл: \[901\] file failed/);
+        assert.equal(logs.filter(line => line.includes('не вставил видео')).length, 1);
+    } finally {
+        axios.post = originalPost;
+        console.error = originalError;
+        for (const key of Object.keys(saved)) {
+            if (saved[key] == null) delete process.env[key];
+            else process.env[key] = saved[key];
+        }
+    }
+});
+
 test('большая картинка шаблона для стены остаётся тем же файлом', async () => {
     const jpeg = await sharp({
         create: { width: 600, height: 400, channels: 3, background: { r: 9, g: 8, b: 7 } }
