@@ -412,6 +412,58 @@ test('текущая модель помечена, подсказки закр�
     assert.match(status, /Модель:/);
 });
 
+test('справка ВК на всех частях держит главное меню', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const axios = require('axios');
+    const src = fs.readFileSync(path.join(__dirname, 'vk.js'), 'utf8');
+    assert.match(src, /await sendParts\(token, peerId, report, board\);/);
+    const saved = {
+        VK_GROUP_ID: process.env.VK_GROUP_ID,
+        VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN,
+        VK_GROUP_ID_2: process.env.VK_GROUP_ID_2,
+        VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2
+    };
+    const originalPost = axios.post;
+    const sent = [];
+    process.env.VK_GROUP_ID = '230706467';
+    process.env.VK_GROUP_TOKEN = 'token-one';
+    process.env.VK_GROUP_ID_2 = '214554778';
+    process.env.VK_GROUP_TOKEN_2 = 'token-two';
+    axios.post = async (url, body) => {
+        const params = new URLSearchParams(String(body || ''));
+        sent.push(params.get('keyboard'));
+        return { data: { response: 1 } };
+    };
+    try {
+        const board = vk.mainMenu(10, '214554778');
+        const labels = JSON.parse(board).buttons.flat().map(button => button.action.label);
+        assert.equal(labels.includes('Аудит'), true);
+        assert.equal(labels.includes('Клуб'), true);
+        await vk.sendHelp('token', 10, '214554778');
+        assert.ok(sent.length >= 2);
+        sent.forEach(keyboard => {
+            assert.equal(keyboard, board);
+            const names = JSON.parse(keyboard).buttons.flat().map(button => button.action.label);
+            assert.equal(names.includes('Аудит'), true);
+            assert.equal(names.includes('Клуб'), true);
+        });
+        sent.length = 0;
+        const final = vk.payLockKeyboard();
+        await vk.sendParts('token', 10, `${'а'.repeat(3500)}\nещё`, final);
+        assert.ok(sent.length >= 2);
+        sent.slice(0, -1).forEach(keyboard => assert.equal(keyboard, vk.menuBackKeyboard()));
+        assert.equal(sent.at(-1), final);
+        assert.equal(sent.slice(0, -1).some(keyboard => keyboard === vk.mainMenu(10, '214554778')), false);
+    } finally {
+        axios.post = originalPost;
+        for (const key of Object.keys(saved)) {
+            if (saved[key] == null) delete process.env[key];
+            else process.env[key] = saved[key];
+        }
+    }
+});
+
 test('большая картинка шаблона для стены остаётся тем же файлом', async () => {
     const jpeg = await sharp({
         create: { width: 600, height: 400, channels: 3, background: { r: 9, g: 8, b: 7 } }
