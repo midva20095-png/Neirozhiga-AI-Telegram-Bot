@@ -155,9 +155,30 @@ async function showTopup(ctx) {
     await ctx.reply(`${crumb('🏠 Меню', '➕ Пополнить')}\nВыберите пакет пополнения:`, packagesKeyboard());
 }
 
+async function supportUnavailable(ctx) {
+    await ctx.reply('Поддержка временно недоступна. Попробуйте позже.');
+}
+
+function supportChooser(userId) {
+    return Markup.inlineKeyboard([
+        [Markup.button.webApp('Открыть чат поддержки', `${webappUrlFor(userId)}&go=help`)],
+        [Markup.button.callback('Написать здесь', 'nav_write')]
+    ]);
+}
+
 async function openSupport(ctx) {
     if (!catalog.getGeneral().support_enabled) {
-        await ctx.reply('Поддержка временно недоступна. Попробуйте позже.');
+        await supportUnavailable(ctx);
+        return;
+    }
+    userAwaitingEmail.delete(ctx.from.id);
+    userAwaitingSupport.delete(ctx.from.id);
+    await ctx.reply(crumb('🏠 Меню', '💬 Поддержка'), supportChooser(ctx.from.id));
+}
+
+async function writeSupport(ctx) {
+    if (!catalog.getGeneral().support_enabled) {
+        await supportUnavailable(ctx);
         return;
     }
     userAwaitingSupport.set(ctx.from.id, true);
@@ -178,6 +199,13 @@ async function replySupportNav(ctx) {
     userAwaitingEmail.delete(ctx.from.id);
     userAwaitingSupport.delete(ctx.from.id);
     await openSupport(ctx);
+}
+
+async function replySupportWrite(ctx) {
+    try { await ctx.answerCbQuery(); } catch (e) {}
+    userAwaitingEmail.delete(ctx.from.id);
+    userAwaitingSupport.delete(ctx.from.id);
+    await writeSupport(ctx);
 }
 
 function transferMenuKeyboard() {
@@ -848,6 +876,10 @@ async function startBot(app) {
 
     bot.action('nav_support', async (ctx) => {
         await replySupportNav(ctx);
+    });
+
+    bot.action('nav_write', async (ctx) => {
+        await replySupportWrite(ctx);
     });
 
     bot.hears(['💰 Пополнить', '💰 Пополнить баланс', '➕ Пополнить'], async (ctx) => {
@@ -1532,4 +1564,4 @@ async function startBot(app) {
     process.once('SIGTERM', () => bot.stop('SIGTERM'));
 }
 
-module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav };
+module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite };

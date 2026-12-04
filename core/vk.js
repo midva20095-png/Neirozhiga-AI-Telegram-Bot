@@ -224,7 +224,7 @@ function menuAction(text, payload) {
     if (value === 'ученики') return 'honor';
     if (value === 'аудит') return 'audit';
     if (value === 'клуб') return 'club';
-    if (value === 'админ' || value === 'администратор') return 'admin';
+    if (value === 'админ' || value === 'администратор' || value === 'поддержка') return 'admin';
     if (value === 'бот ии') return 'models';
     if (value === 'назад') return 'pay_back';
     if (value === 'отмена') return 'opt_cancel';
@@ -312,7 +312,7 @@ function mainMenu(peerId, groupId) {
     const cabinet = linkButton('Кабинет', account ? cabinetLink(account, '', groupId) : siteLink());
     if (cabinet) rows.push([cabinet]);
     rows.push(...textRows());
-    rows.push([textButton('Админ', { a: 'admin' }, 'secondary')]);
+    rows.push([textButton('Поддержка', { a: 'admin' }, 'secondary')]);
     if (auditHere(groupId)) {
         rows.push([
             textButton('Аудит', { a: 'audit' }, 'secondary'),
@@ -349,6 +349,14 @@ function moreKeyboard() {
 
 function payLockKeyboard() {
     return asBoard([[textButton('Назад', { a: 'pay_back' }, 'secondary')]]);
+}
+
+function supportLockKeyboard(account, groupId) {
+    const cabinet = appCabinetUrl(account, { groupId: groupId || currentGroup() });
+    const url = cabinet.includes('/vk.html?') ? `${cabinet}&goal=help` : '';
+    const open = url ? linkButton('Открыть чат поддержки', url) : null;
+    const back = [textButton('Назад', { a: 'pay_back' }, 'secondary')];
+    return asBoard(open ? [[open], back] : [back]);
 }
 
 function moveConfirmKeyboard() {
@@ -504,6 +512,7 @@ function noteKeyboard(error) {
 
 function spareKeyboard(failed) {
     const clear = JSON.stringify({ one_time: false, buttons: [] });
+    if (isSupportLock(failed)) return payLockKeyboard();
     if (failed === payLockKeyboard()) return clear;
     const plain = textOnlyMenu();
     if (failed !== plain) return plain;
@@ -1896,18 +1905,33 @@ async function holdDialog(token, peerId, account, text, action, groupId, mode) {
     return sendText(token, peerId, audit.guide(), payLockKeyboard());
 }
 
+function isSupportLock(failed) {
+    let board;
+    try { board = JSON.parse(failed); } catch (e) { return false; }
+    const rows = board && board.buttons;
+    if (!Array.isArray(rows)) return false;
+    const flat = rows.flat();
+    const link = flat.some(button => button && button.action && button.action.type === 'open_link' && button.action.label === 'Открыть чат поддержки');
+    const back = flat.some(button => {
+        if (!button || !button.action || !button.action.payload) return false;
+        try { return JSON.parse(button.action.payload).a === 'pay_back'; } catch (e) { return false; }
+    });
+    return link && back;
+}
+
 async function holdAdmin(token, peerId, account, text, action) {
+    const board = supportLockKeyboard(account);
     if (action && action !== 'admin') {
-        await sendText(token, peerId, 'Сейчас вы пишете администратору. Модели, оплата и остальные кнопки молчат. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, 'Сейчас вы пишете администратору. Модели, оплата и остальные кнопки молчат. «Назад» возвращает меню.', board);
         return;
     }
     if (action === 'admin') {
-        await sendText(token, peerId, 'Напишите сообщение администратору. Пока открыто это окно, модели не запускаются. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, 'Напишите сообщение администратору. Пока открыто это окно, модели не запускаются. «Назад» возвращает меню.', board);
         return;
     }
     const raw = String(text || '').trim();
     if (!raw) {
-        await sendText(token, peerId, 'Напишите сообщение администратору. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, 'Напишите сообщение администратору. «Назад» возвращает меню.', board);
         return;
     }
     try { await db.createTicket(account, `vk ${peerId}`, raw, 'vk-admin'); } catch (error) {}
@@ -1915,7 +1939,7 @@ async function holdAdmin(token, peerId, account, text, action) {
     for (const adminId of auth.adminIds()) {
         try { await tellTelegram(adminId, note); } catch (error) {}
     }
-    await sendText(token, peerId, 'Сообщение ушло администратору. Ответ придёт в этот чат. Можно написать ещё. Модели молчат, пока не нажмёте «Назад».', payLockKeyboard());
+    await sendText(token, peerId, 'Сообщение ушло администратору. Ответ придёт в этот чат. Можно написать ещё. Модели молчат, пока не нажмёте «Назад».', board);
 }
 
 async function holdClub(token, peerId, account, text, action, groupId) {
@@ -3489,5 +3513,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, WALL_RECOUNT_MS
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, WALL_RECOUNT_MS
 };

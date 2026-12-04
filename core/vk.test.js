@@ -177,7 +177,9 @@ test('полный пересчёт стены идёт раз в 12 часов'
 test('меню ВК открывает кабинет и не считает кнопки запросом', () => {
     const menu = JSON.parse(vk.mainMenu());
     const labels = menu.buttons.flat().map(button => button.action.label);
-    assert.deepEqual(labels, ['Кабинет', 'Баланс', 'Модели', 'Пополнить', 'Перенос', 'Справка', 'Рейтинг', 'Админ']);
+    assert.deepEqual(labels, ['Кабинет', 'Баланс', 'Модели', 'Пополнить', 'Перенос', 'Справка', 'Рейтинг', 'Поддержка']);
+    const supportButton = menu.buttons.flat().find(button => button.action.label === 'Поддержка');
+    assert.equal(JSON.parse(supportButton.action.payload).a, 'admin');
     for (const row of menu.buttons) {
         const links = row.filter(button => button.action.type === 'open_link');
         if (!links.length) continue;
@@ -198,6 +200,21 @@ test('меню ВК открывает кабинет и не считает к�
     assert.equal(pay.buttons.at(-1)[0].action.label, 'Назад');
     const locked = JSON.parse(vk.payLockKeyboard());
     assert.deepEqual(locked.buttons.map(row => row.map(button => button.action.label)), [['Назад']]);
+    process.env.WEBAPP_URL = 'https://bot.example';
+    const support = JSON.parse(vk.supportLockKeyboard(-10, '214554778'));
+    assert.ok(support.buttons.length <= 10);
+    assert.equal(support.buttons[0].length, 1);
+    assert.equal(support.buttons[0][0].action.type, 'open_link');
+    assert.equal(support.buttons[0][0].action.label, 'Открыть чат поддержки');
+    assert.match(support.buttons[0][0].action.link, /^https:\/\/bot\.example\/vk\.html\?tk=-10\./);
+    assert.match(support.buttons[0][0].action.link, /goal=help/);
+    assert.equal(JSON.parse(support.buttons[1][0].action.payload).a, 'pay_back');
+    assert.equal(support.buttons[1][0].action.label, 'Назад');
+    assert.equal(vk.spareKeyboard(vk.supportLockKeyboard(-10)), vk.payLockKeyboard());
+    assert.equal(JSON.parse(vk.spareKeyboard(vk.payLockKeyboard())).buttons.length, 0);
+    const menuLabels = JSON.parse(vk.mainMenu(10)).buttons.flat().map(button => button.action.label);
+    assert.equal(menuLabels.includes('Открыть чат поддержки'), false);
+    assert.equal(menuLabels.includes('Поддержка'), true);
     const link = JSON.parse(vk.payLinkKeyboard('https://yookassa.ru/checkout/test'));
     assert.deepEqual(link.buttons.map(row => row.map(button => button.action.label)), [['Оплатить'], ['Назад']]);
     assert.equal(link.buttons[0][0].action.type, 'open_link');
@@ -228,6 +245,8 @@ test('меню ВК открывает кабинет и не считает к�
     assert.equal(vk.menuAction('Пополнить'), 'pay');
     assert.equal(vk.menuAction('Перенос'), 'move');
     assert.equal(vk.menuAction('Рейтинг'), 'rate');
+    assert.equal(vk.menuAction('поддержка'), 'admin');
+    assert.equal(vk.menuAction('Поддержка'), vk.menuAction('', { a: 'admin' }));
     assert.equal(vk.menuAction('Бот ИИ', { a: 'models' }), 'models');
     assert.equal(vk.menuAction('', { q: 'cheap' }), 'quality');
     assert.equal(vk.menuAction('', { d: 8 }), 'duration');
