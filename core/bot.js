@@ -27,6 +27,7 @@ const userPendingRatio = new Map();
 const userPendingAvatar = new Map();
 const userPendingPhotos = new Map();
 const userTransfer = new Map();
+const menuRefreshed = new Set();
 
 const MENU_TEXTS = [
     '📱 Кабинет',
@@ -40,7 +41,8 @@ const MENU_TEXTS = [
     'ВК', 'Макс',
     '↗️ На сайт', 'На сайт',
     '↙️ С сайта', 'С сайта',
-    '💬 Поддержка', 'ℹ Справка', 'ℹ️ Справка', '❓ Справка'
+    '💬 Поддержка', 'ℹ Справка', 'ℹ️ Справка', '❓ Справка',
+    'Ещё'
 ];
 
 bot.catch((err, ctx) => {
@@ -69,10 +71,26 @@ function mainKeyboard(userId) {
         [Markup.button.webApp('📱 Кабинет', webappUrlFor(userId))],
         ['✨ Модель', '💳 Баланс'],
         ['➕ Пополнить', '↔️ Перенос'],
-        ['Во ВК', '📢 Канал'],
-        ['Ещё боты', 'Сайт'],
-        ['💬 Поддержка', '❓ Справка']
+        ['💬 Поддержка', '❓ Справка'],
+        ['Ещё']
     ]).resize().persistent().placeholder('Напишите запрос или пришлите фото');
+}
+
+function shortHelp(text) {
+    const raw = String(text || '');
+    const cut = raw.indexOf('\n\n');
+    return cut === -1 ? raw : raw.slice(0, cut);
+}
+
+function takeMenuRefresh(sent, userId, text, menuTexts) {
+    if (!userId || !text || !menuTexts.includes(text)) return false;
+    if (sent.has(userId)) return false;
+    sent.add(userId);
+    return true;
+}
+
+function shouldSendMenuRefresh(userId, text) {
+    return takeMenuRefresh(menuRefreshed, userId, text, MENU_TEXTS);
 }
 
 function withHere(path, text) {
@@ -106,6 +124,88 @@ function otherBotsKeyboard() {
         [Markup.button.url('Бот во ВКонтакте', catalog.vkBotUrl())],
         [Markup.button.url('Бот в Макс', 'https://max.ru/se14387925_bot')]
     ]);
+}
+
+function moreKeyboard() {
+    return Markup.inlineKeyboard([
+        [Markup.button.url('Сайт', siteUrl())],
+        [Markup.button.url('Бот во ВК', catalog.vkBotUrl())],
+        [Markup.button.url('Бот в Макс', 'https://max.ru/se14387925_bot')],
+        [Markup.button.url('Канал', channel.CHANNEL_URL)],
+        [menuButton()]
+    ]);
+}
+
+function balanceKeyboard() {
+    return Markup.inlineKeyboard([
+        [Markup.button.callback('➕ Пополнить', 'nav_topup'), Markup.button.callback('↔️ Перенос', 'nav_transfer')],
+        [menuButton()]
+    ]);
+}
+
+function helpKeyboard(userId) {
+    return Markup.inlineKeyboard([
+        [Markup.button.webApp('📱 Открыть кабинет', webappUrlFor(userId))],
+        [Markup.button.callback('Поддержка', 'nav_support')],
+        [menuButton()]
+    ]);
+}
+
+async function showTopup(ctx) {
+    await ctx.reply(`${crumb('🏠 Меню', '➕ Пополнить')}\nВыберите пакет пополнения:`, packagesKeyboard());
+}
+
+async function supportUnavailable(ctx) {
+    await ctx.reply('Поддержка временно недоступна. Попробуйте позже.');
+}
+
+function supportChooser(userId) {
+    return Markup.inlineKeyboard([
+        [Markup.button.webApp('Открыть чат поддержки', `${webappUrlFor(userId)}&go=help`)],
+        [Markup.button.callback('Написать здесь', 'nav_write')]
+    ]);
+}
+
+async function openSupport(ctx) {
+    if (!catalog.getGeneral().support_enabled) {
+        await supportUnavailable(ctx);
+        return;
+    }
+    userAwaitingEmail.delete(ctx.from.id);
+    userAwaitingSupport.delete(ctx.from.id);
+    await ctx.reply(crumb('🏠 Меню', '💬 Поддержка'), supportChooser(ctx.from.id));
+}
+
+async function writeSupport(ctx) {
+    if (!catalog.getGeneral().support_enabled) {
+        await supportUnavailable(ctx);
+        return;
+    }
+    userAwaitingSupport.set(ctx.from.id, true);
+    await ctx.reply(
+        withHere(crumb('🏠 Меню', '💬 Поддержка'),
+            `💬 *Служба поддержки*\n\nОпишите вопрос одним сообщением — администратор ответит в ближайшее время:`),
+        { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('❌ Отмена', 'cancel_support')]]) }
+    );
+}
+
+async function replySupport(ctx) {
+    userAwaitingEmail.delete(ctx.from.id);
+    await openSupport(ctx);
+}
+
+async function replySupportNav(ctx) {
+    try { await ctx.answerCbQuery(); } catch (e) {}
+    userAwaitingEmail.delete(ctx.from.id);
+    userAwaitingSupport.delete(ctx.from.id);
+    await openSupport(ctx);
+}
+
+async function replySupportWrite(ctx) {
+    try { await ctx.answerCbQuery(); } catch (e) {}
+    userAwaitingEmail.delete(ctx.from.id);
+    userAwaitingSupport.delete(ctx.from.id);
+    await writeSupport(ctx);
 }
 
 function transferMenuKeyboard() {
@@ -606,6 +706,14 @@ async function startBot(app) {
         return next();
     });
 
+    bot.use(async (ctx, next) => {
+        await next();
+        const text = ctx.message && ctx.message.text;
+        const userId = ctx.from && ctx.from.id;
+        if (!shouldSendMenuRefresh(userId, text)) return;
+        try { await ctx.reply('Меню обновлено', mainKeyboard(userId)); } catch (e) {}
+    });
+
     function channelKeyboard() {
         return Markup.inlineKeyboard([
             [Markup.button.url('Подписаться на канал', channel.CHANNEL_URL)],
@@ -687,7 +795,8 @@ async function startBot(app) {
         );
         const templateId = share.parseStart(ctx.startPayload);
         if (templateId) await openSharedTemplate(ctx, templateId);
-        await ctx.reply('Меню внизу. «Ещё боты» — боты во ВКонтакте и в Макс. «Сайт» — кабинет на babayagaland.ru.', mainKeyboard(ctx.from.id));
+        menuRefreshed.add(ctx.from.id);
+        await ctx.reply('Меню обновлено', mainKeyboard(ctx.from.id));
         try {
             await ctx.telegram.setChatMenuButton({
                 chat_id: ctx.chat.id,
@@ -702,8 +811,8 @@ async function startBot(app) {
         const balance = await getUserBalance(ctx.from.id);
         const model = catalog.getModel((await db.getCurrentModel(ctx.from.id)) || catalog.defaultModelKey());
         await ctx.reply(
-            `${crumb('🏠 Меню', '💳 Баланс')}\nБаланс: ${balance} кр.\nМодель: ${model ? model.name : ''}\n\nПополнить — кнопка внизу. Перенести кредиты на сайт или вернуть в бот — кнопка «Перенос».`,
-            Markup.inlineKeyboard([menuButton()])
+            `${crumb('🏠 Меню', '💳 Баланс')}\nБаланс: ${balance} кр.\nМодель: ${model ? model.name : ''}`,
+            balanceKeyboard()
         );
     });
 
@@ -751,10 +860,32 @@ async function startBot(app) {
 
     bot.action(/^noop_.+$/, async (ctx) => { await ctx.answerCbQuery('Выберите модель ниже 👇'); });
 
+    bot.action('nav_topup', async (ctx) => {
+        try { await ctx.answerCbQuery(); } catch (e) {}
+        userAwaitingEmail.delete(ctx.from.id);
+        userAwaitingSupport.delete(ctx.from.id);
+        await showTopup(ctx);
+    });
+
+    bot.action('nav_transfer', async (ctx) => {
+        try { await ctx.answerCbQuery(); } catch (e) {}
+        userAwaitingEmail.delete(ctx.from.id);
+        userAwaitingSupport.delete(ctx.from.id);
+        await showTransferMenu(ctx);
+    });
+
+    bot.action('nav_support', async (ctx) => {
+        await replySupportNav(ctx);
+    });
+
+    bot.action('nav_write', async (ctx) => {
+        await replySupportWrite(ctx);
+    });
+
     bot.hears(['💰 Пополнить', '💰 Пополнить баланс', '➕ Пополнить'], async (ctx) => {
         userAwaitingEmail.delete(ctx.from.id);
         userAwaitingSupport.delete(ctx.from.id);
-        await ctx.reply(`${crumb('🏠 Меню', '➕ Пополнить')}\nВыберите пакет пополнения:`, packagesKeyboard());
+        await showTopup(ctx);
     });
 
     bot.hears(['↔️ Перенос', 'Перенос'], async (ctx) => {
@@ -783,6 +914,12 @@ async function startBot(app) {
         );
     });
 
+    bot.hears('Ещё', async (ctx) => {
+        userAwaitingEmail.delete(ctx.from.id);
+        userAwaitingSupport.delete(ctx.from.id);
+        await ctx.reply(`${crumb('🏠 Меню', 'Ещё')}`, moreKeyboard());
+    });
+
     bot.hears('Сайт', async (ctx) => {
         userAwaitingEmail.delete(ctx.from.id);
         userAwaitingSupport.delete(ctx.from.id);
@@ -802,17 +939,7 @@ async function startBot(app) {
     });
 
     bot.hears('💬 Поддержка', async (ctx) => {
-        userAwaitingEmail.delete(ctx.from.id);
-        if (!catalog.getGeneral().support_enabled) {
-            await ctx.reply('Поддержка временно недоступна. Попробуйте позже.');
-            return;
-        }
-        userAwaitingSupport.set(ctx.from.id, true);
-        await ctx.reply(
-            withHere(crumb('🏠 Меню', '💬 Поддержка'),
-                `💬 *Служба поддержки*\n\nОпишите вопрос одним сообщением — администратор ответит в ближайшее время:`),
-            { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('❌ Отмена', 'cancel_support')]]) }
-        );
+        await replySupport(ctx);
     });
 
     bot.action('cancel_support', async (ctx) => {
@@ -824,23 +951,8 @@ async function startBot(app) {
     bot.hears(['ℹ Справка', 'ℹ️ Справка', '❓ Справка'], async (ctx) => {
         userAwaitingEmail.delete(ctx.from.id);
         userAwaitingSupport.delete(ctx.from.id);
-        const help = catalog.clientHelp('tg');
-        const size = 3500;
-        let rest = help;
-        const parts = [];
-        while (rest.length > size) {
-            let cut = rest.lastIndexOf('\n', size);
-            if (cut < size * 0.4) cut = size;
-            parts.push(rest.slice(0, cut));
-            rest = rest.slice(cut).replace(/^\n+/, '');
-        }
-        if (rest) parts.push(rest);
-        if (!parts.length) parts.push('');
-        parts[0] = `${crumb('🏠 Меню', '❓ Справка')}\n\n${parts[0]}`;
-        for (let i = 0; i < parts.length; i++) {
-            const last = i === parts.length - 1;
-            await ctx.reply(parts[i], last ? Markup.inlineKeyboard([menuButton()]) : undefined);
-        }
+        const help = shortHelp(catalog.clientHelp('tg'));
+        await ctx.reply(`${crumb('🏠 Меню', '❓ Справка')}\n\n${help}`, helpKeyboard(ctx.from.id));
     });
 
     bot.action('vk_move_start', async (ctx) => {
@@ -1001,7 +1113,7 @@ async function startBot(app) {
 
     bot.action('action_buy_credits', async (ctx) => {
         await ctx.answerCbQuery();
-        await ctx.reply(`${crumb('🏠 Меню', '➕ Пополнить')}\nВыберите пакет пополнения:`, packagesKeyboard());
+        await showTopup(ctx);
     });
 
     bot.action(/^buy_pkg_(.+)$/, async (ctx) => {
@@ -1393,7 +1505,7 @@ async function startBot(app) {
             return;
         }
         if (payload.action === 'buy_credits') {
-            return ctx.reply(`${crumb('🏠 Меню', '➕ Пополнить')}\nВыберите пакет пополнения:`, packagesKeyboard());
+            return showTopup(ctx);
         }
         return next();
     });
@@ -1452,4 +1564,4 @@ async function startBot(app) {
     process.once('SIGTERM', () => bot.stop('SIGTERM'));
 }
 
-module.exports = { startBot };
+module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite };

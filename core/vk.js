@@ -224,18 +224,40 @@ function menuAction(text, payload) {
     if (value === 'ученики') return 'honor';
     if (value === 'аудит') return 'audit';
     if (value === 'клуб') return 'club';
-    if (value === 'админ' || value === 'администратор') return 'admin';
+    if (value === 'админ' || value === 'администратор' || value === 'поддержка') return 'admin';
     if (value === 'бот ии') return 'models';
-    if (value === 'назад') return 'pay_back';
+    if (value === 'назад' || value === '← меню') return 'pay_back';
     if (value === 'отмена') return 'opt_cancel';
     if (value === 'меню') return 'hello';
-    if (value === 'к разделам') return 'models';
+    if (value === 'к разделам' || value === '← разделы') return 'models';
     return '';
 }
 
 function fitLabel(text) {
     const value = String(text || '').replace(/\s+/g, ' ').trim();
     return value.length <= 40 ? value : value.slice(0, 39) + '…';
+}
+
+function place() {
+    return ['Меню'].concat(Array.prototype.slice.call(arguments)).filter(Boolean).join(' › ');
+}
+
+function here(path) {
+    return `Вы в разделе: ${path}.`;
+}
+
+function screenLine(text) {
+    return `${place.apply(null, Array.prototype.slice.call(arguments, 1))}\n\n${text}`;
+}
+
+function waitLine(name, text) {
+    return `${here(place(name))}\n\n${text}`;
+}
+
+function closedHint(kind) {
+    if (kind === 'audit') return `${here(place('Аудит'))}\nСейчас открыт аудит. Нажмите «← Меню», чтобы вернуться.`;
+    if (kind === 'club') return `${here(place('Клуб'))}\nСейчас открыт клуб. Нажмите «← Меню», чтобы вернуться.`;
+    return `${here(place('Поддержка'))}\nСейчас открыто окно поддержки. Нажмите «← Меню», чтобы вернуться.`;
 }
 
 function siteLink() {
@@ -312,7 +334,7 @@ function mainMenu(peerId, groupId) {
     const cabinet = linkButton('Кабинет', account ? cabinetLink(account, '', groupId) : siteLink());
     if (cabinet) rows.push([cabinet]);
     rows.push(...textRows());
-    rows.push([textButton('Админ', { a: 'admin' }, 'secondary')]);
+    rows.push([textButton('Поддержка', { a: 'admin' }, 'secondary')]);
     if (auditHere(groupId)) {
         rows.push([
             textButton('Аудит', { a: 'audit' }, 'secondary'),
@@ -343,12 +365,24 @@ function emailOk(value) {
 function moreKeyboard() {
     return asBoard([
         [textButton('Справка', { a: 'help' }, 'primary'), textButton('Рейтинг', { a: 'rate' }, 'secondary')],
-        [textButton('Назад', { a: 'pay_back' }, 'secondary')]
+        [textButton('← Меню', { a: 'pay_back' }, 'secondary')]
     ]);
 }
 
 function payLockKeyboard() {
     return asBoard([[textButton('Назад', { a: 'pay_back' }, 'secondary')]]);
+}
+
+function menuBackKeyboard() {
+    return asBoard([[textButton('← Меню', { a: 'pay_back' }, 'secondary')]]);
+}
+
+function supportLockKeyboard(account, groupId) {
+    const cabinet = appCabinetUrl(account, { groupId: groupId || currentGroup() });
+    const url = cabinet.includes('/vk.html?') ? `${cabinet}&goal=help` : '';
+    const open = url ? linkButton('Открыть чат поддержки', url) : null;
+    const back = [textButton('← Меню', { a: 'pay_back' }, 'secondary')];
+    return asBoard(open ? [[open], back] : [back]);
 }
 
 function moveConfirmKeyboard() {
@@ -403,15 +437,17 @@ function sectionKeyboard() {
         if (groups[i + 1]) row.push(textButton(catalog.GROUPS[groups[i + 1]], { g: groups[i + 1] }));
         rows.push(row);
     }
-    rows.push([textButton('Назад', { a: 'pay_back' }, 'secondary')]);
+    rows.push([textButton('← Меню', { a: 'pay_back' }, 'secondary')]);
     return asBoard(rows);
 }
 
-function modelKeyboard(group) {
-    const rows = catalog.modelsByGroup(group, 'vk').slice(0, 9).map(model => [
-        textButton(`${model.short} · ${catalog.priceLabel(model)}`, { m: model.key })
-    ]);
-    rows.push([textButton('К разделам', { a: 'models' }, 'secondary')]);
+function modelKeyboard(group, currentKey) {
+    const rows = catalog.modelsByGroup(group, 'vk').slice(0, 9).map(model => {
+        const on = !!currentKey && model.key === currentKey;
+        const label = `${on ? '● ' : ''}${model.short} · ${catalog.priceLabel(model)}`;
+        return [textButton(label, { m: model.key }, on ? 'primary' : undefined)];
+    });
+    rows.push([textButton('← Разделы', { a: 'models' }, 'secondary')]);
     return asBoard(rows);
 }
 
@@ -462,7 +498,8 @@ function choiceKeyboard(model, job) {
     const step = nextChoice(model, job);
     if (!step) return null;
     const rows = step.rows.map(row => row.map(item => textButton(item.label, item.payload)));
-    rows.push([textButton('Назад', { a: 'pay_back' }, 'secondary')]);
+    const stepsBack = !!(job && (job.aspect || job.duration || job.quality));
+    rows.push([textButton(stepsBack ? 'Назад' : '← Меню', { a: 'pay_back' }, 'secondary')]);
     return { text: step.text, keyboard: asBoard(rows) };
 }
 
@@ -470,7 +507,7 @@ function payKeyboard() {
     const rows = catalog.listPackages().slice(0, 9).map(pkg => [
         textButton(`${pkg.title} · ${pkg.price} ₽`, { p: pkg.id }, 'positive')
     ]);
-    rows.push([textButton('Назад', { a: 'pay_back' }, 'secondary')]);
+    rows.push([textButton('← Меню', { a: 'pay_back' }, 'secondary')]);
     return asBoard(rows);
 }
 
@@ -504,6 +541,7 @@ function noteKeyboard(error) {
 
 function spareKeyboard(failed) {
     const clear = JSON.stringify({ one_time: false, buttons: [] });
+    if (isSupportLock(failed) || isMenuBack(failed)) return payLockKeyboard();
     if (failed === payLockKeyboard()) return clear;
     const plain = textOnlyMenu();
     if (failed !== plain) return plain;
@@ -1372,7 +1410,8 @@ async function sendStatus(token, peerId, account, groupId) {
 }
 
 async function sendHelp(token, peerId, groupId) {
-    await sendParts(token, peerId, catalog.clientHelp('vk'), mainMenu(peerId, groupId));
+    const board = mainMenu(peerId, groupId);
+    await sendParts(token, peerId, screenLine(catalog.clientHelp('vk'), 'Справка'), board, board);
 }
 
 async function openMenu(token, peerId, account, action, groupId) {
@@ -1383,12 +1422,12 @@ async function openMenu(token, peerId, account, action, groupId) {
     if (action === 'models') {
         const board = JSON.parse(sectionKeyboard());
         if (board.buttons.length < 2) return sendText(token, peerId, 'Сейчас нет доступных моделей.');
-        return sendText(token, peerId, 'Выберите раздел. Кнопки внизу, под полем ввода.', sectionKeyboard());
+        return sendText(token, peerId, screenLine('Выберите раздел. Кнопки внизу, под полем ввода.', 'Модели'), sectionKeyboard());
     }
     if (action === 'pay') {
         const board = JSON.parse(payKeyboard());
         if (board.buttons.length < 2) return sendText(token, peerId, `Пополнение в чате сейчас недоступно. Откройте кабинет: ${siteLink()}`);
-        return sendText(token, peerId, 'Выберите пакет внизу. Другие кнопки скрыты. «Назад» возвращает меню.', payKeyboard());
+        return sendText(token, peerId, screenLine('Выберите пакет внизу. Другие кнопки скрыты. «← Меню» возвращает меню.', 'Пополнить'), payKeyboard());
     }
 }
 
@@ -1642,7 +1681,7 @@ async function runJob(token, peerId, account, job) {
             await sendText(token, peerId, `${error.message}\n\nНажмите «Пополнить» внизу.`);
             return;
         }
-        await sendText(token, peerId, gen.userMessage(error), payLockKeyboard());
+        await sendText(token, peerId, gen.userMessage(error), menuBackKeyboard());
     } finally {
         stopVideo();
         runningJob.delete(key);
@@ -1654,11 +1693,11 @@ async function holdPayment(token, peerId, account, text, action, groupId) {
     const pending = pendingPay.get(key);
     if (!pending) return false;
     if (pending.stage === 'link') {
-        await sendText(token, peerId, 'Оплата ещё открыта. Нажмите «Оплатить» или «Назад».', payLinkKeyboard(pending.url));
+        await sendText(token, peerId, waitLine('Пополнить', 'Оплата ещё открыта. Нажмите «Оплатить» или «Назад».'), payLinkKeyboard(pending.url));
         return true;
     }
     if (action) {
-        await sendText(token, peerId, 'Сейчас нужна почта для чека или кнопка «Назад».', payLockKeyboard());
+        await sendText(token, peerId, waitLine('Пополнить', 'Сейчас нужна почта для чека или кнопка «Назад».'), payLockKeyboard());
         return true;
     }
     const email = String(text || '').trim();
@@ -1667,14 +1706,14 @@ async function holdPayment(token, peerId, account, text, action, groupId) {
         if (code.length >= 4 && code.length === email.replace(/[^A-Za-z0-9]/g, '').length) {
             const shown = await promo.canUse(code, key, pending.pkgId);
             if (!shown.ok) {
-                await sendText(token, peerId, shown.error, payLockKeyboard());
+                await sendText(token, peerId, waitLine('Пополнить', shown.error), payLockKeyboard());
                 return true;
             }
             pendingPay.set(key, Object.assign({}, pending, { code, pay: shown.pay }));
-            await sendText(token, peerId, `Промокод принят. К оплате ${shown.pay} ₽ вместо ${shown.full} ₽. Напишите почту для чека.`, payLockKeyboard());
+            await sendText(token, peerId, waitLine('Пополнить', `Промокод принят. К оплате ${shown.pay} ₽ вместо ${shown.full} ₽. Напишите почту для чека.`), payLockKeyboard());
             return true;
         }
-        await sendText(token, peerId, 'Это не почта. Напишите адрес для чека или промокод. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, waitLine('Пополнить', 'Это не почта. Напишите адрес для чека или промокод. «Назад» возвращает к пакетам.'), payLockKeyboard());
         return true;
     }
     const pkg = catalog.getPackage(pending.pkgId);
@@ -1689,7 +1728,7 @@ async function holdPayment(token, peerId, account, text, action, groupId) {
         const deal = await promo.take(pending.code, key, pkg.id);
         if (!deal.ok) {
             pendingPay.set(key, { stage: 'email', pkgId: pkg.id, groupId: String(pending.groupId || groupId || '').replace(/\D/g, '') });
-            await sendText(token, peerId, deal.error, payLockKeyboard());
+            await sendText(token, peerId, waitLine('Пополнить', deal.error), payLockKeyboard());
             return true;
         }
         amount = deal.pay;
@@ -1710,7 +1749,7 @@ async function holdPayment(token, peerId, account, text, action, groupId) {
     }
     if (!url) {
         if (promoId) await promo.giveBack(promoId, key);
-        await sendText(token, peerId, 'Оплата не открылась. Напишите почту ещё раз или нажмите «Назад».', payLockKeyboard());
+        await sendText(token, peerId, waitLine('Пополнить', 'Оплата не открылась. Напишите почту ещё раз или нажмите «Назад».'), payLockKeyboard());
         return true;
     }
     pendingPay.set(key, { stage: 'link', pkgId: pkg.id, url, groupId: String(pending.groupId || groupId || '').replace(/\D/g, '') });
@@ -1718,7 +1757,7 @@ async function holdPayment(token, peerId, account, text, action, groupId) {
     await sendText(
         token,
         peerId,
-        `Почта принята. К оплате ${sum}. Нажмите «Оплатить» — откроется страница банка.\n\nЕсли ВК спросит, подтвердите переход: это оплата. После оплаты кредиты придут в этот чат. «Назад» возвращает меню.`,
+        waitLine('Пополнить', `Почта принята. К оплате ${sum}. Нажмите «Оплатить» — откроется страница банка.\n\nЕсли ВК спросит, подтвердите переход: это оплата. После оплаты кредиты придут в этот чат. «Назад» возвращает к пакетам.`),
         payLinkKeyboard(url)
     );
     return true;
@@ -1730,7 +1769,8 @@ async function holdMove(token, peerId, account, text, action) {
     if (!pending) return false;
     if (action === 'move_yes') {
         if (pending.stage !== 'confirm' || !pending.to || !(pending.amount > 0)) {
-            await sendText(token, peerId, 'Сначала напишите номер Telegram.', payLockKeyboard());
+            const early = pending.stage === 'amount' ? payLockKeyboard() : menuBackKeyboard();
+            await sendText(token, peerId, waitLine('Перенос', 'Сначала напишите номер Telegram.'), early);
             return true;
         }
         const moved = await bridge.moveCredits(db, {
@@ -1749,9 +1789,10 @@ async function holdMove(token, peerId, account, text, action) {
         try { await tellTelegram(pending.to, `Из ВК перенесли ${pending.amount} кр. Они уже на балансе Telegram.`); } catch (e) {}
         return true;
     }
-    const board = pending.stage === 'confirm' ? moveConfirmKeyboard() : payLockKeyboard();
+    const board = pending.stage === 'confirm' ? moveConfirmKeyboard() : (pending.stage === 'amount' ? payLockKeyboard() : menuBackKeyboard());
     if (action) {
-        await sendText(token, peerId, 'Сейчас перенос. Напишите данные или нажмите «Назад».', board);
+        const backWord = pending.stage === 'who' ? '← Меню' : 'Назад';
+        await sendText(token, peerId, waitLine('Перенос', `Сейчас перенос. Напишите данные или нажмите «${backWord}».`), board);
         return true;
     }
     if (pending.stage === 'who') {
@@ -1760,34 +1801,34 @@ async function holdMove(token, peerId, account, text, action) {
         if (!to) {
             const found = await db.findTelegramUser(raw);
             if (found && found.ambiguous) {
-                await sendText(token, peerId, 'Таких имён несколько. Напишите номер из Telegram.', payLockKeyboard());
+                await sendText(token, peerId, waitLine('Перенос', 'Таких имён несколько. Напишите номер из Telegram.'), menuBackKeyboard());
                 return true;
             }
             if (found) to = String(found.user_id);
         }
         if (!to || Number(to) <= 0) {
-            await sendText(token, peerId, 'Это не номер Telegram. Напишите число или @имя, либо нажмите «Назад».', payLockKeyboard());
+            await sendText(token, peerId, waitLine('Перенос', 'Это не номер Telegram. Напишите число или @имя, либо нажмите «← Меню».'), menuBackKeyboard());
             return true;
         }
         pending.to = to;
         pending.stage = 'amount';
         const balance = await db.getUserBalance(account);
-        await sendText(token, peerId, `Номер Telegram: ${to}\nНа балансе ${balance} кр.\nНапишите, сколько перенести.`, payLockKeyboard());
+        await sendText(token, peerId, waitLine('Перенос', `Номер Telegram: ${to}\nНа балансе ${balance} кр.\nНапишите, сколько перенести.`), payLockKeyboard());
         return true;
     }
     const amount = bridge.amountOf(text);
     const balance = await db.getUserBalance(account);
     if (!amount) {
-        await sendText(token, peerId, 'Напишите целое число кредитов или нажмите «Назад».', payLockKeyboard());
+        await sendText(token, peerId, waitLine('Перенос', 'Напишите целое число кредитов или нажмите «Назад».'), payLockKeyboard());
         return true;
     }
     if (amount > balance) {
-        await sendText(token, peerId, `На балансе ${balance} кр. — больше перенести нельзя.`, payLockKeyboard());
+        await sendText(token, peerId, waitLine('Перенос', `На балансе ${balance} кр. — больше перенести нельзя.`), payLockKeyboard());
         return true;
     }
     pending.amount = amount;
     pending.stage = 'confirm';
-    await sendText(token, peerId, `Перенести ${amount} кр. в Telegram ${pending.to}?`, moveConfirmKeyboard());
+    await sendText(token, peerId, waitLine('Перенос', `Перенести ${amount} кр. в Telegram ${pending.to}?`), moveConfirmKeyboard());
     return true;
 }
 
@@ -1807,18 +1848,18 @@ async function goBack(token, peerId, account, groupId) {
     const pay = pendingPay.get(key);
     if (pay && (pay.stage === 'email' || pay.stage === 'link')) {
         pendingPay.delete(key);
-        return sendText(token, peerId, 'Выберите пакет внизу. «Назад» возвращает меню.', payKeyboard());
+        return sendText(token, peerId, screenLine('Выберите пакет внизу. «← Меню» возвращает меню.', 'Пополнить'), payKeyboard());
     }
     pendingPay.delete(key);
     const move = pendingMove.get(key);
     if (move && move.stage === 'confirm') {
         move.stage = 'amount';
         move.amount = 0;
-        return sendText(token, peerId, 'Напишите, сколько кредитов перенести. «Назад» — к номеру Telegram.', payLockKeyboard());
+        return sendText(token, peerId, waitLine('Перенос', 'Напишите, сколько кредитов перенести. «Назад» — к номеру Telegram.'), payLockKeyboard());
     }
     if (move && move.stage === 'amount') {
         move.stage = 'who';
-        return sendText(token, peerId, 'Напишите номер или @имя в Telegram. «Назад» возвращает меню.', payLockKeyboard());
+        return sendText(token, peerId, waitLine('Перенос', 'Напишите номер или @имя в Telegram. «← Меню» возвращает меню.'), menuBackKeyboard());
     }
     pendingMove.delete(key);
     pendingShop.delete(key);
@@ -1841,10 +1882,11 @@ function messageParts(text) {
     return out.length ? out : [''];
 }
 
-async function sendParts(token, peerId, text, keyboard) {
+async function sendParts(token, peerId, text, keyboard, between) {
     const parts = messageParts(text);
+    const middle = between || menuBackKeyboard();
     for (let i = 0; i < parts.length; i++) {
-        await sendText(token, peerId, parts[i], i === parts.length - 1 ? keyboard : payLockKeyboard());
+        await sendText(token, peerId, parts[i], i === parts.length - 1 ? keyboard : middle);
     }
 }
 
@@ -1854,27 +1896,28 @@ async function holdAudit(token, peerId, account, text, action, groupId) {
     if (action) return false;
     const raw = String(text || '').trim();
     if (!raw) {
-        await sendText(token, peerId, audit.guide(), payLockKeyboard());
+        await sendText(token, peerId, waitLine('Аудит', audit.guide()), menuBackKeyboard());
         return true;
     }
     if (runningAudit.has(key)) {
-        await sendText(token, peerId, 'Отчёт уже готовится. Дождитесь его в этом чате. «Назад» выходит из аудита.', payLockKeyboard());
+        await sendText(token, peerId, waitLine('Аудит', 'Отчёт уже готовится. Дождитесь его в этом чате. «← Меню» выходит из аудита.'), menuBackKeyboard());
         return true;
     }
     runningAudit.add(key);
-    await sendText(token, peerId, 'Смотрю сообщество. Отчёт придёт в этот чат. После него можно сразу прислать следующую ссылку.', payLockKeyboard());
+    await sendText(token, peerId, waitLine('Аудит', 'Смотрю сообщество. Отчёт придёт в этот чат. После него можно сразу прислать следующую ссылку.'), menuBackKeyboard());
     audit.run(raw, token).then(async report => {
         const still = dialogKind(account) === 'audit';
-        const board = still ? payLockKeyboard() : mainMenu(peerId, groupId);
+        const board = still ? menuBackKeyboard() : mainMenu(peerId, groupId);
         await sendParts(token, peerId, report, board);
         if (!still) return;
-        await sendText(token, peerId, 'Аудит всё ещё открыт. Следующую ссылку пришлите сюда же, без кнопок моделей. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, waitLine('Аудит', 'Аудит всё ещё открыт. Следующую ссылку пришлите сюда же, без кнопок моделей. «← Меню» возвращает меню.'), menuBackKeyboard());
     }).catch(async error => {
         const shown = error && error.audit
             ? error.message
             : 'Не получилось разобрать это сообщество. Проверьте, что оно открытое и ссылка верная.';
-        const board = dialogKind(account) === 'audit' ? payLockKeyboard() : mainMenu(peerId, groupId);
-        try { await sendText(token, peerId, shown, board); } catch (e) {}
+        const stillAudit = dialogKind(account) === 'audit';
+        const board = stillAudit ? menuBackKeyboard() : mainMenu(peerId, groupId);
+        try { await sendText(token, peerId, stillAudit ? waitLine('Аудит', shown) : shown, board); } catch (e) {}
     }).finally(() => runningAudit.delete(key));
     return true;
 }
@@ -1882,32 +1925,57 @@ async function holdAudit(token, peerId, account, text, action, groupId) {
 async function holdDialog(token, peerId, account, text, action, groupId, mode) {
     if (mode === 'club') {
         if (action && action !== 'club') {
-            return sendText(token, peerId, 'Сейчас открыт клуб. Напишите вопрос или нажмите «Назад».', payLockKeyboard());
+            return sendText(token, peerId, closedHint('club'), menuBackKeyboard());
         }
-        if (action === 'club') return sendText(token, peerId, club.overview(), payLockKeyboard());
+        if (action === 'club') return sendText(token, peerId, waitLine('Клуб', club.overview()), menuBackKeyboard());
         if (await holdClub(token, peerId, account, text, '', groupId)) return;
-        return sendText(token, peerId, club.overview(), payLockKeyboard());
+        return sendText(token, peerId, waitLine('Клуб', club.overview()), menuBackKeyboard());
     }
     if (action && action !== 'audit') {
-        return sendText(token, peerId, 'Сейчас открыт аудит. Пришлите ссылку на сообщество в это поле. Модели и остальные кнопки включатся после «Назад».', payLockKeyboard());
+        return sendText(token, peerId, closedHint('audit'), menuBackKeyboard());
     }
-    if (action === 'audit') return sendText(token, peerId, audit.guide(), payLockKeyboard());
+    if (action === 'audit') return sendText(token, peerId, waitLine('Аудит', audit.guide()), menuBackKeyboard());
     if (await holdAudit(token, peerId, account, text, '', groupId)) return;
-    return sendText(token, peerId, audit.guide(), payLockKeyboard());
+    return sendText(token, peerId, waitLine('Аудит', audit.guide()), menuBackKeyboard());
+}
+
+function isMenuBack(failed) {
+    let board;
+    try { board = JSON.parse(failed); } catch (e) { return false; }
+    const rows = board && board.buttons;
+    if (!Array.isArray(rows) || rows.length !== 1 || !Array.isArray(rows[0]) || rows[0].length !== 1) return false;
+    const action = rows[0][0] && rows[0][0].action;
+    if (!action || action.type !== 'text' || action.label !== '← Меню') return false;
+    try { return JSON.parse(action.payload || '{}').a === 'pay_back'; } catch (e) { return false; }
+}
+
+function isSupportLock(failed) {
+    let board;
+    try { board = JSON.parse(failed); } catch (e) { return false; }
+    const rows = board && board.buttons;
+    if (!Array.isArray(rows)) return false;
+    const flat = rows.flat();
+    const link = flat.some(button => button && button.action && button.action.type === 'open_link' && button.action.label === 'Открыть чат поддержки');
+    const back = flat.some(button => {
+        if (!button || !button.action || !button.action.payload) return false;
+        try { return JSON.parse(button.action.payload).a === 'pay_back'; } catch (e) { return false; }
+    });
+    return link && back;
 }
 
 async function holdAdmin(token, peerId, account, text, action) {
+    const board = supportLockKeyboard(account);
     if (action && action !== 'admin') {
-        await sendText(token, peerId, 'Сейчас вы пишете администратору. Модели, оплата и остальные кнопки молчат. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, closedHint('support'), board);
         return;
     }
     if (action === 'admin') {
-        await sendText(token, peerId, 'Напишите сообщение администратору. Пока открыто это окно, модели не запускаются. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, waitLine('Поддержка', 'Напишите сообщение администратору. Пока открыто это окно, модели не запускаются. «← Меню» возвращает меню.'), board);
         return;
     }
     const raw = String(text || '').trim();
     if (!raw) {
-        await sendText(token, peerId, 'Напишите сообщение администратору. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, waitLine('Поддержка', 'Напишите сообщение администратору. «← Меню» возвращает меню.'), board);
         return;
     }
     try { await db.createTicket(account, `vk ${peerId}`, raw, 'vk-admin'); } catch (error) {}
@@ -1915,7 +1983,7 @@ async function holdAdmin(token, peerId, account, text, action) {
     for (const adminId of auth.adminIds()) {
         try { await tellTelegram(adminId, note); } catch (error) {}
     }
-    await sendText(token, peerId, 'Сообщение ушло администратору. Ответ придёт в этот чат. Можно написать ещё. Модели молчат, пока не нажмёте «Назад».', payLockKeyboard());
+    await sendText(token, peerId, waitLine('Поддержка', 'Сообщение ушло администратору. Ответ придёт в этот чат. Можно написать ещё. Модели молчат, пока не нажмёте «← Меню».'), board);
 }
 
 async function holdClub(token, peerId, account, text, action, groupId) {
@@ -1924,12 +1992,12 @@ async function holdClub(token, peerId, account, text, action, groupId) {
     if (action) return false;
     const raw = String(text || '').trim();
     if (!raw) {
-        await sendText(token, peerId, club.overview(), payLockKeyboard());
+        await sendText(token, peerId, waitLine('Клуб', club.overview()), menuBackKeyboard());
         return true;
     }
     let posts = [];
     try { posts = await club.searchPosts(raw); } catch (error) {}
-    await sendText(token, peerId, club.reply(raw, posts), payLockKeyboard());
+    await sendText(token, peerId, waitLine('Клуб', club.reply(raw, posts)), menuBackKeyboard());
     return true;
 }
 
@@ -1973,7 +2041,7 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         return sendText(
             token,
             peerId,
-            `Пакет «${pkg.title}» — ${pkg.price} ₽, ${pkg.credits} кредитов.\n\nЕсли есть промокод, напишите его. Если нет — сразу почту для чека. «Назад» возвращает меню.`,
+            waitLine('Пополнить', `Пакет «${pkg.title}» — ${pkg.price} ₽, ${pkg.credits} кредитов.\n\nЕсли есть промокод, напишите его. Если нет — сразу почту для чека. «Назад» возвращает к пакетам.`),
             payLockKeyboard()
         );
     }
@@ -1988,8 +2056,8 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         return sendText(
             token,
             peerId,
-            `Перенос в Telegram.\n\nВаш номер ВК: ${shown}. В Telegram нажмите «Во ВК» и впишите этот номер, чтобы прислать кредиты сюда.\n\nЧтобы отправить кредиты в Telegram, напишите номер или @имя. Другие кнопки скрыты. «Назад» возвращает меню.`,
-            payLockKeyboard()
+            waitLine('Перенос', `Перенос в Telegram.\n\nВаш номер ВК: ${shown}. В Telegram нажмите «Во ВК» и впишите этот номер, чтобы прислать кредиты сюда.\n\nЧтобы отправить кредиты в Telegram, напишите номер или @имя. Другие кнопки скрыты. «← Меню» возвращает меню.`),
+            menuBackKeyboard()
         );
     }
     if (await holdPayment(token, peerId, account, text, action, groupId)) return;
@@ -2004,8 +2072,8 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         return sendText(
             token,
             peerId,
-            audit.guide(),
-            payLockKeyboard()
+            waitLine('Аудит', audit.guide()),
+            menuBackKeyboard()
         );
     }
     if (await holdAudit(token, peerId, account, text, action, groupId)) return;
@@ -2015,7 +2083,7 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         pendingMove.delete(String(account));
         if (!auditHere(groupId)) return sendText(token, peerId, 'Вы в меню.', mainMenu(peerId, groupId));
         await rememberDialog(account, 'club');
-        return sendText(token, peerId, club.overview(), payLockKeyboard());
+        return sendText(token, peerId, waitLine('Клуб', club.overview()), menuBackKeyboard());
     }
     if (await holdClub(token, peerId, account, text, action, groupId)) return;
     if (action === 'admin') {
@@ -2034,7 +2102,9 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
     if (action === 'group') {
         pendingJob.delete(String(account));
         if (!payload || !catalog.GROUPS[payload.g]) return sendText(token, peerId, 'Раздел недоступен.');
-        return sendText(token, peerId, `${catalog.GROUPS[payload.g]}. Выберите модель внизу.`, modelKeyboard(payload.g));
+        const savedModel = await db.getCurrentModel(account);
+        const groupName = catalog.GROUPS[payload.g];
+        return sendText(token, peerId, screenLine(`${groupName}. Выберите модель внизу.`, 'Модели', groupName), modelKeyboard(payload.g, savedModel || ''));
     }
     if (action === 'model') {
         pendingJob.delete(String(account));
@@ -2205,7 +2275,7 @@ async function sendRating(token, peerId, account, groupId) {
 function ratingKeyboard() {
     return asBoard([
         [textButton('Магазин', { a: 'shop' }, 'primary'), textButton('Ученики', { a: 'honor' }, 'secondary')],
-        [textButton('Назад', { a: 'pay_back' }, 'secondary')]
+        [textButton('← Меню', { a: 'pay_back' }, 'secondary')]
     ]);
 }
 
@@ -2215,7 +2285,7 @@ function shopKeyboard(items) {
     ]);
     rows.push([textButton('Промокод 15%', { a: 'promo' }, 'primary')]);
     rows.push([textButton('На кредиты', { a: 'shop_credit' }, 'positive')]);
-    rows.push([textButton('Назад', { a: 'pay_back' }, 'secondary')]);
+    rows.push([textButton('← Меню', { a: 'pay_back' }, 'secondary')]);
     return asBoard(rows);
 }
 
@@ -2324,13 +2394,13 @@ async function holdShop(token, peerId, account, text, action, payload, groupId) 
             lines.push(`${item.title} — ${item.price} б.`);
             rows.push([textButton(fitLabel(`Код · ${item.price} б.`), { a: 'promo_buy', id: item.id }, 'positive')]);
         });
-        rows.push([textButton('Назад', { a: 'pay_back' }, 'secondary')]);
+        rows.push([textButton('← Меню', { a: 'pay_back' }, 'secondary')]);
         await sendText(token, peerId, lines.join('\n').slice(0, 3500), asBoard(rows));
         return true;
     }
     if (action === 'shop_credit') {
         pendingShop.set(key, { groupId: String(groupId || '').replace(/\D/g, '') });
-        await sendText(token, peerId, 'Напишите, сколько бонусов обменять. 10 бонусов = 1 кредит. «Назад» возвращает меню.', payLockKeyboard());
+        await sendText(token, peerId, 'Напишите, сколько бонусов обменять. 10 бонусов = 1 кредит. «← Меню» возвращает меню.', menuBackKeyboard());
         return true;
     }
     const pending = pendingShop.get(key);
@@ -2341,7 +2411,7 @@ async function holdShop(token, peerId, account, text, action, payload, groupId) 
     }
     const amount = Math.round(Number(String(text || '').replace(/\s/g, '')));
     if (!amount) {
-        await sendText(token, peerId, 'Напишите целое число бонусов или нажмите «Назад».', payLockKeyboard());
+        await sendText(token, peerId, 'Напишите целое число бонусов или нажмите «← Меню».', menuBackKeyboard());
         return true;
     }
     const result = await shop.askCredits(account, pending.groupId || groupId, amount);
@@ -2971,7 +3041,7 @@ function surveyKeyboard() {
         one_time: false,
         buttons: [
             [textButton('Да', { a: 'survey', y: 1 }, 'positive'), textButton('Нет', { a: 'survey', y: 0 }, 'secondary')],
-            [textButton('Назад', { a: 'pay_back' }, 'secondary')]
+            [textButton('← Меню', { a: 'pay_back' }, 'secondary')]
         ]
     });
 }
@@ -3014,7 +3084,8 @@ async function holdDonutSurvey(token, peerId, account, text, action, payload, gr
     try {
         if (next >= donut.QUESTIONS.length) {
             await db.clearDonutSurvey(account, groupId);
-            await sendParts(token, peerId, donut.resultText(gaps), mainMenu(peerId, groupId));
+            const board = mainMenu(peerId, groupId);
+            await sendParts(token, peerId, donut.resultText(gaps), board, board);
             return true;
         }
         await db.saveDonutSurvey(account, groupId, next, gaps);
@@ -3489,5 +3560,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, WALL_RECOUNT_MS
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS
 };

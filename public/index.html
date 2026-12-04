@@ -109,6 +109,10 @@ window.addEventListener('message', function(event){
     });
     const id = String(bag.vk_group_id || (bridgeData && bridgeData.group_id) || '').replace(/\D/g, '');
     if (id) vkTell({ type: 'ny-group', id: id });
+    if (bag.vk_platform) {
+      window.__vkPlatform = String(bag.vk_platform);
+      try { sessionStorage.setItem('ny_vk_platform', window.__vkPlatform); } catch (e) {}
+    }
     const opened = hashTpl(location.href) || hashTpl(window.__nyTpl) || hashTpl(bag.vk_ref) || hashTpl(bridgeData && bridgeData.location) || hashTpl(bridgeData && bridgeData.hash);
     if (opened) vkTell({ type: 'ny-tpl', id: opened });
     vkTell({ type: 'ny-launch', params: bag });
@@ -301,7 +305,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .pack button{border:0;border-radius:10px;padding:8px 14px;font-weight:800;color:#fff;background:var(--grad)}
 .tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:2px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(11,6,20,.96);border-top:1px solid var(--line);backdrop-filter:blur(8px);overflow-x:auto}
 .tabbar button{position:relative;flex:1 0 auto;min-width:68px;border:0;background:transparent;color:var(--mut);font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px}
-.sdot{position:absolute;top:2px;right:10px;width:8px;height:8px;border-radius:50%;background:#ff2d95}
+.sdot{position:absolute;top:2px;right:10px;z-index:2;width:8px;height:8px;border-radius:50%;background:#ff2d95;box-shadow:0 0 0 2px #0b0614}
 .supscreen{position:relative;display:flex;flex-direction:column;min-height:0}
 .suphead{display:flex;align-items:center;gap:8px;padding:0 0 8px;position:relative}
 .suphead-text{flex:1;min-width:0}
@@ -334,7 +338,9 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .supclosed span{color:var(--mut);font-weight:700}
 .supclosed .btn{width:auto;margin:0;padding:10px 14px}
 .supfull{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.88)}
-.supfull img{max-width:100%;max-height:100%;object-fit:contain}
+.supfull img,.supfull video{max-width:100%;max-height:100%;object-fit:contain}
+.workshot{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:100%;max-height:100%}
+.workhint{color:#fff;text-align:center;margin:0;font-weight:700}
 .rank{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
 .rank:last-child{border-bottom:0}
 .rank .medal{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;background:#1c1233;flex:0 0 auto}
@@ -350,8 +356,9 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .rank .pts{margin-left:auto;font-size:20px;font-weight:800;white-space:nowrap}
 .rules{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
 .rules span{border:1px solid var(--line);border-radius:999px;padding:4px 8px;font-size:12px;color:var(--mut)}
-.tabbar button .ic{font-size:19px}
-.tabbar button.on{color:#fff}
+.tabbar button .ic{font-size:19px;opacity:.72}
+.tabbar button.on{color:#fff;background:linear-gradient(135deg,#b366ff,#ff2d95);box-shadow:inset 0 3px 0 #fff}
+.tabbar button.on .ic{opacity:1}
 .spin{display:inline-block;width:16px;height:16px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .hint{font-size:12px;color:var(--mut);margin-top:6px}
@@ -443,7 +450,7 @@ body.vkapp #tabrate,
 body.vkapp #tabshop,
 body.vkapp #tabcab{display:flex}
 body.vkapp .tabbar button{min-height:52px;border-radius:14px;background:#1c1233;margin:0 2px;font-size:12px;font-weight:800}
-body.vkapp .tabbar button.on{background:linear-gradient(135deg,#7c3aed,#4c1d95);color:#fff}
+body.vkapp .tabbar button.on{background:linear-gradient(135deg,#b366ff,#ff2d95);color:#fff;box-shadow:inset 0 3px 0 #fff}
 .podium{display:flex;align-items:flex-end;gap:8px;margin:4px 0 16px}
 .podium .col{flex:1;min-width:0}
 .podium .bar{border-radius:18px 18px 10px 10px;padding:12px 6px 14px;display:flex;flex-direction:column;align-items:center;gap:6px;min-height:108px}
@@ -596,6 +603,15 @@ function parseUser(raw){
   try { const p = new URLSearchParams(raw); const u = JSON.parse(p.get('user')||'null'); if (u && u.id) return u.id; } catch(e){}
   return null;
 }
+function launchGoal(hash, search) {
+  const raw = String(hash || '').replace(/^#/, '');
+  const hp = new URLSearchParams(raw);
+  const sp = new URLSearchParams(String(search || '').replace(/^\?/, ''));
+  const tk = hp.get('tk') || sp.get('tk') || '';
+  const goal = raw.split('&')[0].split('?')[0];
+  if (goal === 'rate' || goal === 'site' || goal === 'shop' || goal === 'sub' || goal === 'help') return { tk: tk, tab: goal };
+  return { tk: tk, tab: (hp.get('go') || sp.get('go')) === 'help' ? 'help' : '' };
+}
 function detectAuth(){
   const w = tg();
   if (w && w.initData) { initData = w.initData; }
@@ -603,15 +619,14 @@ function detectAuth(){
   const hash = (location.hash||'').replace(/^#/,'');
   const hp = new URLSearchParams(hash);
   const sp = new URLSearchParams(location.search);
-  if (hp.get('tk')) token = hp.get('tk');
-  else if (sp.get('tk')) token = sp.get('tk');
+  const launch = launchGoal(location.hash, location.search);
+  if (launch.tk) token = launch.tk;
   const namedTpl = String(hp.get('tpl') || sp.get('tpl') || '').replace(/^local:/, '');
   pendingTpl = /^\d{1,12}$/.test(namedTpl) ? namedTpl : (hashTpl(location.href) || hashTpl(window.__nyTpl || ''));
   if (pendingTpl) tab = 'tpl';
   if (hp.get('pkg') || sp.get('pkg')) pendingPkg = hp.get('pkg') || sp.get('pkg');
   window.__vkPaid = hp.get('paid') === '1' || sp.get('paid') === '1';
-  const goal = hash.split('&')[0].split('?')[0];
-  window.__vkGoal = (goal === 'rate' || goal === 'site' || goal === 'shop' || goal === 'sub' || goal === 'help') ? goal : '';
+  window.__vkGoal = launch.tab || '';
   if (sp.get('vk_user_id') && window.__vkGoal !== 'rate' && window.__vkGoal !== 'site' && window.__vkGoal !== 'help') wantMenu = true;
   if (window.__vkGoal === 'rate') { wantMenu = false; tab = 'rate'; }
   if (window.__vkGoal === 'shop') { wantMenu = false; tab = 'shop'; }
@@ -759,6 +774,7 @@ async function adoptVkLaunch(extra){
   const bag = launchFields(extra);
   const gid = String(bag.vk_group_id || vkGroupId() || '').replace(/\D/g, '');
   if (gid) window.__vkGroup = gid;
+  if (bag.vk_platform) rememberVkPlatform(bag.vk_platform);
   if (bag.vk_user_id && window.__vkGoal !== 'rate' && window.__vkGoal !== 'site') wantMenu = true;
   if (token || !bag.sign || !bag.vk_user_id) return;
   try {
@@ -922,11 +938,17 @@ function applyGoal(goal){
   if (goal === 'site') openOut((cfg && cfg.site_url) || 'https://babayagaland.ru');
   if (goal === 'sub' && me && me.user_id && !me.mail) subscribeMail(true);
 }
+function paintTabs(tabName, helpChat){
+  const active = helpChat ? 'cab' : tabName;
+  document.querySelectorAll('#tabs button').forEach(function(b){
+    b.classList.toggle('on', b.dataset.t === active);
+  });
+}
 function draw(){
   document.body.classList.remove('sup-open');
   const logoNow = document.querySelector('.logo');
   if (logoNow) logoNow.textContent = 'НейроЯга';
-  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on', b.dataset.t===tab));
+  paintTabs(tab, false);
   const box = document.getElementById('view');
   if (me && me.maintenance) {
     box.innerHTML = '<div class="card"><p>Идёт обновление. Зайдите чуть позже: сейчас вход закрыт.</p></div>';
@@ -957,6 +979,7 @@ function draw(){
   if (tab !== 'help') supGuide = false;
   const helpChat = tab==='help' && !(cfg && cfg.support_enabled===false) && !supGuide;
   document.body.classList.toggle('sup-open', helpChat);
+  paintTabs(tab, helpChat);
   const logo = document.querySelector('.logo');
   if (logo) logo.textContent = helpChat ? 'Поддержка' : 'НейроЯга';
   if (tab==='menu') box.innerHTML = viewMenu();
@@ -5247,14 +5270,16 @@ function viewWorks(){
   if (!works.length) return '<div class="card"><div class="empty">Картинок пока нет. Новые появятся здесь после генерации в кабинете или в чате бота.</div></div>';
   return '<div class="groupttl">Мои работы</div><div class="gallery">'+works.map(function(w){
     const media = w.kind==='video'
-      ? '<video data-work="'+w.id+'" controls playsinline></video>'
+      ? '<video data-watch="'+w.id+'" src="'+esc(workWatchUrl(w.id))+'" preload="metadata" playsinline controls></video>'
       : w.kind==='audio'
         ? '<audio data-work="'+w.id+'" controls></audio>'
         : '<img data-work="'+w.id+'" alt="">';
     const when = w.created_at ? new Date(w.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
     const cap = (w.prompt||'').slice(0, 80);
+    const open = vkMobileHere() ? '<button type="button" class="dl" data-open="'+w.id+'" data-kind="'+esc(w.kind||'image')+'">Открыть</button>' : '';
     return '<div class="tile">'+media+'<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>'+
       '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(w.kind||'image')+'">Скачать</button>'+
+      open+
       '<button type="button" class="ch" data-ch="'+w.id+'"'+(w.shared?' disabled':'')+'>'+(w.shared?'Уже в канале':'В канал')+'</button></div>';
   }).join('')+'</div>';
 }
@@ -5269,6 +5294,28 @@ function viewHist(){
   return viewWorks()+ops;
 }
 function isVk(){ return String(token||userId||'').startsWith('-'); }
+function rememberVkPlatform(value){
+  const platform = String(value || '');
+  if (!platform) return '';
+  window.__vkPlatform = platform;
+  try { sessionStorage.setItem('ny_vk_platform', platform); } catch (e) {}
+  return platform;
+}
+function readVkPlatform(){
+  if (window.__vkPlatform) return String(window.__vkPlatform);
+  try { return sessionStorage.getItem('ny_vk_platform') || ''; } catch (e) { return ''; }
+}
+function currentVkPlatform(){
+  const fromSearch = new URLSearchParams(location.search || '').get('vk_platform') || '';
+  if (fromSearch) return rememberVkPlatform(fromSearch);
+  return readVkPlatform();
+}
+function vkMobileHere(){
+  if (!isVk() && !inVkApp()) return false;
+  const platform = currentVkPlatform();
+  if (window.nySave && nySave.isVkMobile(platform)) return true;
+  return isVk() && !platform;
+}
 function shortOf(cost){
   const need = Number(cost) || 0;
   const have = me ? Number(me.balance) : NaN;
@@ -5827,12 +5874,31 @@ function bind(){
   });
   document.querySelectorAll('[data-out]').forEach(function(el){ el.onclick = function(ev){ ev.preventDefault(); openOut(el.dataset.out); }; });
   document.querySelectorAll('[data-dl]').forEach(function(el){ el.onclick = function(){ downloadWork(el.dataset.dl, el.dataset.kind); }; });
+  document.querySelectorAll('[data-open]').forEach(function(el){ el.onclick = function(){ openWork(el.dataset.open, el.dataset.kind); }; });
   document.querySelectorAll('[data-ch]').forEach(function(el){ el.onclick = function(){ shareWork(el.dataset.ch, el); }; });
   document.querySelectorAll('[data-work]').forEach(function(el){
     fetch('/api/works/'+el.dataset.work, {headers: authHeaders()})
       .then(function(r){ if (!r.ok) throw new Error(); return r.blob(); })
       .then(function(b){ el.src = URL.createObjectURL(b); })
       .catch(function(){});
+  });
+  document.querySelectorAll('video[data-watch]').forEach(function(el){
+    el.addEventListener('error', function(){
+      const tile = el.closest('.tile');
+      if (!tile || tile.querySelector('.vfail')) return;
+      const id = el.getAttribute('data-watch');
+      el.remove();
+      const fail = document.createElement('div');
+      fail.className = 'vfail';
+      fail.innerHTML = '<p class="empty">Видео не загрузилось.</p>'+
+        '<button type="button" class="dl">Открыть</button>'+
+        '<button type="button" class="ch">В чат</button>';
+      const cap = tile.querySelector('.cap');
+      if (cap) tile.insertBefore(fail, cap);
+      else tile.prepend(fail);
+      fail.querySelector('.dl').onclick = function(){ openWork(id, 'video'); };
+      fail.querySelector('.ch').onclick = function(){ sendWorkOut(id); };
+    });
   });
   wireSupport();
   const tr = document.getElementById('transfer'); if (tr) tr.onclick = sendTransfer;
@@ -5883,6 +5949,9 @@ function workFileName(id, kind){
   const ext = kind==='video' ? 'mp4' : kind==='audio' ? 'mp3' : 'png';
   return 'neuroyaga-'+id+'.'+ext;
 }
+function workWatchUrl(id){
+  return fileOrigin() + '/api/works/' + id + '?tk=' + encodeURIComponent(token || '');
+}
 async function sendWorkToChat(id){
   const r = await fetch('/api/works/'+id+'/send', {method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId() })});
   const d = await r.json().catch(function(){ return {}; });
@@ -5909,9 +5978,29 @@ function askVkDownload(url, name){
       if (!hit) return;
       finish(hit.ok);
     }
-    const timer = setTimeout(function(){ finish(false); }, 4000);
+    const timer = setTimeout(function(){ finish(false); }, 10000);
     window.addEventListener('message', onMsg);
-    vkSend('VKWebAppDownloadFile', { url: url, filename: name });
+    function send(){
+      const bridge = window.vkBridge;
+      if (bridge && typeof bridge.send === 'function') {
+        Promise.resolve(bridge.send('VKWebAppDownloadFile', { url: url, filename: name })).then(function(data){
+          const hit = window.nySave && nySave.bridgeDownload(data && data.type ? data : { type: 'VKWebAppDownloadFileResult', data: data || {} });
+          finish(!!(hit && hit.ok));
+        }).catch(function(){ finish(false); });
+        return;
+      }
+      vkSend('VKWebAppDownloadFile', { url: url, filename: name });
+    }
+    const bridge = window.vkBridge;
+    if (bridge && typeof bridge.supports === 'function') {
+      Promise.resolve(bridge.supports('VKWebAppDownloadFile')).then(function(yes){
+        if (done) return;
+        if (!yes) { finish(false); return; }
+        send();
+      }).catch(function(){ if (!done) send(); });
+      return;
+    }
+    send();
   });
 }
 async function saveBlob(id, name){
@@ -5941,10 +6030,36 @@ async function saveInBrowser(id, name){
     }
   }
 }
+async function sendWorkOut(id){
+  try {
+    await sendWorkToChat(id);
+    alert('Файл отправлен в чат. Сохраните его оттуда.');
+  } catch (e) {
+    alert(e.message || 'Не удалось скачать файл');
+  }
+}
+function openWork(id, kind){
+  const old = document.getElementById('workfull');
+  if (old) old.remove();
+  const box = document.createElement('div');
+  box.id = 'workfull';
+  box.className = 'supfull';
+  const url = esc(workWatchUrl(id));
+  if (kind === 'video') box.innerHTML = '<video src="'+url+'" controls playsinline autoplay></video>';
+  else if (kind === 'audio') box.innerHTML = '<audio src="'+url+'" controls autoplay></audio>';
+  else box.innerHTML = '<div class="workshot"><img src="'+url+'" alt=""><p class="workhint">Удерживайте картинку и выберите «Сохранить»</p></div>';
+  box.onclick = function(event){ if (event.target === box) box.remove(); };
+  document.body.appendChild(box);
+}
 async function downloadWork(id, kind){
   const name = workFileName(id, kind);
   const url = workUrl(id, name);
-  const route = (window.nySave && nySave.saveRoute({ webApp: tg(), search: location.search })) || 'browser';
+  const route = (window.nySave && nySave.downloadKind({
+    webApp: tg(),
+    search: location.search,
+    platform: currentVkPlatform(),
+    vkUser: isVk()
+  })) || 'browser';
   if (route === 'telegram') {
     try {
       tg().downloadFile({ url: url, file_name: name }, function(ok){
@@ -5954,15 +6069,10 @@ async function downloadWork(id, kind){
       return;
     } catch (e) {}
   }
-  if (route === 'vk-app') {
+  if (route === 'vk-mobile') {
     const ok = await askVkDownload(url, name);
     if (ok) return;
-    try {
-      await sendWorkToChat(id);
-      alert('Файл отправлен в чат сообщества. Сохраните его оттуда.');
-    } catch (e) {
-      alert(e.message || 'Не удалось скачать файл');
-    }
+    await sendWorkOut(id);
     return;
   }
   if (route === 'vk-web' && insideFrame()) {
