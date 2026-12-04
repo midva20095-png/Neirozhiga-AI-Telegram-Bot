@@ -5,7 +5,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { crumb, hereLine, menuText, NAV_MENU, navCollides } = require('./nav');
 const catalog = require('./catalog');
-const { shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav } = require('./bot');
+const { shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite } = require('./bot');
 
 const botSrc = fs.readFileSync(path.join(__dirname, 'bot.js'), 'utf8');
 
@@ -158,7 +158,7 @@ test('экран «Ещё» и справка без нижней клавиат
 });
 
 test('новые nav не пересекаются со старыми regexp', () => {
-    for (const id of ['nav_topup', 'nav_transfer', 'nav_support']) {
+    for (const id of ['nav_topup', 'nav_transfer', 'nav_support', 'nav_write']) {
         assert.equal(navCollides(id), false, id);
     }
     for (const id of ['nav_topup', 'nav_transfer']) {
@@ -173,8 +173,23 @@ test('новые nav не пересекаются со старыми regexp', 
     assert.equal(nav.includes('userAwaitingSupport.delete'), true);
     assert.equal(nav.includes('openSupport(ctx)'), true);
     assert.equal(sliceFn('replySupport').includes('openSupport(ctx)'), true);
-    assert.equal(sliceFn('openSupport').includes('Поддержка временно недоступна. Попробуйте позже.'), true);
+    assert.equal(sliceFn('replySupportWrite').includes('writeSupport(ctx)'), true);
+    assert.equal(sliceFn('supportUnavailable').includes('Поддержка временно недоступна. Попробуйте позже.'), true);
     assert.equal(botSrc.split('Поддержка временно недоступна').length - 1, 1);
+    assert.notEqual(botSrc.indexOf("bot.action('nav_write'"), -1);
+    const chooser = sliceFn('supportChooser');
+    assert.equal(chooser.includes('Открыть чат поддержки'), true);
+    assert.equal(chooser.includes('&go=help'), true);
+    assert.equal(chooser.includes('Написать здесь'), true);
+    assert.equal(chooser.includes("'nav_write'"), true);
+    assert.equal(chooser.includes('#help'), false);
+    const opened = botSrc.slice(botSrc.indexOf('async function openSupport'), botSrc.indexOf('async function writeSupport'));
+    const writing = botSrc.slice(botSrc.indexOf('async function writeSupport'), botSrc.indexOf('async function replySupport'));
+    assert.equal(opened.includes('userAwaitingSupport.set'), false);
+    assert.equal(writing.includes('userAwaitingSupport.set'), true);
+    assert.equal(writing.includes('cancel_support'), true);
+    assert.equal(writing.includes('mainKeyboard'), false);
+    assert.equal(opened.includes('mainKeyboard'), false);
 });
 
 test('при support_enabled=false кнопка и nav отвечают одинаково', async () => {
@@ -188,6 +203,9 @@ test('при support_enabled=false кнопка и nav отвечают один
         assert.deepEqual(button.replies, nav.replies);
         assert.equal(button.replies.length, 1);
         assert.equal(button.replies[0].text, 'Поддержка временно недоступна. Попробуйте позже.');
+        const write = capture();
+        await replySupportWrite(write);
+        assert.deepEqual(write.replies, button.replies);
     } finally {
         await catalog.load({ getSettings: async () => ({}) });
     }

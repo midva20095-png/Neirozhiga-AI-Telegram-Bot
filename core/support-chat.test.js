@@ -331,6 +331,22 @@ test('лимит скриншотов на сутки и ответ из бот�
     }
 });
 
+test('go=help открывает вкладку помощи и не режет токен с точкой', () => {
+    const page = fs.readFileSync(path.join(__dirname, '..', 'public/index.html'), 'utf8');
+    const start = page.indexOf('function launchGoal(');
+    const next = page.indexOf('\nfunction ', start + 1);
+    const launchGoal = new Function(`${page.slice(start, next)}\nreturn launchGoal;`)();
+    const fromHash = launchGoal('#tk=15.abcDEF0123456789_-abcdefghij&go=help', '');
+    assert.equal(fromHash.tab, 'help');
+    assert.equal(fromHash.tk, '15.abcDEF0123456789_-abcdefghij');
+    const fromQuery = launchGoal('', '?tk=9.sigWithDot&go=help');
+    assert.equal(fromQuery.tab, 'help');
+    assert.equal(fromQuery.tk, '9.sigWithDot');
+    assert.equal(launchGoal('', '?go=help').tab, 'help');
+    assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij', '').tab, '');
+    assert.equal(launchGoal('#help', '').tab, 'help');
+});
+
 test('чат поддержки открывается в приложении ВК через #help, страница без кэша', () => {
     const root = path.join(__dirname, '..');
     const page = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
