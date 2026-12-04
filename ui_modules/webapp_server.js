@@ -135,6 +135,83 @@ function vkRequestToken(req) {
     return String(headers['x-user-token'] || query.tk || body.tk || '');
 }
 
+const workByteCache = new Map();
+const WORK_CACHE_MS = 60000;
+const WORK_CACHE_MAX = 3;
+
+function cacheWork(userId, id, bytes, mime, now) {
+    const key = String(userId) + ':' + String(id);
+    const at = Number(now) || Date.now();
+    if (workByteCache.has(key)) workByteCache.delete(key);
+    workByteCache.set(key, { at, bytes, mime: mime || '' });
+    while (workByteCache.size > WORK_CACHE_MAX) {
+        workByteCache.delete(workByteCache.keys().next().value);
+    }
+    return workByteCache.get(key);
+}
+
+function cachedWork(userId, id, now) {
+    const key = String(userId) + ':' + String(id);
+    const hit = workByteCache.get(key);
+    if (!hit) return null;
+    const at = Number(now) || Date.now();
+    if (at - hit.at > WORK_CACHE_MS) {
+        workByteCache.delete(key);
+        return null;
+    }
+    workByteCache.delete(key);
+    workByteCache.set(key, hit);
+    return hit;
+}
+
+function clearWorkCache() {
+    workByteCache.clear();
+}
+
+async function loadWorkBytes(userId, id, loader, now) {
+    const hit = cachedWork(userId, id, now);
+    if (hit) return hit;
+    const row = await loader();
+    if (!row || !row.bytes) return null;
+    return cacheWork(userId, id, row.bytes, row.mime, now);
+}
+
+function parseWorkRange(size, header) {
+    if (!header) return { status: 200, start: 0, end: Math.max(0, size - 1) };
+    const match = /^bytes=(\d*)-(\d*)$/.exec(String(header).trim());
+    if (!match || (match[1] === '' && match[2] === '')) return { status: 416 };
+    let start;
+    let end;
+    if (match[1] === '') {
+        const suffix = Number(match[2]);
+        if (!suffix || suffix < 0) return { status: 416 };
+        start = Math.max(0, size - suffix);
+        end = size - 1;
+    } else {
+        start = Number(match[1]);
+        end = match[2] === '' ? size - 1 : Number(match[2]);
+        if (end >= size) end = size - 1;
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= size || end < start) return { status: 416 };
+    return { status: 206, start, end };
+}
+
+function fillWorkRange(res, bytes, header) {
+    const body = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes || []);
+    const size = body.length;
+    res.set('Accept-Ranges', 'bytes');
+    const range = parseWorkRange(size, header);
+    if (range.status === 416) {
+        res.set('Content-Range', 'bytes */' + size);
+        res.status(416).end();
+        return;
+    }
+    const slice = body.subarray(range.start, range.end + 1);
+    res.set('Content-Length', String(slice.length));
+    if (range.status === 206) res.set('Content-Range', 'bytes ' + range.start + '-' + range.end + '/' + size);
+    res.status(range.status).send(slice);
+}
+
 function startWebApp() {
     const app = express();
     app.use((req, res, next) => {
@@ -1004,7 +1081,7 @@ function startWebApp() {
 
     app.get('/api/works/:id', requireUser, async (req, res) => {
         try {
-            const row = await db.getWork(req.userId, req.params.id);
+            const row = await loadWorkBytes(req.userId, req.params.id, () => db.getWork(req.userId, req.params.id));
             if (!row || !row.bytes) return res.status(404).end();
             const allowed = ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'audio/mpeg'];
             const mime = allowed.includes(row.mime) ? row.mime : 'application/octet-stream';
@@ -1013,7 +1090,7 @@ function startWebApp() {
             res.set('Cache-Control', 'private, max-age=86400');
             res.set('X-Content-Type-Options', 'nosniff');
             if (req.query.dl) res.set('Content-Disposition', `attachment; filename="${saveWork.attachmentName(req.query.name, ext)}"`);
-            res.send(row.bytes);
+            fillWorkRange(res, row.bytes, req.headers.range);
         } catch (e) {
             console.error('API /api/works/:id:', e.message);
             res.status(500).end();
@@ -2327,4 +2404,4 @@ function startWebApp() {
     return app;
 }
 
-module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken };
+module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange };

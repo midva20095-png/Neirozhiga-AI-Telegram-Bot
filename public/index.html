@@ -109,6 +109,10 @@ window.addEventListener('message', function(event){
     });
     const id = String(bag.vk_group_id || (bridgeData && bridgeData.group_id) || '').replace(/\D/g, '');
     if (id) vkTell({ type: 'ny-group', id: id });
+    if (bag.vk_platform) {
+      window.__vkPlatform = String(bag.vk_platform);
+      try { sessionStorage.setItem('ny_vk_platform', window.__vkPlatform); } catch (e) {}
+    }
     const opened = hashTpl(location.href) || hashTpl(window.__nyTpl) || hashTpl(bag.vk_ref) || hashTpl(bridgeData && bridgeData.location) || hashTpl(bridgeData && bridgeData.hash);
     if (opened) vkTell({ type: 'ny-tpl', id: opened });
     vkTell({ type: 'ny-launch', params: bag });
@@ -334,7 +338,9 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .supclosed span{color:var(--mut);font-weight:700}
 .supclosed .btn{width:auto;margin:0;padding:10px 14px}
 .supfull{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.88)}
-.supfull img{max-width:100%;max-height:100%;object-fit:contain}
+.supfull img,.supfull video{max-width:100%;max-height:100%;object-fit:contain}
+.workshot{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:100%;max-height:100%}
+.workhint{color:#fff;text-align:center;margin:0;font-weight:700}
 .rank{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
 .rank:last-child{border-bottom:0}
 .rank .medal{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;background:#1c1233;flex:0 0 auto}
@@ -768,6 +774,7 @@ async function adoptVkLaunch(extra){
   const bag = launchFields(extra);
   const gid = String(bag.vk_group_id || vkGroupId() || '').replace(/\D/g, '');
   if (gid) window.__vkGroup = gid;
+  if (bag.vk_platform) rememberVkPlatform(bag.vk_platform);
   if (bag.vk_user_id && window.__vkGoal !== 'rate' && window.__vkGoal !== 'site') wantMenu = true;
   if (token || !bag.sign || !bag.vk_user_id) return;
   try {
@@ -5263,14 +5270,16 @@ function viewWorks(){
   if (!works.length) return '<div class="card"><div class="empty">Картинок пока нет. Новые появятся здесь после генерации в кабинете или в чате бота.</div></div>';
   return '<div class="groupttl">Мои работы</div><div class="gallery">'+works.map(function(w){
     const media = w.kind==='video'
-      ? '<video data-work="'+w.id+'" controls playsinline></video>'
+      ? '<video data-watch="'+w.id+'" src="'+esc(workWatchUrl(w.id))+'" preload="metadata" playsinline controls></video>'
       : w.kind==='audio'
         ? '<audio data-work="'+w.id+'" controls></audio>'
         : '<img data-work="'+w.id+'" alt="">';
     const when = w.created_at ? new Date(w.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
     const cap = (w.prompt||'').slice(0, 80);
+    const open = vkMobileHere() ? '<button type="button" class="dl" data-open="'+w.id+'" data-kind="'+esc(w.kind||'image')+'">Открыть</button>' : '';
     return '<div class="tile">'+media+'<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>'+
       '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(w.kind||'image')+'">Скачать</button>'+
+      open+
       '<button type="button" class="ch" data-ch="'+w.id+'"'+(w.shared?' disabled':'')+'>'+(w.shared?'Уже в канале':'В канал')+'</button></div>';
   }).join('')+'</div>';
 }
@@ -5285,6 +5294,28 @@ function viewHist(){
   return viewWorks()+ops;
 }
 function isVk(){ return String(token||userId||'').startsWith('-'); }
+function rememberVkPlatform(value){
+  const platform = String(value || '');
+  if (!platform) return '';
+  window.__vkPlatform = platform;
+  try { sessionStorage.setItem('ny_vk_platform', platform); } catch (e) {}
+  return platform;
+}
+function readVkPlatform(){
+  if (window.__vkPlatform) return String(window.__vkPlatform);
+  try { return sessionStorage.getItem('ny_vk_platform') || ''; } catch (e) { return ''; }
+}
+function currentVkPlatform(){
+  const fromSearch = new URLSearchParams(location.search || '').get('vk_platform') || '';
+  if (fromSearch) return rememberVkPlatform(fromSearch);
+  return readVkPlatform();
+}
+function vkMobileHere(){
+  if (!isVk() && !inVkApp()) return false;
+  const platform = currentVkPlatform();
+  if (window.nySave && nySave.isVkMobile(platform)) return true;
+  return isVk() && !platform;
+}
 function shortOf(cost){
   const need = Number(cost) || 0;
   const have = me ? Number(me.balance) : NaN;
@@ -5843,12 +5874,31 @@ function bind(){
   });
   document.querySelectorAll('[data-out]').forEach(function(el){ el.onclick = function(ev){ ev.preventDefault(); openOut(el.dataset.out); }; });
   document.querySelectorAll('[data-dl]').forEach(function(el){ el.onclick = function(){ downloadWork(el.dataset.dl, el.dataset.kind); }; });
+  document.querySelectorAll('[data-open]').forEach(function(el){ el.onclick = function(){ openWork(el.dataset.open, el.dataset.kind); }; });
   document.querySelectorAll('[data-ch]').forEach(function(el){ el.onclick = function(){ shareWork(el.dataset.ch, el); }; });
   document.querySelectorAll('[data-work]').forEach(function(el){
     fetch('/api/works/'+el.dataset.work, {headers: authHeaders()})
       .then(function(r){ if (!r.ok) throw new Error(); return r.blob(); })
       .then(function(b){ el.src = URL.createObjectURL(b); })
       .catch(function(){});
+  });
+  document.querySelectorAll('video[data-watch]').forEach(function(el){
+    el.addEventListener('error', function(){
+      const tile = el.closest('.tile');
+      if (!tile || tile.querySelector('.vfail')) return;
+      const id = el.getAttribute('data-watch');
+      el.remove();
+      const fail = document.createElement('div');
+      fail.className = 'vfail';
+      fail.innerHTML = '<p class="empty">Видео не загрузилось.</p>'+
+        '<button type="button" class="dl">Открыть</button>'+
+        '<button type="button" class="ch">В чат</button>';
+      const cap = tile.querySelector('.cap');
+      if (cap) tile.insertBefore(fail, cap);
+      else tile.prepend(fail);
+      fail.querySelector('.dl').onclick = function(){ openWork(id, 'video'); };
+      fail.querySelector('.ch').onclick = function(){ sendWorkOut(id); };
+    });
   });
   wireSupport();
   const tr = document.getElementById('transfer'); if (tr) tr.onclick = sendTransfer;
@@ -5899,6 +5949,9 @@ function workFileName(id, kind){
   const ext = kind==='video' ? 'mp4' : kind==='audio' ? 'mp3' : 'png';
   return 'neuroyaga-'+id+'.'+ext;
 }
+function workWatchUrl(id){
+  return fileOrigin() + '/api/works/' + id + '?tk=' + encodeURIComponent(token || '');
+}
 async function sendWorkToChat(id){
   const r = await fetch('/api/works/'+id+'/send', {method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId() })});
   const d = await r.json().catch(function(){ return {}; });
@@ -5925,9 +5978,29 @@ function askVkDownload(url, name){
       if (!hit) return;
       finish(hit.ok);
     }
-    const timer = setTimeout(function(){ finish(false); }, 4000);
+    const timer = setTimeout(function(){ finish(false); }, 10000);
     window.addEventListener('message', onMsg);
-    vkSend('VKWebAppDownloadFile', { url: url, filename: name });
+    function send(){
+      const bridge = window.vkBridge;
+      if (bridge && typeof bridge.send === 'function') {
+        Promise.resolve(bridge.send('VKWebAppDownloadFile', { url: url, filename: name })).then(function(data){
+          const hit = window.nySave && nySave.bridgeDownload(data && data.type ? data : { type: 'VKWebAppDownloadFileResult', data: data || {} });
+          finish(!!(hit && hit.ok));
+        }).catch(function(){ finish(false); });
+        return;
+      }
+      vkSend('VKWebAppDownloadFile', { url: url, filename: name });
+    }
+    const bridge = window.vkBridge;
+    if (bridge && typeof bridge.supports === 'function') {
+      Promise.resolve(bridge.supports('VKWebAppDownloadFile')).then(function(yes){
+        if (done) return;
+        if (!yes) { finish(false); return; }
+        send();
+      }).catch(function(){ if (!done) send(); });
+      return;
+    }
+    send();
   });
 }
 async function saveBlob(id, name){
@@ -5957,10 +6030,36 @@ async function saveInBrowser(id, name){
     }
   }
 }
+async function sendWorkOut(id){
+  try {
+    await sendWorkToChat(id);
+    alert('Файл отправлен в чат. Сохраните его оттуда.');
+  } catch (e) {
+    alert(e.message || 'Не удалось скачать файл');
+  }
+}
+function openWork(id, kind){
+  const old = document.getElementById('workfull');
+  if (old) old.remove();
+  const box = document.createElement('div');
+  box.id = 'workfull';
+  box.className = 'supfull';
+  const url = esc(workWatchUrl(id));
+  if (kind === 'video') box.innerHTML = '<video src="'+url+'" controls playsinline autoplay></video>';
+  else if (kind === 'audio') box.innerHTML = '<audio src="'+url+'" controls autoplay></audio>';
+  else box.innerHTML = '<div class="workshot"><img src="'+url+'" alt=""><p class="workhint">Удерживайте картинку и выберите «Сохранить»</p></div>';
+  box.onclick = function(event){ if (event.target === box) box.remove(); };
+  document.body.appendChild(box);
+}
 async function downloadWork(id, kind){
   const name = workFileName(id, kind);
   const url = workUrl(id, name);
-  const route = (window.nySave && nySave.saveRoute({ webApp: tg(), search: location.search })) || 'browser';
+  const route = (window.nySave && nySave.downloadKind({
+    webApp: tg(),
+    search: location.search,
+    platform: currentVkPlatform(),
+    vkUser: isVk()
+  })) || 'browser';
   if (route === 'telegram') {
     try {
       tg().downloadFile({ url: url, file_name: name }, function(ok){
@@ -5970,15 +6069,10 @@ async function downloadWork(id, kind){
       return;
     } catch (e) {}
   }
-  if (route === 'vk-app') {
+  if (route === 'vk-mobile') {
     const ok = await askVkDownload(url, name);
     if (ok) return;
-    try {
-      await sendWorkToChat(id);
-      alert('Файл отправлен в чат сообщества. Сохраните его оттуда.');
-    } catch (e) {
-      alert(e.message || 'Не удалось скачать файл');
-    }
+    await sendWorkOut(id);
     return;
   }
   if (route === 'vk-web' && insideFrame()) {
