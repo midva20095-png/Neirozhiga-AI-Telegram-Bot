@@ -1410,7 +1410,8 @@ async function sendStatus(token, peerId, account, groupId) {
 }
 
 async function sendHelp(token, peerId, groupId) {
-    await sendParts(token, peerId, screenLine(catalog.clientHelp('vk'), 'Справка'), mainMenu(peerId, groupId));
+    const board = mainMenu(peerId, groupId);
+    await sendParts(token, peerId, screenLine(catalog.clientHelp('vk'), 'Справка'), board, board);
 }
 
 async function openMenu(token, peerId, account, action, groupId) {
@@ -1881,10 +1882,11 @@ function messageParts(text) {
     return out.length ? out : [''];
 }
 
-async function sendParts(token, peerId, text, keyboard) {
+async function sendParts(token, peerId, text, keyboard, between) {
     const parts = messageParts(text);
+    const middle = between || menuBackKeyboard();
     for (let i = 0; i < parts.length; i++) {
-        await sendText(token, peerId, parts[i], i === parts.length - 1 ? keyboard : menuBackKeyboard());
+        await sendText(token, peerId, parts[i], i === parts.length - 1 ? keyboard : middle);
     }
 }
 
@@ -3082,7 +3084,8 @@ async function holdDonutSurvey(token, peerId, account, text, action, payload, gr
     try {
         if (next >= donut.QUESTIONS.length) {
             await db.clearDonutSurvey(account, groupId);
-            await sendParts(token, peerId, donut.resultText(gaps), mainMenu(peerId, groupId));
+            const board = mainMenu(peerId, groupId);
+            await sendParts(token, peerId, donut.resultText(gaps), board, board);
             return true;
         }
         await db.saveDonutSurvey(account, groupId, next, gaps);
@@ -3557,5 +3560,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, WALL_RECOUNT_MS
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS
 };
