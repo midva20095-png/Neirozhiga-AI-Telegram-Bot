@@ -3,6 +3,7 @@ const path = require('path');
 const db = require('../core/db');
 const catalog = require('../core/catalog');
 const gen = require('../core/generate');
+const genJobs = require('../core/gen-jobs');
 const auth = require('../core/auth');
 const templatesSrc = require('../core/templates');
 const templateFields = require('../core/template_fields');
@@ -1299,6 +1300,42 @@ function startWebApp() {
         }
     });
 
+    app.get('/api/generate/active', requireUser, (req, res) => {
+        genJobs.sweepJobs();
+        const job = genJobs.activeJob(req.userId);
+        res.json({ ok: true, job: job ? genJobs.viewJob(job) : null });
+    });
+
+    app.get('/api/generate/:jobId', requireUser, async (req, res) => {
+        try {
+            const known = genJobs.jobForUser(req.userId, req.params.jobId);
+            let lost = null;
+            if (!known) {
+                const works = await db.listWorks(req.userId, 30);
+                const history = await db.listHistory(req.userId, 40);
+                lost = genJobs.resolveLost(Number(req.query.since), works, history);
+            }
+            const out = genJobs.statusFor(req.userId, req.params.jobId, lost);
+            if (out.http === 200 && out.body && out.body.restarted) {
+                const user = await db.getUser(req.userId);
+                out.body.balance = user ? user.balance : null;
+                out.body.cost = null;
+            }
+            res.status(out.http).json(out.body);
+        } catch (e) {
+            res.status(500).json({ error: 'Не удалось проверить генерацию' });
+        }
+    });
+
+    app.post('/api/client-log', requireUser, (req, res) => {
+        const body = req.body || {};
+        const where = String(body.where || 'gen').replace(/[^\w.-]/g, '').slice(0, 20) || 'gen';
+        const message = String(body.message || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        const status = body.status == null || body.status === '' ? '' : String(body.status).replace(/\D/g, '').slice(0, 3);
+        if (message) db.note('gen', `кабинет ${where}${status ? ' HTTP ' + status : ''}: ${message}`).catch(() => {});
+        res.json({ ok: true });
+    });
+
     app.post('/api/generate', requireUser, async (req, res) => {
         const body = req.body || {};
         let modelKey = body.model;
@@ -1401,6 +1438,62 @@ function startWebApp() {
                 fields.workLabel = templateTitle;
                 fields.templateId = tpl && tpl.id;
                 db.note('tpl', `старт «${templateTitle}» · ${service} · ${modelKey} · ${remote}${modeText ? ' · ' + modeText : ''} · фото ${photoKb ? photoKb + ' КБ' : 'нет'}`).catch(() => {});
+            }
+            if (genJobs.isLong(liveModel)) {
+                const running = genJobs.activeJob(req.userId);
+                if (running) return res.status(202).json(Object.assign({ ok: true }, genJobs.viewJob(running)));
+                await gen.prepare({
+                    userId: fields.userId,
+                    modelKey,
+                    hasImage: !!((fields.fileBuffer && fields.fileBuffer.length) || (fields.fileBuffers && fields.fileBuffers.length)),
+                    hasText: !!(fields.prompt && String(fields.prompt).trim()),
+                    charge: fields.charge,
+                    strict: fields.strict,
+                    duration: fields.duration,
+                    quality: fields.quality,
+                    audioSeconds: fields.audioSeconds,
+                    audience: fields.audience
+                });
+                let samples = [];
+                try { samples = await db.recentGenDurations(modelKey); } catch (e) { samples = []; }
+                const opened = genJobs.openJob(req.userId, {
+                    modelKey,
+                    kind: liveModel.kind,
+                    expectedMs: genJobs.expectedMs(liveModel.kind === 'video' ? 'video' : 'suno', samples)
+                });
+                if (opened.created) {
+                    genJobs.launchJob(opened.job, async () => {
+                        const result = await gen.generateForWeb(fields);
+                        try {
+                            const rows = await db.listWorks(req.userId, 10);
+                            const stamped = rows.map(row => ({ row, at: new Date(row.created_at).getTime() }))
+                                .filter(item => Number.isFinite(item.at));
+                            const after = stamped
+                                .filter(item => item.at >= opened.job.startedAt)
+                                .sort((a, b) => Number(a.row.id) - Number(b.row.id));
+                            if (after.length) result.workId = after[0].row.id;
+                            else {
+                                const recent = stamped
+                                    .filter(item => Date.now() - item.at < 15000)
+                                    .sort((a, b) => Number(b.row.id) - Number(a.row.id));
+                                if (recent.length) result.workId = recent[0].row.id;
+                            }
+                        } catch (e) {}
+                        return result;
+                    }, {
+                        message: (error) => gen.userMessage(error),
+                        onSeconds: (seconds) => { db.recordGenDuration(modelKey, seconds).catch(() => {}); },
+                        onDone: () => {
+                            if (templateTitle) db.note('tpl', `готово «${templateTitle}» · ${modelKey}`).catch(() => {});
+                        },
+                        onError: (error) => {
+                            const shown = gen.userMessage(error);
+                            if (body.templateId) db.note('tpl', `сбой · ${modelKey || 'модель'} · ${error.message}`).catch(() => {});
+                            else if (shown === gen.QUIET_ERROR) db.note('gen', `кабинет: ${error.message}`).catch(() => {});
+                        }
+                    });
+                }
+                return res.status(202).json(Object.assign({ ok: true }, genJobs.viewJob(opened.job)));
             }
             const result = await gen.generateForWeb(fields);
             if (templateTitle) db.note('tpl', `готово «${templateTitle}» · ${modelKey}`).catch(() => {});

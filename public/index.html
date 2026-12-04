@@ -296,6 +296,10 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .cost.free{color:#3ee08f}
 .result img,.result video,.result audio{max-width:100%;border-radius:12px;margin-top:10px}
 .result .meta{margin-top:8px}
+.genwait{margin-top:12px}
+.genbar{height:8px;border-radius:99px;background:#1c1233;overflow:hidden;border:1px solid var(--line)}
+.genbar span{display:block;height:100%;background:var(--grad)}
+.card.genwait{margin-top:0}
 .empty{color:var(--mut);text-align:center;padding:16px 0}
 .err{color:#ff8fb0;font-weight:700}
 .item{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -932,6 +936,7 @@ async function load(){
   nyPost({ type: 'ny-goal-ask' });
   nyPost({ type: 'ny-group-ask' });
   startSupportWatch();
+  resumeGenJob();
 }
 function applyGoal(goal){
   if (goal !== 'rate' && goal !== 'site' && goal !== 'shop' && goal !== 'sub' && goal !== 'help') return;
@@ -5114,7 +5119,7 @@ function viewGen(){
   const cur = (me&&me.current_model)||(cfg&&cfg.default_model)||'flash';
   const m = modelOf(cur);
   syncPicks(m);
-  const res = last ? renderResult(last) : '';
+  const res = genJobActive() ? genWaitBlock() : (last ? renderResult(last) : '');
   const price = m && m.audio
     ? (genVoiceSeconds ? quote(m, {quality:pickedQuality, duration: genVoiceSeconds}) : 0)
     : (m ? quote(m, {quality:pickedQuality, duration:pickedDuration}) : 0);
@@ -5237,7 +5242,7 @@ function viewTplRun(){
   const formats = t.formats||[];
   const sizeChips = formats.length ? '<div class="hint">Размер картинки</div><div class="chips">'+formats.map(f=>'<button type="button" data-fmt="'+esc(f)+'" class="'+(pickedFormat===f?'on':'')+'">'+esc(f)+'</button>').join('')+'</div>' : '';
   const photo = (t.fields && t.fields.length) ? fieldForm(t) : (t.photo ? plainPhotoBox() : '');
-  const res = last ? renderResult(last) : '';
+  const res = genJobActive() ? genWaitBlock() : (last ? renderResult(last) : '');
   const video = t.category === 'video';
   const themes = tplTopics(t).length ? '<div class="rules">'+tplTopics(t).map(c=>'<span>'+esc(c)+'</span>').join('')+'</div>' : '';
   const lead = t.desc || (video ? 'Ролик появится здесь. Обычно это несколько минут' : (t.photo ? 'Готовая картинка появится здесь, её можно сразу сохранить' : 'Результат появится здесь'));
@@ -5271,12 +5276,13 @@ function ensureWorks(force){
 }
 function viewWorks(){
   ensureWorks();
-  if (worksFailed && (!works || !works.length)) return '<div class="card"><div class="empty">Картинки не загрузились.</div><button class="btn" type="button" onclick="ensureWorks(true)">Повторить</button></div>';
-  if (!works) return '<div class="card"><div class="empty">Загружаю картинки…</div></div>';
-  if (!works.length) return '<div class="card"><div class="empty">Картинок пока нет. Новые появятся здесь после генерации в кабинете или в чате бота.</div></div>';
+  const card = genJobActive() ? genWaitBlock() : '';
+  if (worksFailed && (!works || !works.length)) return card+'<div class="card"><div class="empty">Картинки не загрузились.</div><button class="btn" type="button" onclick="ensureWorks(true)">Повторить</button></div>';
+  if (!works) return card+'<div class="card"><div class="empty">Загружаю картинки…</div></div>';
+  if (!works.length) return card+'<div class="card"><div class="empty">Картинок пока нет. Новые появятся здесь после генерации в кабинете или в чате бота.</div></div>';
   const mobile = vkMobileHere();
   const ios = mobile && window.nySave && nySave.isIosClient(currentVkPlatform(), navigator.userAgent);
-  return '<div class="groupttl">Мои работы</div><div class="gallery">'+works.map(function(w){
+  return card+'<div class="groupttl">Мои работы</div><div class="gallery">'+works.map(function(w){
     const kind = w.kind || 'image';
     const media = kind==='video'
       ? '<video data-watch="'+w.id+'" src="'+esc(workWatchUrl(w.id))+'" preload="metadata" playsinline controls></video>'
@@ -5431,11 +5437,13 @@ function renderResult(r){
   if (r.error) return '<p class="err">'+esc(r.error)+'</p>';
   let html = '<div class="result"><p>'+esc(r.text||'Готово')+'</p>';
   if (r.media && r.type==='image') html += '<img src="'+r.media+'">';
-  else if (r.media && r.type==='video') html += '<video src="'+r.media+'" controls></video>';
+  else if (r.media && r.type==='video') html += '<video src="'+r.media+'" controls playsinline></video>';
   else if (r.media && r.type==='audio') {
     html += '<audio src="'+r.media+'" controls></audio>';
     (r.more||[]).forEach(function(src){ html += '<audio src="'+src+'" controls></audio>'; });
-  }
+  } else if (r.workId && r.type==='image') html += '<img src="'+esc(workWatchUrl(r.workId))+'" alt="">';
+  else if (r.workId && r.type==='audio') html += '<audio src="'+esc(workWatchUrl(r.workId))+'" controls></audio>';
+  else if (r.workId && r.type==='video') html += '<video src="'+esc(workWatchUrl(r.workId))+'" controls playsinline></video>';
   if (r.cost != null) html += '<div class="meta">Списано '+r.cost+' · остаток '+r.balance+'</div>';
   html += '</div>';
   return html;
@@ -6598,6 +6606,147 @@ function paintVideoWait(text, keep) {
   const node = document.querySelector('.result p');
   if (node) node.textContent = text;
 }
+let genJob = null;
+let genPollTimer = null;
+let genPollFlight = false;
+function genJobActive(){
+  return !!(genJob && (genJob.status === 'queued' || genJob.status === 'processing'));
+}
+function genScreens(){
+  return tab === 'gen' || tab === 'hist' || (tab === 'tpl' && openTpl);
+}
+function readGenStore(){
+  try {
+    const raw = sessionStorage.getItem('ny_gen_job');
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || !data.jobId) return null;
+    return data;
+  } catch (e) { return null; }
+}
+function writeGenStore(jobId, startedAt){
+  try { sessionStorage.setItem('ny_gen_job', JSON.stringify({ jobId: jobId, startedAt: startedAt })); } catch (e) {}
+}
+function clearGenStore(){
+  try { sessionStorage.removeItem('ny_gen_job'); } catch (e) {}
+}
+function genWaitBlock(){
+  const pct = Math.max(0, Math.min(95, Number(genJob && genJob.percent) || 0));
+  const title = tab === 'hist' ? '<b>Генерация идёт</b>' : '';
+  const cls = tab === 'hist' ? 'card genwait' : 'genwait';
+  return '<div id="genwait" class="'+cls+'">'+title+
+    '<div class="genbar"><span style="width:'+pct+'%"></span></div>'+
+    '<p class="now">около '+pct+'%</p>'+
+    '<p class="now">'+esc((genJob && genJob.remain) || '')+'</p>'+
+    '<p>'+esc((genJob && genJob.line) || '')+'</p>'+
+    '<p class="hint">Можно свернуть приложение, результат появится в «Мои работы».</p></div>';
+}
+function paintGenProgress(){
+  if (!genJobActive() || !genScreens()) return;
+  const node = document.getElementById('genwait');
+  if (node) { node.outerHTML = genWaitBlock(); return; }
+  draw();
+}
+function watchGenVisibility(){
+  if (window.__genVis) return;
+  window.__genVis = true;
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState !== 'visible') return;
+    if (genJobActive() || readGenStore()) pollGen();
+  });
+}
+function startGenPoll(){
+  watchGenVisibility();
+  if (genPollTimer) return;
+  genPollTimer = setInterval(function(){
+    if (document.visibilityState === 'visible') pollGen();
+  }, 4000);
+}
+function stopGenPoll(){
+  if (genPollTimer) clearInterval(genPollTimer);
+  genPollTimer = null;
+}
+function reportGenFail(where, err, status){
+  const name = err && err.name || '';
+  const message = err && err.message || '';
+  console.error('generate', where, name, message, status == null ? '' : status);
+  const text = (name + ' ' + message).trim();
+  if (!text) return;
+  fetch('/api/client-log', { method:'POST', headers: authHeaders(), body: JSON.stringify({ where: where, message: text, status: status == null ? null : status }) }).catch(function(){});
+}
+function adoptGenJob(job){
+  const stored = readGenStore();
+  const startedAt = (stored && stored.jobId === job.jobId && stored.startedAt) || job.startedAt || Date.now();
+  genJob = job;
+  busy = true;
+  writeGenStore(job.jobId, startedAt);
+  startGenPoll();
+  paintGenProgress();
+}
+function releaseGenJob(){
+  stopGenPoll();
+  genJob = null;
+  busy = false;
+  clearGenStore();
+}
+function showGenError(message, credits){
+  releaseGenJob();
+  const text = String(message || 'Ошибка');
+  last = { _prompt: draft, error: (credits && !/не списаны/.test(text)) ? (text + ' Кредиты не списаны.') : text };
+  if (genScreens()) draw();
+}
+function showGenDone(job){
+  releaseGenJob();
+  works = null;
+  if (me && typeof job.balance === 'number') me.balance = job.balance;
+  const bal = document.getElementById('bal');
+  if (bal && typeof job.balance === 'number') bal.textContent = job.balance+' кр';
+  const top = document.getElementById('topbal');
+  if (top && typeof job.balance === 'number') top.textContent = job.balance+' кр';
+  const type = job.type === 'audio' || job.kind === 'audio' ? 'audio' : (job.type === 'image' || job.kind === 'image' ? 'image' : 'video');
+  const ready = type === 'audio' ? 'Аудио готово' : (type === 'image' ? 'Изображение готово' : 'Видео готово');
+  last = { _prompt: draft, text: job.text || ready, type: type, workId: job.workId || null, cost: job.cost, balance: job.balance };
+  if (genScreens()) draw();
+  if (!worksLoading) ensureWorks(true);
+}
+function takeGenPayload(d){
+  if (!d || !d.jobId) return false;
+  if (d.status === 'done') { showGenDone(d); return true; }
+  if (d.status === 'error') { showGenError(d.error, true); return true; }
+  if (d.status === 'queued' || d.status === 'processing') { adoptGenJob(d); return true; }
+  return false;
+}
+async function pollGen(){
+  if (genPollFlight) return;
+  if (document.visibilityState === 'hidden') return;
+  if (!userId && !token && !initData) return;
+  const stored = readGenStore();
+  const id = (genJob && genJob.jobId) || (stored && stored.jobId);
+  if (!id) return;
+  genPollFlight = true;
+  try {
+    let url = '/api/generate/'+encodeURIComponent(id);
+    if (stored && stored.startedAt) url += '?since='+encodeURIComponent(stored.startedAt);
+    const r = await fetch(url, { headers: authHeaders() });
+    const d = await r.json().catch(function(){ return {}; });
+    if (r.status === 404) { showGenError(d.error, false); return; }
+    if (!r.ok) return;
+    if (d.status === 'done') { showGenDone(d); return; }
+    takeGenPayload(d);
+  } catch (e) {
+  } finally {
+    genPollFlight = false;
+  }
+}
+async function resumeGenJob(){
+  if (!userId && !token && !initData) return;
+  watchGenVisibility();
+  try {
+    const r = await fetch('/api/generate/active', { headers: authHeaders() });
+    const d = await r.json();
+    if (d && d.job && d.job.jobId) { adoptGenJob(d.job); return; }
+  } catch (e) {}
+  if (readGenStore()) { startGenPoll(); pollGen(); }
+}
 async function generateTemplate(){
   if (busy) return;
   const t = templates.find(x=>String(x.id)===String(openTpl));
@@ -6625,17 +6774,26 @@ async function generateTemplate(){
   if (video) beginVideoWait(function(text){ paintVideoWait(text); });
   else last = { text: 'Создаю'+(pickedFormat?' · размер '+pickedFormat:'')+'…' };
   draw();
+  let hold = false;
+  let status = null;
   try {
     const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify({templateId:t.id, image:photoData, photos:photos, answers:tplAnswers, format:pickedFormat, group: vkGroupId()})});
-    const d = await r.json();
+    status = r.status;
+    const d = await r.json().catch(function(){ return {}; });
     stopVideoWait();
+    if (r.status === 202 && takeGenPayload(d)) { hold = true; return; }
     if (!r.ok || d.error) throw new Error(d.error||'Ошибка');
     last = d;
     works = null;
     if (me) me.balance = d.balance;
     document.getElementById('bal').textContent = d.balance+' кр';
-  } catch(e){ stopVideoWait(); last = {error:e.message}; }
-  busy = false; draw();
+  } catch(e){
+    stopVideoWait();
+    reportGenFail('template', e, status);
+    last = {error:e.message};
+  } finally {
+    if (!hold) { busy = false; draw(); }
+  }
 }
 function payHost(url){
   try {
@@ -6686,6 +6844,8 @@ async function generate(){
   if (m && m.kind === 'video') beginVideoWait(function(text){ paintVideoWait(text, {_prompt:prompt}); });
   else last = {_prompt:prompt};
   draw();
+  let hold = false;
+  let status = null;
   try {
     const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify({
       prompt, model: me&&me.current_model,
@@ -6696,15 +6856,22 @@ async function generate(){
       quality: pickedQuality, duration: pickedDuration, format: pickedAspect,
       group: vkGroupId()
     })});
-    const d = await r.json();
+    status = r.status;
+    const d = await r.json().catch(function(){ return {}; });
     stopVideoWait();
+    if (r.status === 202 && takeGenPayload(d)) { hold = true; return; }
     if (!r.ok || d.error) throw new Error(d.error||'Ошибка');
     last = Object.assign({_prompt:prompt}, d);
     works = null;
     if (me) me.balance = d.balance;
     document.getElementById('bal').textContent = d.balance+' кр';
-  } catch(e){ stopVideoWait(); last = {_prompt:prompt, error:e.message}; }
-  busy = false; draw();
+  } catch(e){
+    stopVideoWait();
+    reportGenFail('chat', e, status);
+    last = {_prompt:prompt, error:e.message};
+  } finally {
+    if (!hold) { busy = false; draw(); }
+  }
 }
 async function sendTransfer(){
   const emailEl = document.getElementById('temail');
