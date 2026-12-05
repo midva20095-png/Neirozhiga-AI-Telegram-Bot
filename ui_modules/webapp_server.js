@@ -1312,8 +1312,7 @@ function startWebApp() {
             let lost = null;
             if (!known) {
                 const works = await db.listWorks(req.userId, 30);
-                const history = await db.listHistory(req.userId, 40);
-                lost = genJobs.resolveLost(Number(req.query.since), works, history);
+                lost = genJobs.resolveLost(Number(req.query.since), works);
             }
             const out = genJobs.statusFor(req.userId, req.params.jobId, lost);
             if (out.http === 200 && out.body && out.body.restarted) {
@@ -1328,11 +1327,13 @@ function startWebApp() {
     });
 
     app.post('/api/client-log', requireUser, (req, res) => {
+        if (!genJobs.allowClientLog(req.userId)) return res.status(429).json({ error: 'Слишком часто' });
         const body = req.body || {};
         const where = String(body.where || 'gen').replace(/[^\w.-]/g, '').slice(0, 20) || 'gen';
-        const message = String(body.message || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        const message = String(body.message || '').replace(/\s+/g, ' ').trim().slice(0, 300);
         const status = body.status == null || body.status === '' ? '' : String(body.status).replace(/\D/g, '').slice(0, 3);
-        if (message) db.note('gen', `кабинет ${where}${status ? ' HTTP ' + status : ''}: ${message}`).catch(() => {});
+        const line = `кабинет ${where}${status ? ' HTTP ' + status : ''}: ${message}`.slice(0, 300);
+        if (message) db.note('gen', line).catch(() => {});
         res.json({ ok: true });
     });
 
@@ -1439,10 +1440,10 @@ function startWebApp() {
                 fields.templateId = tpl && tpl.id;
                 db.note('tpl', `старт «${templateTitle}» · ${service} · ${modelKey} · ${remote}${modeText ? ' · ' + modeText : ''} · фото ${photoKb ? photoKb + ' КБ' : 'нет'}`).catch(() => {});
             }
-            if (genJobs.isLong(liveModel)) {
+            if (genJobs.isLongModel(liveModel)) {
                 const running = genJobs.activeJob(req.userId);
                 if (running) return res.status(202).json(Object.assign({ ok: true }, genJobs.viewJob(running)));
-                await gen.prepare({
+                const prepared = await gen.prepare({
                     userId: fields.userId,
                     modelKey,
                     hasImage: !!((fields.fileBuffer && fields.fileBuffer.length) || (fields.fileBuffers && fields.fileBuffers.length)),
@@ -1463,25 +1464,43 @@ function startWebApp() {
                 });
                 if (opened.created) {
                     genJobs.launchJob(opened.job, async () => {
-                        const result = await gen.generateForWeb(fields);
-                        try {
-                            const rows = await db.listWorks(req.userId, 10);
-                            const stamped = rows.map(row => ({ row, at: new Date(row.created_at).getTime() }))
-                                .filter(item => Number.isFinite(item.at));
-                            const after = stamped
-                                .filter(item => item.at >= opened.job.startedAt)
-                                .sort((a, b) => Number(a.row.id) - Number(b.row.id));
-                            if (after.length) result.workId = after[0].row.id;
-                            else {
-                                const recent = stamped
-                                    .filter(item => Date.now() - item.at < 15000)
-                                    .sort((a, b) => Number(b.row.id) - Number(a.row.id));
-                                if (recent.length) result.workId = recent[0].row.id;
-                            }
-                        } catch (e) {}
-                        return result;
+                        const out = await gen.run({
+                            userId: fields.userId,
+                            prompt: fields.prompt,
+                            model: prepared.model,
+                            plugin: prepared.plugin,
+                            fileBuffer: fields.fileBuffer,
+                            fileBuffers: fields.fileBuffers,
+                            mimeType: fields.mimeType,
+                            mimeTypes: fields.mimeTypes,
+                            aspectRatio: fields.aspectRatio,
+                            duration: fields.duration,
+                            quality: fields.quality,
+                            audioBuffer: fields.audioBuffer,
+                            audioMime: fields.audioMime,
+                            audioSeconds: fields.audioSeconds,
+                            charge: fields.charge,
+                            reason: fields.reason,
+                            keepModel: fields.keepModel,
+                            workLabel: fields.workLabel,
+                            templateId: fields.templateId,
+                            groupId: fields.groupId,
+                            exactPrompt: fields.exactPrompt
+                        });
+                        const slim = {
+                            workId: out.workId || null,
+                            type: out.type,
+                            text: out.text,
+                            cost: out.cost,
+                            balance: out.balance,
+                            modelName: out.modelName,
+                            prompt: fields.workLabel || fields.prompt || ''
+                        };
+                        out.buffer = null;
+                        out.extra = null;
+                        return slim;
                     }, {
-                        message: (error) => gen.userMessage(error),
+                        fail: (error) => genJobs.taskError(error, gen.userMessage(error)).text,
                         onSeconds: (seconds) => { db.recordGenDuration(modelKey, seconds).catch(() => {}); },
                         onDone: () => {
                             if (templateTitle) db.note('tpl', `готово «${templateTitle}» · ${modelKey}`).catch(() => {});
@@ -1495,7 +1514,12 @@ function startWebApp() {
                 }
                 return res.status(202).json(Object.assign({ ok: true }, genJobs.viewJob(opened.job)));
             }
+            const genStarted = Date.now();
             const result = await gen.generateForWeb(fields);
+            if (liveModel.kind === 'audio') {
+                const seconds = Math.round((Date.now() - genStarted) / 1000);
+                if (seconds > 60) db.note('gen', `аудио ${modelKey} заняло ${seconds} с`).catch(() => {});
+            }
             if (templateTitle) db.note('tpl', `готово «${templateTitle}» · ${modelKey}`).catch(() => {});
             res.json(result);
         } catch (e) {

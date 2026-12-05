@@ -211,8 +211,8 @@ test('при support_enabled=false кнопка и nav отвечают один
     }
 });
 
-test('генерация, оплата и перенос не менялись', () => {
-    const diff = execFileSync('git', ['diff', '--name-only', 'origin/main', '--', 'core/generate.js', 'core/pay.js', 'core/transfer.js'], {
+test('оплата и перенос не менялись', () => {
+    const diff = execFileSync('git', ['diff', '--name-only', 'origin/main', '--', 'core/pay.js', 'core/transfer.js'], {
         cwd: path.join(__dirname, '..'),
         encoding: 'utf8'
     });

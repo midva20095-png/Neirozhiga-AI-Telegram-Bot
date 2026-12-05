@@ -7,17 +7,22 @@ const DEFAULT_VIDEO_MS = 6 * 60 * 1000;
 const DEFAULT_LONG_MS = 2 * 60 * 1000;
 const MIN_SAMPLES = 3;
 
-const RESTART_LOST = 'Сервер перезапустился. Генерация прервалась, кредиты на месте.';
-const RESTART_CHARGED = 'Сервер перезапустился во время генерации. Кредиты уже списаны, готового файла нет. Напишите в поддержку.';
-const RESTART_UNKNOWN = 'Сервер перезапустился. Откройте «Мои работы». Если ролика нет, проверьте баланс и напишите в поддержку.';
+const RESTART_MISSED = 'Сервер перезапустился, и результат не получен. Проверьте «Мои работы» и баланс. Если кредиты списаны, а видео нет, напишите в поддержку.';
+const LONG_KINDS = ['video'];
+const LONG_KEYS = ['suno'];
+const PRE_DEBIT = new Set([
+    'blocked', 'no_model', 'no_plugin', 'need_image', 'no_image', 'need_audio',
+    'need_text', 'limit', 'no_credits', 'busy'
+]);
 
 const jobs = new Map();
 const activeByUser = new Map();
+const clientLogs = new Map();
 
-function isLong(model) {
+function isLongModel(model) {
     if (!model) return false;
-    if (model.kind === 'video') return true;
-    return model.key === 'suno';
+    if (LONG_KINDS.indexOf(model.kind) >= 0) return true;
+    return LONG_KEYS.indexOf(model.key) >= 0;
 }
 
 function expectedMs(pace, samples) {
@@ -44,7 +49,7 @@ function remainLabel(elapsedMs, expected) {
 }
 
 function makeId() {
-    return crypto.randomBytes(12).toString('hex');
+    return crypto.randomUUID();
 }
 
 function running(job) {
@@ -81,7 +86,7 @@ function openJob(userId, meta, now) {
 }
 
 function acceptLong(userId, model, expected, now) {
-    if (!isLong(model)) return { http: 200, sync: true };
+    if (!isLongModel(model)) return { http: 200, sync: true };
     const runningJob = activeJob(userId);
     if (runningJob) {
         return { http: 202, created: false, job: runningJob, body: Object.assign({ ok: true }, viewJob(runningJob, now)) };
@@ -111,6 +116,9 @@ function finishJob(job, result, now) {
     job.cost = done.cost == null ? null : done.cost;
     job.type = done.type || job.kind || '';
     job.text = done.text || '';
+    job.modelName = done.modelName || '';
+    job.prompt = done.prompt || '';
+    job.created_at = done.created_at || null;
     job.error = null;
     job.finishedAt = Number(now) || Date.now();
     clearActive(job);
@@ -136,9 +144,15 @@ function launchJob(job, run, hooks) {
             try { if (hook.onDone) hook.onDone(result, seconds); } catch (e) {}
         })
         .catch(error => {
-            const message = hook.message ? hook.message(error) : ((error && error.message) || 'Ошибка');
-            failJob(job, message);
-            try { if (hook.onError) hook.onError(error); } catch (e) {}
+            try {
+                const message = hook.fail
+                    ? hook.fail(error)
+                    : (hook.message ? hook.message(error) : ((error && error.message) || 'Ошибка'));
+                failJob(job, message);
+                if (hook.onError) hook.onError(error);
+            } catch (e) {
+                try { failJob(job, 'Ошибка'); } catch (err) {}
+            }
         });
 }
 
@@ -172,6 +186,9 @@ function viewJob(job, now) {
         kind: job.kind,
         type: job.type || job.kind || '',
         text: job.text || '',
+        modelName: job.modelName || '',
+        prompt: job.prompt || '',
+        created_at: job.created_at || null,
         workId: job.workId || null,
         balance: job.balance == null ? null : job.balance,
         cost: job.cost == null ? null : job.cost,
@@ -200,44 +217,54 @@ function stamp(value) {
     return Number.isFinite(n) ? n : 0;
 }
 
-function isGenReason(reason) {
-    const text = String(reason || '');
-    return text.startsWith('Генерация ·') || text.startsWith('Шаблон ·');
-}
-
-function isRefund(row) {
-    return String(row && row.reason || '') === 'Возврат · генерация не вышла' && Number(row.delta) > 0;
-}
-
-function after(row, other) {
-    if (row.id != null && other.id != null) return Number(row.id) > Number(other.id);
-    return stamp(row.created_at) > stamp(other.created_at);
-}
-
-function resolveLost(startedAt, works, history, now) {
+function resolveLost(startedAt, works, now) {
     const t = Number(now) || Date.now();
     const since = Number(startedAt);
     if (!Number.isFinite(since) || since <= 0 || since > t + 5000 || t - since > WINDOW_MS) {
-        return { status: 'restart', error: RESTART_UNKNOWN };
+        return { status: 'restart', error: RESTART_MISSED };
     }
     const made = (works || [])
         .filter(item => stamp(item.created_at) >= since && item.id)
         .sort((a, b) => Number(a.id) - Number(b.id));
-    if (made.length) return { status: 'done', workId: made[0].id, kind: made[0].kind || '' };
-    const rows = history || [];
-    const debits = rows.filter(row => stamp(row.created_at) >= since && Number(row.delta) < 0 && isGenReason(row.reason));
-    let open = false;
-    for (const debit of debits) {
-        if (!rows.some(row => isRefund(row) && after(row, debit))) open = true;
+    if (!made.length) return { status: 'restart', error: RESTART_MISSED };
+    const work = made[0];
+    return {
+        status: 'done',
+        workId: work.id,
+        kind: work.kind || '',
+        model: work.model || '',
+        prompt: work.prompt || '',
+        created_at: work.created_at || null
+    };
+}
+
+function taskError(error, userText) {
+    const text = String(userText || (error && error.message) || 'Ошибка');
+    const said = /не списаны/.test(text);
+    const safe = !!(error && (error.creditsSafe || PRE_DEBIT.has(error.code)));
+    if (said) return { text: text, creditsSafe: true };
+    if (safe) return { text: text + ' Кредиты не списаны.', creditsSafe: true };
+    return { text: text, creditsSafe: false };
+}
+
+function allowClientLog(userId, now) {
+    const id = String(userId || '');
+    const t = Number(now) || Date.now();
+    const prev = (clientLogs.get(id) || []).filter(at => t - at < 60000);
+    if (prev.length >= 5) {
+        clientLogs.set(id, prev);
+        return false;
     }
-    return { status: 'restart', error: open ? RESTART_CHARGED : RESTART_LOST };
+    prev.push(t);
+    clientLogs.set(id, prev);
+    return true;
 }
 
 function statusFor(userId, jobId, lost, now) {
     sweepJobs(now);
     const job = jobForUser(userId, jobId);
     if (job) return { http: 200, body: Object.assign({ ok: true }, viewJob(job, now)) };
-    const found = lost || { status: 'restart', error: RESTART_UNKNOWN };
+    const found = lost || { status: 'restart', error: RESTART_MISSED };
     if (found.status === 'done') {
         return {
             http: 200,
@@ -247,26 +274,30 @@ function statusFor(userId, jobId, lost, now) {
                 workId: found.workId,
                 kind: found.kind || '',
                 type: found.kind || '',
+                modelName: found.model || '',
+                prompt: found.prompt || '',
+                created_at: found.created_at || null,
                 restarted: true
             }
         };
     }
-    return { http: 404, body: { ok: false, status: 'restart', error: found.error || RESTART_UNKNOWN } };
+    return { http: 404, body: { ok: false, status: 'restart', error: found.error || RESTART_MISSED } };
 }
 
 function resetJobs() {
     jobs.clear();
     activeByUser.clear();
+    clientLogs.clear();
 }
 
 module.exports = {
     KEEP_MS,
     DEFAULT_VIDEO_MS,
     DEFAULT_LONG_MS,
-    RESTART_LOST,
-    RESTART_CHARGED,
-    RESTART_UNKNOWN,
-    isLong,
+    RESTART_MISSED,
+    LONG_KINDS,
+    LONG_KEYS,
+    isLongModel,
     expectedMs,
     percent,
     remainLabel,
@@ -282,5 +313,7 @@ module.exports = {
     sweepJobs,
     resolveLost,
     statusFor,
+    taskError,
+    allowClientLog,
     resetJobs
 };

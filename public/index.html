@@ -1009,7 +1009,7 @@ function draw(){
     box.insertAdjacentHTML('afterbegin', '<button type="button" class="back" id="cab-back">Кабинет</button>');
   }
   bind();
-  if (tab === 'hist') watchWorkImages();
+  if (tab === 'hist' || document.querySelector('[data-iosimage]')) watchWorkImages();
   pinSupportBar();
 }
 function vkAdmin(){
@@ -5274,35 +5274,36 @@ function ensureWorks(force){
     .catch(function(){ if (!works) works = []; worksFailed = true; })
     .finally(function(){ worksLoading = false; if (tab==='hist') draw(); });
 }
+function workCard(w){
+  const kind = w.kind || 'image';
+  const mobile = vkMobileHere();
+  const ios = mobile && window.nySave && nySave.isIosClient(currentVkPlatform(), navigator.userAgent);
+  const media = kind==='video'
+    ? '<video data-watch="'+w.id+'" src="'+esc(workWatchUrl(w.id))+'" preload="metadata" playsinline controls></video>'
+    : kind==='audio'
+      ? '<audio data-work="'+w.id+'" controls></audio>'
+      : '<img data-work="'+w.id+'" alt="">';
+  const when = w.created_at ? new Date(w.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
+  const cap = (w.prompt||'').slice(0, 80);
+  const hint = mobile && window.nySave ? nySave.workHint(kind, ios) : '';
+  const actions = mobile
+    ? '<button type="button" class="dl" data-save="'+w.id+'" data-kind="'+esc(kind)+'">Сохранить</button>'+
+      '<button type="button" class="tochat" data-send="'+w.id+'">Прислать в чат</button>'+
+      '<button type="button" class="dl" data-open="'+w.id+'" data-kind="'+esc(kind)+'">Открыть</button>'+
+      '<p class="savehint">'+esc(hint)+'</p><p class="savestate"></p>'
+    : '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>';
+  const mark = mobile && ios && kind !== 'video' && kind !== 'audio' ? ' data-iosimage="1"' : '';
+  return '<div class="tile" data-workid="'+w.id+'" data-kind="'+esc(kind)+'"'+mark+'>'+media+'<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>'+
+    actions+
+    '<button type="button" class="ch" data-ch="'+w.id+'"'+(w.shared?' disabled':'')+'>'+(w.shared?'Уже в канале':'В канал')+'</button></div>';
+}
 function viewWorks(){
   ensureWorks();
   const card = genJobActive() ? genWaitBlock() : '';
   if (worksFailed && (!works || !works.length)) return card+'<div class="card"><div class="empty">Картинки не загрузились.</div><button class="btn" type="button" onclick="ensureWorks(true)">Повторить</button></div>';
   if (!works) return card+'<div class="card"><div class="empty">Загружаю картинки…</div></div>';
   if (!works.length) return card+'<div class="card"><div class="empty">Картинок пока нет. Новые появятся здесь после генерации в кабинете или в чате бота.</div></div>';
-  const mobile = vkMobileHere();
-  const ios = mobile && window.nySave && nySave.isIosClient(currentVkPlatform(), navigator.userAgent);
-  return card+'<div class="groupttl">Мои работы</div><div class="gallery">'+works.map(function(w){
-    const kind = w.kind || 'image';
-    const media = kind==='video'
-      ? '<video data-watch="'+w.id+'" src="'+esc(workWatchUrl(w.id))+'" preload="metadata" playsinline controls></video>'
-      : kind==='audio'
-        ? '<audio data-work="'+w.id+'" controls></audio>'
-        : '<img data-work="'+w.id+'" alt="">';
-    const when = w.created_at ? new Date(w.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
-    const cap = (w.prompt||'').slice(0, 80);
-    const hint = mobile && window.nySave ? nySave.workHint(kind, ios) : '';
-    const actions = mobile
-      ? '<button type="button" class="dl" data-save="'+w.id+'" data-kind="'+esc(kind)+'">Сохранить</button>'+
-        '<button type="button" class="tochat" data-send="'+w.id+'">Прислать в чат</button>'+
-        '<button type="button" class="dl" data-open="'+w.id+'" data-kind="'+esc(kind)+'">Открыть</button>'+
-        '<p class="savehint">'+esc(hint)+'</p><p class="savestate"></p>'
-      : '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>';
-    const mark = mobile && ios && kind !== 'video' && kind !== 'audio' ? ' data-iosimage="1"' : '';
-    return '<div class="tile" data-workid="'+w.id+'" data-kind="'+esc(kind)+'"'+mark+'>'+media+'<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>'+
-      actions+
-      '<button type="button" class="ch" data-ch="'+w.id+'"'+(w.shared?' disabled':'')+'>'+(w.shared?'Уже в канале':'В канал')+'</button></div>';
-  }).join('')+'</div>';
+  return card+'<div class="groupttl">Мои работы</div><div class="gallery">'+works.map(workCard).join('')+'</div>';
 }
 function viewHist(){
   const rows = (me&&me.history)||[];
@@ -5435,15 +5436,20 @@ function viewHelp(){
 }
 function renderResult(r){
   if (r.error) return '<p class="err">'+esc(r.error)+'</p>';
+  const file = r.type==='image' || r.type==='video' || r.type==='audio';
   let html = '<div class="result"><p>'+esc(r.text||'Готово')+'</p>';
-  if (r.media && r.type==='image') html += '<img src="'+r.media+'">';
-  else if (r.media && r.type==='video') html += '<video src="'+r.media+'" controls playsinline></video>';
-  else if (r.media && r.type==='audio') {
-    html += '<audio src="'+r.media+'" controls></audio>';
-    (r.more||[]).forEach(function(src){ html += '<audio src="'+src+'" controls></audio>'; });
-  } else if (r.workId && r.type==='image') html += '<img src="'+esc(workWatchUrl(r.workId))+'" alt="">';
-  else if (r.workId && r.type==='audio') html += '<audio src="'+esc(workWatchUrl(r.workId))+'" controls></audio>';
-  else if (r.workId && r.type==='video') html += '<video src="'+esc(workWatchUrl(r.workId))+'" controls playsinline></video>';
+  if (file && r.workId) {
+    html += workCard({ id: r.workId, kind: r.type, model: r.modelName || '', prompt: r.prompt || r._prompt || '', created_at: r.created_at, shared: r.shared });
+    html += '<button type="button" class="btn ghost" data-go="hist">Открыть в «Мои работы»</button>';
+  } else if (file) {
+    if (r.media && r.type==='image') html += '<img src="'+r.media+'">';
+    else if (r.media && r.type==='video') html += '<video src="'+r.media+'" controls playsinline></video>';
+    else if (r.media && r.type==='audio') {
+      html += '<audio src="'+r.media+'" controls></audio>';
+      (r.more||[]).forEach(function(src){ html += '<audio src="'+src+'" controls></audio>'; });
+    }
+    html += '<p class="hint">Файл не сохранился в «Мои работы». Скачайте его сразу или сгенерируйте заново</p>';
+  }
   if (r.cost != null) html += '<div class="meta">Списано '+r.cost+' · остаток '+r.balance+'</div>';
   html += '</div>';
   return html;
@@ -6609,36 +6615,57 @@ function paintVideoWait(text, keep) {
 let genJob = null;
 let genPollTimer = null;
 let genPollFlight = false;
+let genPollOn = false;
+let genPollMiss = 0;
+let genPollDelay = 4000;
+let genPollNote = '';
 function genJobActive(){
   return !!(genJob && (genJob.status === 'queued' || genJob.status === 'processing'));
 }
 function genScreens(){
   return tab === 'gen' || tab === 'hist' || (tab === 'tpl' && openTpl);
 }
+function genStoreKey(){
+  return 'ny_gen_job_' + String(userId || '0');
+}
 function readGenStore(){
   try {
-    const raw = sessionStorage.getItem('ny_gen_job');
+    const raw = localStorage.getItem(genStoreKey());
     const data = raw ? JSON.parse(raw) : null;
     if (!data || !data.jobId) return null;
     return data;
   } catch (e) { return null; }
 }
 function writeGenStore(jobId, startedAt){
-  try { sessionStorage.setItem('ny_gen_job', JSON.stringify({ jobId: jobId, startedAt: startedAt })); } catch (e) {}
+  try { localStorage.setItem(genStoreKey(), JSON.stringify({ jobId: jobId, startedAt: startedAt })); } catch (e) {}
 }
 function clearGenStore(){
-  try { sessionStorage.removeItem('ny_gen_job'); } catch (e) {}
+  try { localStorage.removeItem(genStoreKey()); } catch (e) {}
+}
+function refreshBalance(){
+  fetchT('/api/me', {headers: authHeaders()}, 18000)
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){
+      if (!d || d.error || typeof d.balance !== 'number') return;
+      if (me) me.balance = d.balance;
+      const bal = document.getElementById('bal');
+      if (bal) bal.textContent = d.balance+' кр';
+      const top = document.getElementById('topbal');
+      if (top) top.textContent = d.balance+' кр';
+    })
+    .catch(function(){});
 }
 function genWaitBlock(){
   const pct = Math.max(0, Math.min(95, Number(genJob && genJob.percent) || 0));
   const title = tab === 'hist' ? '<b>Генерация идёт</b>' : '';
   const cls = tab === 'hist' ? 'card genwait' : 'genwait';
+  const link = genPollNote ? '<p class="hint">'+esc(genPollNote)+'</p>' : '';
   return '<div id="genwait" class="'+cls+'">'+title+
     '<div class="genbar"><span style="width:'+pct+'%"></span></div>'+
     '<p class="now">около '+pct+'%</p>'+
     '<p class="now">'+esc((genJob && genJob.remain) || '')+'</p>'+
     '<p>'+esc((genJob && genJob.line) || '')+'</p>'+
-    '<p class="hint">Можно свернуть приложение, результат появится в «Мои работы».</p></div>';
+    '<p class="hint">Можно свернуть приложение, результат появится в «Мои работы».</p>'+link+'</div>';
 }
 function paintGenProgress(){
   if (!genJobActive() || !genScreens()) return;
@@ -6651,18 +6678,29 @@ function watchGenVisibility(){
   window.__genVis = true;
   document.addEventListener('visibilitychange', function(){
     if (document.visibilityState !== 'visible') return;
-    if (genJobActive() || readGenStore()) pollGen();
+    if (!(genJobActive() || readGenStore())) return;
+    if (!genPollOn) startGenPoll();
+    else pollGen();
   });
+}
+function scheduleGenPoll(wait){
+  if (!genPollOn) return;
+  if (genPollTimer) clearTimeout(genPollTimer);
+  genPollTimer = setTimeout(pollGen, wait);
 }
 function startGenPoll(){
   watchGenVisibility();
-  if (genPollTimer) return;
-  genPollTimer = setInterval(function(){
-    if (document.visibilityState === 'visible') pollGen();
-  }, 4000);
+  if (genPollOn) return;
+  genPollOn = true;
+  genPollDelay = 4000;
+  scheduleGenPoll(0);
 }
 function stopGenPoll(){
-  if (genPollTimer) clearInterval(genPollTimer);
+  genPollOn = false;
+  genPollMiss = 0;
+  genPollNote = '';
+  genPollDelay = 4000;
+  if (genPollTimer) clearTimeout(genPollTimer);
   genPollTimer = null;
 }
 function reportGenFail(where, err, status){
@@ -6688,10 +6726,10 @@ function releaseGenJob(){
   busy = false;
   clearGenStore();
 }
-function showGenError(message, credits){
+function showGenError(message, credits, restart){
   releaseGenJob();
-  const text = String(message || 'Ошибка');
-  last = { _prompt: draft, error: (credits && !/не списаны/.test(text)) ? (text + ' Кредиты не списаны.') : text };
+  last = { _prompt: draft, error: String(message || 'Ошибка') };
+  if (restart) refreshBalance();
   if (genScreens()) draw();
 }
 function showGenDone(job){
@@ -6704,37 +6742,65 @@ function showGenDone(job){
   if (top && typeof job.balance === 'number') top.textContent = job.balance+' кр';
   const type = job.type === 'audio' || job.kind === 'audio' ? 'audio' : (job.type === 'image' || job.kind === 'image' ? 'image' : 'video');
   const ready = type === 'audio' ? 'Аудио готово' : (type === 'image' ? 'Изображение готово' : 'Видео готово');
-  last = { _prompt: draft, text: job.text || ready, type: type, workId: job.workId || null, cost: job.cost, balance: job.balance };
+  last = {
+    _prompt: draft,
+    text: job.text || ready,
+    type: type,
+    workId: job.workId || null,
+    cost: job.cost,
+    balance: job.balance,
+    modelName: job.modelName || '',
+    prompt: job.prompt || draft || '',
+    created_at: job.created_at || null
+  };
   if (genScreens()) draw();
   if (!worksLoading) ensureWorks(true);
 }
 function takeGenPayload(d){
   if (!d || !d.jobId) return false;
   if (d.status === 'done') { showGenDone(d); return true; }
-  if (d.status === 'error') { showGenError(d.error, true); return true; }
+  if (d.status === 'error') { showGenError(d.error, false, false); return true; }
   if (d.status === 'queued' || d.status === 'processing') { adoptGenJob(d); return true; }
   return false;
 }
 async function pollGen(){
+  if (genPollTimer) { clearTimeout(genPollTimer); genPollTimer = null; }
   if (genPollFlight) return;
-  if (document.visibilityState === 'hidden') return;
   if (!userId && !token && !initData) return;
   const stored = readGenStore();
   const id = (genJob && genJob.jobId) || (stored && stored.jobId);
-  if (!id) return;
+  if (!id) { stopGenPoll(); return; }
+  if (document.visibilityState === 'hidden') { scheduleGenPoll(genPollDelay); return; }
   genPollFlight = true;
+  const ctrl = new AbortController();
+  const killer = setTimeout(function(){ ctrl.abort(); }, 10000);
+  let again = true;
   try {
     let url = '/api/generate/'+encodeURIComponent(id);
     if (stored && stored.startedAt) url += '?since='+encodeURIComponent(stored.startedAt);
-    const r = await fetch(url, { headers: authHeaders() });
+    const r = await fetch(url, { headers: authHeaders(), signal: ctrl.signal });
     const d = await r.json().catch(function(){ return {}; });
-    if (r.status === 404) { showGenError(d.error, false); return; }
-    if (!r.ok) return;
-    if (d.status === 'done') { showGenDone(d); return; }
+    if (r.status === 404 || (d && d.status === 'restart')) {
+      again = false;
+      showGenError(d.error, false, true);
+      return;
+    }
+    if (!r.ok) throw new Error('status');
+    genPollMiss = 0;
+    genPollNote = '';
+    genPollDelay = 4000;
+    if (d.status === 'done') { again = false; showGenDone(d); return; }
+    if (d.status === 'error') { again = false; showGenError(d.error, false, false); return; }
     takeGenPayload(d);
   } catch (e) {
+    genPollMiss += 1;
+    if (genPollMiss >= 3) genPollNote = 'Нет связи, пробую снова…';
+    genPollDelay = genPollDelay >= 8000 ? 15000 : 8000;
+    paintGenProgress();
   } finally {
+    clearTimeout(killer);
     genPollFlight = false;
+    if (again && genPollOn) scheduleGenPoll(genPollDelay);
   }
 }
 async function resumeGenJob(){
@@ -6745,7 +6811,7 @@ async function resumeGenJob(){
     const d = await r.json();
     if (d && d.job && d.job.jobId) { adoptGenJob(d.job); return; }
   } catch (e) {}
-  if (readGenStore()) { startGenPoll(); pollGen(); }
+  if (readGenStore()) startGenPoll();
 }
 async function generateTemplate(){
   if (busy) return;
