@@ -99,6 +99,8 @@ function apiReply(url, method, opts) {
     if (p === '/api/support') return { ok: true, messages: [], status: 'open' };
     if (p === '/api/rating') return { vk: true, week: 'неделя', rows: [], mine: null };
     if (p === '/api/set-model') return { success: true, model: opts.model };
+    const link = /^\/api\/works\/(\d+)\/link$/.exec(p);
+    if (link) return { ok: true, path: '/api/works/' + link[1] + '/file?ft=stub' };
     return { ok: true };
 }
 
@@ -145,9 +147,16 @@ const TG_STUB = `(function(){
     },
     onEvent: function(name, fn){ (handlers[name] = handlers[name] || []).push(fn); },
     offEvent: function(name, fn){ handlers[name] = (handlers[name] || []).filter(function(h){ return h !== fn; }); },
-    openLink: function(){}, openTelegramLink: function(){}, showAlert: function(){}, close: function(){},
+    openLink: function(url){ app.calls.push('openLink:' + url); }, openTelegramLink: function(){}, showAlert: function(){}, close: function(){},
+    downloadFile: cfg.noDownload ? undefined : function(params, cb){ app.calls.push('downloadFile:' + params.url + '|' + params.file_name); if (cb) cb(!cfg.downloadFails); },
     HapticFeedback: { impactOccurred: function(){}, notificationOccurred: function(){}, selectionChanged: function(){} },
-    BackButton: { show: function(){}, hide: function(){}, onClick: function(){}, offClick: function(){} },
+    BackButton: {
+      isVisible: false,
+      show: function(){ this.isVisible = true; app.calls.push('back:show'); },
+      hide: function(){ this.isVisible = false; app.calls.push('back:hide'); },
+      onClick: function(fn){ this.fn = fn; },
+      offClick: function(){ this.fn = null; }
+    },
     MainButton: { show: function(){}, hide: function(){}, setText: function(){}, onClick: function(){}, offClick: function(){} }
   };
   window.__tgSet = function(next){
@@ -206,7 +215,7 @@ async function openPage(browser, opts) {
         if (u.hostname === 'telegram.org') return route.fulfill({ contentType: 'application/javascript', body: TG_STUB });
         if (u.hostname === 'cdn.jsdelivr.net') return route.fulfill({ contentType: 'application/javascript', body: BRIDGE_STUB });
         if (u.pathname.startsWith('/api/')) {
-            if (/\/api\/works\/\d+/.test(u.pathname)) {
+            if (/^\/api\/works\/\d+(\/file)?$/.test(u.pathname)) {
                 return route.fulfill({ contentType: 'image/jpeg', body: fs.readFileSync(path.join(ROOT, 'public', 'cover.jpg')) });
             }
             return route.fulfill({ contentType: 'application/json', body: JSON.stringify(apiReply(url, route.request().method(), opts)) });

@@ -928,6 +928,38 @@
         };
     }
 
+    function tgVersionAtLeast(version, need) {
+        var a = String(version || '0').split('.');
+        var b = String(need || '0').split('.');
+        for (var i = 0; i < Math.max(a.length, b.length); i++) {
+            var x = Number(a[i] || 0);
+            var y = Number(b[i] || 0);
+            if (x !== y) return x > y;
+        }
+        return true;
+    }
+
+    // Как сохранить работу в Telegram: родная загрузка (Bot API 8.0+), иначе внешний браузер, иначе только чат.
+    function tgSaveRoute(env) {
+        env = env || {};
+        if (env.hasDownload && tgVersionAtLeast(env.version, '8.0')) return 'native';
+        if (env.hasOpenLink) return 'browser';
+        return 'chat';
+    }
+
+    var TG_SAVE_NOTES = {
+        failed: 'Файл не сохранён. Нажмите «Прислать в чат».',
+        sending: 'Отправляю…',
+        sent: 'Отправлено в чат с ботом.',
+        sendFailed: 'Не удалось отправить в чат.',
+        openFailed: 'Файл не открылся.'
+    };
+
+    function tgSaveNote(key, detail) {
+        if (key === 'sendFailed' && detail) return String(detail);
+        return Object.prototype.hasOwnProperty.call(TG_SAVE_NOTES, key) ? TG_SAVE_NOTES[key] : '';
+    }
+
     function chatFrame(metrics) {
         metrics = metrics || {};
         return metrics.tgOnly ? tgFrame(metrics) : columnFrame(metrics);
@@ -1013,6 +1045,8 @@
         tgClosedHeight: tgClosedHeight,
         tgKeyboardOpen: tgKeyboardOpen,
         tgFrame: tgFrame,
+        tgSaveRoute: tgSaveRoute,
+        tgSaveNote: tgSaveNote,
         chatFrame: chatFrame
     };
 });
