@@ -16,6 +16,7 @@
         'Файл придёт сюда и в «Мои работы».'
     ];
     var WELCOME = WELCOME_STEPS.map(function (line, index) { return (index + 1) + ' ' + line; }).join(' ');
+    var HISTORY_FAIL = 'История не загрузилась';
     var MODEL_HINT = 'Нажмите, чтобы выбрать другую модель';
     var MODEL_HINT_KEY = 'nyChatModelHint';
     var WAIT_REASON = 'Идёт генерация, подождите';
@@ -208,7 +209,7 @@
                 source: 'session',
                 id: row.id,
                 text: row.error || 'Ошибка',
-                retry: true
+                retry: row.retry !== false
             };
         }
         return {
@@ -233,6 +234,59 @@
         };
     }
 
+    function lateResultRows(result, seq) {
+        result = result || {};
+        var id = 'c' + seq;
+        var rows = [];
+        var prompt = String(result.jobPrompt || '').trim();
+        if (prompt) {
+            rows.push({
+                id: id,
+                role: 'user',
+                prompt: prompt,
+                thumbs: [],
+                modelName: result.modelName || '',
+                modelKey: '',
+                priceLabel: '',
+                settings: '',
+                workId: result.workId || null
+            });
+        }
+        rows.push({
+            id: id + 'a',
+            pair: id,
+            role: 'assistant',
+            status: 'done',
+            type: result.type || '',
+            text: result.text || '',
+            media: result.media || '',
+            more: result.more || [],
+            workId: result.workId || null,
+            cost: result.cost,
+            balance: result.balance,
+            modelName: result.modelName || '',
+            prompt: prompt,
+            created_at: result.created_at || null,
+            shared: !!result.shared,
+            photos: [],
+            thumbs: []
+        });
+        return rows;
+    }
+
+    function lateErrorRow(message, seq) {
+        return {
+            id: 'c' + seq + 'a',
+            pair: 'c' + seq,
+            role: 'assistant',
+            status: 'error',
+            error: String(message || 'Ошибка'),
+            retry: false,
+            photos: [],
+            thumbs: []
+        };
+    }
+
     function buildFeed(state) {
         state = state || {};
         var session = Array.isArray(state.session) ? state.session : [];
@@ -249,6 +303,7 @@
             var rows = Array.isArray(state.works) ? state.works : [];
             var picked = [];
             var more = false;
+            if (state.worksFailed && !rows.length) out.push({ kind: 'histfail', text: HISTORY_FAIL });
             for (i = 0; i < rows.length; i++) {
                 var older = rows[i];
                 if (!older || older.id == null || known[String(older.id)]) continue;
@@ -834,6 +889,9 @@
         composerState: composerState,
         retryDraft: retryDraft,
         buildFeed: buildFeed,
+        lateResultRows: lateResultRows,
+        lateErrorRow: lateErrorRow,
+        HISTORY_FAIL: HISTORY_FAIL,
         enterAction: enterAction,
         stickToBottom: stickToBottom,
         jumpVisible: jumpVisible,

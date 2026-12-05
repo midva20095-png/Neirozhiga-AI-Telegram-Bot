@@ -1086,9 +1086,22 @@ function chatPushSend(pack){
   chatStick = true;
   chatUnseen = false;
 }
+function chatPushLate(rows){
+  rows.forEach(function(row){ chatItems.push(row); });
+  chatStick = true;
+  chatUnseen = false;
+}
+function chatLateDone(result){
+  if (result.workId && chatItems.some(function(row){ return row && String(row.workId) === String(result.workId); })) return;
+  chatPushLate(nyChat.lateResultRows(result, ++chatSeq));
+}
+function chatLateError(message){
+  chatPushLate([nyChat.lateErrorRow(message, ++chatSeq)]);
+}
 function chatApplyDone(result){
   const item = chatWaitItem();
-  if (!item || !result) return;
+  if (!result) return;
+  if (!item) { chatLateDone(result); return; }
   item.status = 'done';
   item.type = result.type || '';
   item.text = result.text || '';
@@ -1405,6 +1418,8 @@ function bindChat(){
     chatHistShown += nyChat.HISTORY_PAGE;
     draw();
   };
+  const histRetry = document.getElementById('chathistretry');
+  if (histRetry) histRetry.onclick = function(){ ensureWorks(true); draw(); };
   const welcomePick = document.getElementById('chatwelcome');
   if (welcomePick) welcomePick.onclick = function(){ openChatSheet(''); };
   document.querySelectorAll('[data-quick]').forEach(function(button){
@@ -5830,8 +5845,8 @@ function viewGenChat(){
   const items = nyChat.buildFeed({
     session: chatItems,
     works: works,
-    worksReady: works != null && !worksLoading,
-    worksFailed: !!worksFailed && works == null,
+    worksReady: works != null && (!worksLoading || works.length > 0),
+    worksFailed: !!worksFailed,
     jobActive: genJobActive(),
     limit: chatHistShown
   });
@@ -5840,6 +5855,7 @@ function viewGenChat(){
   chatFeedCount = items.length;
   const feed = items.map(function(item){
     if (item.kind === 'status') return '<div class="chatstatus">'+esc(item.text)+'</div>';
+    if (item.kind === 'histfail') return '<div class="chatstatus">'+esc(item.text)+' <button type="button" class="chatmore" id="chathistretry">Повторить</button></div>';
     if (item.kind === 'earlier') return '<button type="button" class="chatmore" id="chatearlier">'+esc(item.text)+'</button>';
     if (item.kind === 'welcome') {
       const steps = (item.steps || []).map(function(line, index){
@@ -5853,7 +5869,7 @@ function viewGenChat(){
     if (item.kind === 'user') return userBubble(item);
     if (item.kind === 'file') return workCard(item.work, 'chat');
     if (item.kind === 'wait') return nyChat.bubble('them', (item.mode === 'percent' || genJobActive()) ? genWaitBlock() : syncWaitHtml(item.line));
-    if (item.kind === 'error') return nyChat.bubble('them', '<p class="err">'+esc(item.text)+'</p><button type="button" class="btn ghost" data-chatretry="'+esc(item.id)+'">Повторить</button>');
+    if (item.kind === 'error') return nyChat.bubble('them', '<p class="err">'+esc(item.text)+'</p>'+(item.retry === false ? '' : '<button type="button" class="btn ghost" data-chatretry="'+esc(item.id)+'">Повторить</button>'));
     return sessionResultHtml(item);
   }).join('');
   const jump = '<button type="button" class="chatjump" id="chatjump"'+(nyChat.jumpVisible(chatStick, chatUnseen) ? '' : ' hidden')+'>Новые сообщения ↓</button>';
@@ -6045,8 +6061,12 @@ function viewTplRun(){
     create+
     pinned+res+'</div>';
 }
+let worksAgain = false;
 function ensureWorks(force){
-  if (worksLoading) return;
+  if (worksLoading) {
+    if (force) worksAgain = true;
+    return;
+  }
   if (works && !force && !worksFailed) return;
   worksLoading = true;
   worksFailed = false;
@@ -6054,7 +6074,15 @@ function ensureWorks(force){
     .then(function(r){ if (!r.ok) throw new Error(); return r.json(); })
     .then(function(d){ works = (d && d.works) || []; worksFailed = false; })
     .catch(function(){ if (!works) works = []; worksFailed = true; })
-    .finally(function(){ worksLoading = false; if (tab==='hist' || tab==='gen') draw(); });
+    .finally(function(){
+      worksLoading = false;
+      if (worksAgain) {
+        worksAgain = false;
+        ensureWorks(true);
+        return;
+      }
+      if (tab==='hist' || tab==='gen') draw();
+    });
 }
 function workCard(w, mode){
   const kind = w.kind || 'image';
@@ -7692,14 +7720,16 @@ function releaseGenJob(){
 function showGenError(message, credits, restart){
   releaseGenJob();
   if (chatUiOn() && (chatPending || chatWaitItem())) chatApplyError(String(message || 'Ошибка'), chatPending);
-  else last = { _prompt: draft, error: String(message || 'Ошибка') };
+  else {
+    last = { _prompt: draft, error: String(message || 'Ошибка') };
+    if (chatUiOn()) chatLateError(message);
+  }
   if (restart) refreshBalance();
   composerCause = 'job';
   if (genScreens()) draw();
 }
 function showGenDone(job){
   releaseGenJob();
-  works = null;
   if (me && typeof job.balance === 'number') me.balance = job.balance;
   const bal = document.getElementById('bal');
   if (bal && typeof job.balance === 'number') bal.textContent = job.balance+' кр';
@@ -7718,10 +7748,10 @@ function showGenDone(job){
     prompt: job.prompt || draft || '',
     created_at: job.created_at || null
   };
-  if (chatUiOn()) chatApplyDone(last);
+  if (chatUiOn()) chatApplyDone(Object.assign({}, last, { jobPrompt: job.prompt || '' }));
   composerCause = 'job';
   if (genScreens()) draw();
-  if (!worksLoading) ensureWorks(true);
+  ensureWorks(true);
 }
 function takeGenPayload(d){
   if (!d || !d.jobId) return false;
@@ -7973,7 +8003,7 @@ async function generateChat(){
     if (!r.ok || d.error) throw new Error(d.error||'Ошибка');
     last = Object.assign({_prompt: pack.prompt}, d);
     chatApplyDone(Object.assign({ _prompt: pack.prompt, modelName: d.modelName || pack.modelName }, d));
-    works = null;
+    ensureWorks(true);
     if (me) me.balance = d.balance;
     const bal = document.getElementById('bal');
     if (bal) bal.textContent = d.balance+' кр';
