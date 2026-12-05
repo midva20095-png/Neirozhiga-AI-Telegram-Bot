@@ -575,6 +575,7 @@ body.sup-open .supscreen{flex:1}
   <button data-t="shop" id="tabshop"><span class="ic">🛍</span>Магазин</button>
   <button data-t="cab" id="tabcab"><span class="ic">👤</span>Кабинет</button>
 </div>
+<script src="/gen-client.js"></script>
 <script src="/save-work.js"></script>
 <script>
 const KIND = {text:'Текст', image:'Картинка', video:'Видео', audio:'Музыка'};
@@ -5436,19 +5437,19 @@ function viewHelp(){
 }
 function renderResult(r){
   if (r.error) return '<p class="err">'+esc(r.error)+'</p>';
-  const file = r.type==='image' || r.type==='video' || r.type==='audio';
+  const chrome = nyGen.resultChrome(r);
   let html = '<div class="result"><p>'+esc(r.text||'Готово')+'</p>';
-  if (file && r.workId) {
+  if (chrome.buttons) {
     html += workCard({ id: r.workId, kind: r.type, model: r.modelName || '', prompt: r.prompt || r._prompt || '', created_at: r.created_at, shared: r.shared });
     html += '<button type="button" class="btn ghost" data-go="hist">Открыть в «Мои работы»</button>';
-  } else if (file) {
+  } else if (chrome.warning) {
     if (r.media && r.type==='image') html += '<img src="'+r.media+'">';
     else if (r.media && r.type==='video') html += '<video src="'+r.media+'" controls playsinline></video>';
     else if (r.media && r.type==='audio') {
       html += '<audio src="'+r.media+'" controls></audio>';
       (r.more||[]).forEach(function(src){ html += '<audio src="'+src+'" controls></audio>'; });
     }
-    html += '<p class="hint">Файл не сохранился в «Мои работы». Скачайте его сразу или сгенерируйте заново</p>';
+    html += '<p class="hint">'+esc(chrome.warning)+'</p>';
   }
   if (r.cost != null) html += '<div class="meta">Списано '+r.cost+' · остаток '+r.balance+'</div>';
   html += '</div>';
@@ -6636,8 +6637,22 @@ function readGenStore(){
     return data;
   } catch (e) { return null; }
 }
-function writeGenStore(jobId, startedAt){
-  try { localStorage.setItem(genStoreKey(), JSON.stringify({ jobId: jobId, startedAt: startedAt })); } catch (e) {}
+function writeGenStore(jobId, startedAt, kind, model){
+  try {
+    localStorage.setItem(genStoreKey(), JSON.stringify({ jobId: jobId, startedAt: startedAt, kind: kind || '', model: model || '' }));
+  } catch (e) {}
+}
+function pollSnap(){
+  return { inFlight: genPollFlight, visible: document.visibilityState !== 'hidden', misses: genPollMiss, delay: genPollDelay, waiting: genPollOn };
+}
+function takePoll(next){
+  genPollMiss = next.misses;
+  genPollDelay = next.delay;
+  genPollNote = next.note || '';
+  genPollFlight = next.inFlight;
+  if (next.stop) { stopGenPoll(); return; }
+  genPollOn = next.waiting;
+  if (next.arm != null) scheduleGenPoll(next.arm);
 }
 function clearGenStore(){
   try { localStorage.removeItem(genStoreKey()); } catch (e) {}
@@ -6680,7 +6695,7 @@ function watchGenVisibility(){
     if (document.visibilityState !== 'visible') return;
     if (!(genJobActive() || readGenStore())) return;
     if (!genPollOn) startGenPoll();
-    else pollGen();
+    else if (nyGen.nextPoll(pollSnap(), 'show').request) pollGen();
   });
 }
 function scheduleGenPoll(wait){
@@ -6714,9 +6729,11 @@ function reportGenFail(where, err, status){
 function adoptGenJob(job){
   const stored = readGenStore();
   const startedAt = (stored && stored.jobId === job.jobId && stored.startedAt) || job.startedAt || Date.now();
+  const kind = job.kind || (stored && stored.kind) || '';
+  const model = job.modelName || (stored && stored.model) || '';
   genJob = job;
   busy = true;
-  writeGenStore(job.jobId, startedAt);
+  writeGenStore(job.jobId, startedAt, kind, model);
   startGenPoll();
   paintGenProgress();
 }
@@ -6765,42 +6782,39 @@ function takeGenPayload(d){
 }
 async function pollGen(){
   if (genPollTimer) { clearTimeout(genPollTimer); genPollTimer = null; }
-  if (genPollFlight) return;
-  if (!userId && !token && !initData) return;
+  const tick = nyGen.nextPoll(pollSnap(), 'tick');
+  if (!tick.request) { takePoll(tick); return; }
+  genPollFlight = true;
+  if (!userId && !token && !initData) { takePoll(nyGen.nextPoll(pollSnap(), 'lost')); return; }
   const stored = readGenStore();
   const id = (genJob && genJob.jobId) || (stored && stored.jobId);
-  if (!id) { stopGenPoll(); return; }
-  if (document.visibilityState === 'hidden') { scheduleGenPoll(genPollDelay); return; }
-  genPollFlight = true;
+  if (!id) { takePoll(nyGen.nextPoll(pollSnap(), 'lost')); return; }
   const ctrl = new AbortController();
-  const killer = setTimeout(function(){ ctrl.abort(); }, 10000);
-  let again = true;
+  const killer = setTimeout(function(){ ctrl.abort(); }, nyGen.POLL_TIMEOUT_MS);
   try {
-    let url = '/api/generate/'+encodeURIComponent(id);
-    if (stored && stored.startedAt) url += '?since='+encodeURIComponent(stored.startedAt);
+    const q = new URLSearchParams();
+    if (stored && stored.startedAt) q.set('since', String(stored.startedAt));
+    if (stored && stored.kind) q.set('kind', stored.kind);
+    if (stored && stored.model) q.set('model', stored.model);
+    const qs = q.toString();
+    const url = '/api/generate/'+encodeURIComponent(id)+(qs ? '?'+qs : '');
     const r = await fetch(url, { headers: authHeaders(), signal: ctrl.signal });
     const d = await r.json().catch(function(){ return {}; });
     if (r.status === 404 || (d && d.status === 'restart')) {
-      again = false;
+      takePoll(nyGen.nextPoll(pollSnap(), 'lost'));
       showGenError(d.error, false, true);
       return;
     }
     if (!r.ok) throw new Error('status');
-    genPollMiss = 0;
-    genPollNote = '';
-    genPollDelay = 4000;
-    if (d.status === 'done') { again = false; showGenDone(d); return; }
-    if (d.status === 'error') { again = false; showGenError(d.error, false, false); return; }
+    if (d.status === 'done') { takePoll(nyGen.nextPoll(pollSnap(), 'done')); showGenDone(d); return; }
+    if (d.status === 'error') { takePoll(nyGen.nextPoll(pollSnap(), 'error')); showGenError(d.error, false, false); return; }
+    takePoll(nyGen.nextPoll(pollSnap(), 'ok'));
     takeGenPayload(d);
   } catch (e) {
-    genPollMiss += 1;
-    if (genPollMiss >= 3) genPollNote = 'Нет связи, пробую снова…';
-    genPollDelay = genPollDelay >= 8000 ? 15000 : 8000;
+    takePoll(nyGen.nextPoll(pollSnap(), 'fail'));
     paintGenProgress();
   } finally {
     clearTimeout(killer);
-    genPollFlight = false;
-    if (again && genPollOn) scheduleGenPoll(genPollDelay);
   }
 }
 async function resumeGenJob(){

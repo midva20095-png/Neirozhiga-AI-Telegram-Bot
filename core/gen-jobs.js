@@ -69,6 +69,7 @@ function openJob(userId, meta, now) {
         userId: id,
         status: 'queued',
         modelKey: meta && meta.modelKey || '',
+        modelName: meta && meta.modelName || '',
         kind: meta && meta.kind || '',
         expectedMs: Math.max(1000, Number(meta && meta.expectedMs) || DEFAULT_LONG_MS),
         startedAt: t,
@@ -93,6 +94,7 @@ function acceptLong(userId, model, expected, now) {
     }
     const opened = openJob(userId, {
         modelKey: model.key,
+        modelName: model.name || '',
         kind: model.kind,
         expectedMs: expected
     }, now);
@@ -116,7 +118,7 @@ function finishJob(job, result, now) {
     job.cost = done.cost == null ? null : done.cost;
     job.type = done.type || job.kind || '';
     job.text = done.text || '';
-    job.modelName = done.modelName || '';
+    job.modelName = done.modelName || job.modelName || '';
     job.prompt = done.prompt || '';
     job.created_at = done.created_at || null;
     job.error = null;
@@ -217,15 +219,29 @@ function stamp(value) {
     return Number.isFinite(n) ? n : 0;
 }
 
-function resolveLost(startedAt, works, now) {
-    const t = Number(now) || Date.now();
+function resolveLost(startedAt, works, want, now) {
+    let filter = want;
+    let clock = now;
+    if (typeof want === 'number') {
+        clock = want;
+        filter = null;
+    }
+    const t = Number(clock) || Date.now();
     const since = Number(startedAt);
     if (!Number.isFinite(since) || since <= 0 || since > t + 5000 || t - since > WINDOW_MS) {
         return { status: 'restart', error: RESTART_MISSED };
     }
+    const kind = String(filter && filter.kind || '');
+    const model = String(filter && filter.model || '').trim().slice(0, 80);
+    if (!kind || !model) return { status: 'restart', error: RESTART_MISSED };
     const made = (works || [])
-        .filter(item => stamp(item.created_at) >= since && item.id)
-        .sort((a, b) => Number(a.id) - Number(b.id));
+        .filter(item => {
+            const at = stamp(item.created_at);
+            return item.id && at >= since && t - at <= WINDOW_MS
+                && String(item.kind || '') === kind
+                && String(item.model || '').trim() === model;
+        })
+        .sort((a, b) => Number(b.id) - Number(a.id));
     if (!made.length) return { status: 'restart', error: RESTART_MISSED };
     const work = made[0];
     return {
@@ -245,6 +261,17 @@ function taskError(error, userText) {
     if (said) return { text: text, creditsSafe: true };
     if (safe) return { text: text + ' Кредиты не списаны.', creditsSafe: true };
     return { text: text, creditsSafe: false };
+}
+
+function clipClientLog(message) {
+    return String(message == null ? '' : message).replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+function slowAudioNote(model, seconds) {
+    if (!model || isLongModel(model) || model.kind !== 'audio') return '';
+    const n = Math.round(Number(seconds) || 0);
+    if (!(n > 60)) return '';
+    return 'аудио ' + String(model.key || '') + ' заняло ' + n + ' с';
 }
 
 function allowClientLog(userId, now) {
@@ -315,5 +342,7 @@ module.exports = {
     statusFor,
     taskError,
     allowClientLog,
+    clipClientLog,
+    slowAudioNote,
     resetJobs
 };

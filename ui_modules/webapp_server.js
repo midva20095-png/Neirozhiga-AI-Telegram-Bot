@@ -1312,7 +1312,10 @@ function startWebApp() {
             let lost = null;
             if (!known) {
                 const works = await db.listWorks(req.userId, 30);
-                lost = genJobs.resolveLost(Number(req.query.since), works);
+                lost = genJobs.resolveLost(Number(req.query.since), works, {
+                    kind: req.query.kind,
+                    model: req.query.model
+                });
             }
             const out = genJobs.statusFor(req.userId, req.params.jobId, lost);
             if (out.http === 200 && out.body && out.body.restarted) {
@@ -1330,7 +1333,7 @@ function startWebApp() {
         if (!genJobs.allowClientLog(req.userId)) return res.status(429).json({ error: 'Слишком часто' });
         const body = req.body || {};
         const where = String(body.where || 'gen').replace(/[^\w.-]/g, '').slice(0, 20) || 'gen';
-        const message = String(body.message || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+        const message = genJobs.clipClientLog(body.message);
         const status = body.status == null || body.status === '' ? '' : String(body.status).replace(/\D/g, '').slice(0, 3);
         const line = `кабинет ${where}${status ? ' HTTP ' + status : ''}: ${message}`.slice(0, 300);
         if (message) db.note('gen', line).catch(() => {});
@@ -1459,6 +1462,7 @@ function startWebApp() {
                 try { samples = await db.recentGenDurations(modelKey); } catch (e) { samples = []; }
                 const opened = genJobs.openJob(req.userId, {
                     modelKey,
+                    modelName: liveModel.name || '',
                     kind: liveModel.kind,
                     expectedMs: genJobs.expectedMs(liveModel.kind === 'video' ? 'video' : 'suno', samples)
                 });
@@ -1516,10 +1520,8 @@ function startWebApp() {
             }
             const genStarted = Date.now();
             const result = await gen.generateForWeb(fields);
-            if (liveModel.kind === 'audio') {
-                const seconds = Math.round((Date.now() - genStarted) / 1000);
-                if (seconds > 60) db.note('gen', `аудио ${modelKey} заняло ${seconds} с`).catch(() => {});
-            }
+            const slow = genJobs.slowAudioNote(liveModel, (Date.now() - genStarted) / 1000);
+            if (slow) db.note('gen', slow).catch(() => {});
             if (templateTitle) db.note('tpl', `готово «${templateTitle}» · ${modelKey}`).catch(() => {});
             res.json(result);
         } catch (e) {

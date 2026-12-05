@@ -95,34 +95,46 @@ test('процент растёт и не доходит до 100, мало да
     assert.equal(jobs.remainLabel(90000, 120000), 'примерно осталось меньше минуты');
 });
 
-test('после рестарта работа находится по времени, без разбора истории', () => {
+test('после рестарта подходит только та же модель и тот же вид, берётся последняя', () => {
     const since = T0 - 60 * 1000;
+    const want = { kind: 'video', model: 'Wan' };
     const unknown = jobs.statusFor('u', 'missing', jobs.resolveLost(null, [], T0), T0);
     assert.equal(unknown.http, 404);
     assert.equal(unknown.body.error, jobs.RESTART_MISSED);
 
     const old = jobs.resolveLost(T0 - 31 * 60 * 1000, [
-        { id: 8, kind: 'video', created_at: new Date(T0 - 1000) }
-    ], T0);
+        { id: 8, kind: 'video', model: 'Wan', created_at: new Date(T0 - 1000) }
+    ], want, T0);
     assert.equal(old.error, jobs.RESTART_MISSED);
 
     const saved = jobs.resolveLost(since, [
-        { id: 4, kind: 'video', created_at: new Date(since - 1000) },
-        { id: 8, kind: 'video', model: 'Wan', prompt: 'море', created_at: new Date(since + 1000) },
-        { id: 9, kind: 'video', created_at: new Date(since + 2000) }
-    ], T0);
+        { id: 4, kind: 'video', model: 'Wan', created_at: new Date(since - 1000) },
+        { id: 7, kind: 'image', model: 'Wan', created_at: new Date(since + 400) },
+        { id: 8, kind: 'video', model: 'Другая', created_at: new Date(since + 800) },
+        { id: 10, kind: 'video', model: 'Wan', prompt: 'море', created_at: new Date(since + 1000) },
+        { id: 12, kind: 'video', model: 'Wan', created_at: new Date(since + 2000) }
+    ], want, T0);
     assert.equal(saved.status, 'done');
-    assert.equal(saved.workId, 8);
+    assert.equal(saved.workId, 12);
     const done = jobs.statusFor('u', 'missing', saved, T0);
     assert.equal(done.http, 200);
     assert.equal(done.body.restarted, true);
-    assert.equal(done.body.workId, 8);
+    assert.equal(done.body.workId, 12);
     assert.equal(done.body.modelName, 'Wan');
 
-    const empty = jobs.resolveLost(since, [], T0);
-    assert.equal(empty.error, jobs.RESTART_MISSED);
-    assert.equal(empty.error.includes('не списаны'), false);
-    assert.equal(empty.error.includes('на месте'), false);
+    const otherKind = jobs.resolveLost(since, [
+        { id: 3, kind: 'image', model: 'Wan', created_at: new Date(since + 1000) }
+    ], want, T0);
+    assert.equal(otherKind.status, 'restart');
+    const otherModel = jobs.resolveLost(since, [
+        { id: 3, kind: 'video', model: 'Suno', created_at: new Date(since + 1000) }
+    ], want, T0);
+    assert.equal(otherModel.status, 'restart');
+    const unnamed = jobs.resolveLost(since, [
+        { id: 3, kind: 'video', model: 'Wan', created_at: new Date(since + 1000) }
+    ], { kind: 'video' }, T0);
+    assert.equal(unnamed.error, jobs.RESTART_MISSED);
+    assert.equal(unnamed.error.includes('не списаны'), false);
 });
 
 test('маршруты генерации требуют пользователя и отдают 202', () => {
@@ -133,12 +145,18 @@ test('маршруты генерации требуют пользовател�
     assert.ok(jobAt > activeAt);
     assert.match(server, /app\.post\('\/api\/client-log', requireUser/);
     assert.match(server, /allowClientLog/);
+    assert.match(server, /clipClientLog/);
     assert.match(server, /status\(429\)/);
-    assert.match(server, /\.slice\(0, 300\)/);
+    assert.match(server, /req\.query\.kind/);
+    assert.match(server, /req\.query\.model/);
+    assert.match(server, /slowAudioNote/);
     assert.match(server, /status\(202\)/);
     assert.match(server, /genJobs\.isLongModel/);
     assert.match(server, /genJobs\.statusFor/);
     assert.match(server, /await gen\.run\(/);
+    const branch = server.slice(server.indexOf('if (genJobs.isLongModel'), server.indexOf('const genStarted'));
+    assert.equal(branch.includes('generateForWeb'), false);
+    assert.match(branch, /out\.buffer = null/);
     assert.equal(server.includes('listWorks(req.userId, 10)'), false);
     const generate = fs.readFileSync(path.join(__dirname, 'generate.js'), 'utf8');
     assert.match(generate, /workId = await db\.saveWork/);
@@ -150,25 +168,58 @@ test('маршруты генерации требуют пользовател�
     assert.match(jobsSrc, /\.catch\(error =>/);
 });
 
-test('опрос прогресса один и не живёт внутри экранов', () => {
+test('опрос: один таймер, таймаут, три сбоя и пауза до 15 секунд', () => {
+    const ny = require('../public/gen-client');
     const page = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-    assert.match(page, /if \(genPollOn\) return/);
-    assert.match(page, /if \(genPollFlight\) return/);
+    const idle = { inFlight: false, visible: true, misses: 0, delay: ny.POLL_START_MS, waiting: true };
+    const tick = ny.nextPoll(idle, 'tick');
+    assert.equal(tick.request, true);
+    assert.equal(tick.inFlight, true);
+    const skipped = ny.nextPoll(tick, 'tick');
+    assert.equal(skipped.request, false);
+    assert.equal(skipped.arm, null);
+    const hidden = ny.nextPoll(Object.assign({}, idle, { visible: false }), 'tick');
+    assert.equal(hidden.request, false);
+    assert.equal(hidden.arm, ny.POLL_START_MS);
+    const shown = ny.nextPoll(hidden, 'show');
+    assert.equal(shown.request, true);
+    const busyShow = ny.nextPoll(tick, 'show');
+    assert.equal(busyShow.request, false);
+    const first = ny.nextPoll(idle, 'fail');
+    assert.equal(first.note, '');
+    assert.equal(first.stop, false);
+    assert.equal(first.waiting, true);
+    assert.equal(first.delay, 8000);
+    const second = ny.nextPoll(first, 'fail');
+    assert.equal(second.note, '');
+    assert.equal(second.delay, ny.POLL_MAX_MS);
+    const third = ny.nextPoll(second, 'fail');
+    assert.equal(third.note, ny.POLL_NOTE);
+    assert.equal(third.delay, ny.POLL_MAX_MS);
+    assert.equal(third.stop, false);
+    const back = ny.nextPoll(third, 'ok');
+    assert.equal(back.misses, 0);
+    assert.equal(back.delay, ny.POLL_START_MS);
+    assert.equal(back.note, '');
+    assert.equal(ny.nextPoll(idle, 'done').stop, true);
+    assert.equal(ny.nextPoll(idle, 'error').request, false);
+    assert.equal(ny.POLL_TIMEOUT_MS, 10000);
+    assert.match(page, /nyGen\.nextPoll/);
+    assert.match(page, /new AbortController/);
+    assert.match(page, /nyGen\.POLL_TIMEOUT_MS/);
+    assert.match(page, /visibilitychange/);
     assert.match(page, /localStorage/);
     assert.match(page, /ny_gen_job_/);
-    assert.match(page, /AbortController/);
-    assert.match(page, /10000/);
-    assert.match(page, /Нет связи, пробую снова…/);
-    assert.match(page, /15000/);
-    assert.match(page, /4000/);
+    assert.match(page, /kind: kind/);
     assert.match(page, /Генерация идёт/);
-    assert.match(page, /Можно свернуть приложение, результат появится в «Мои работы»/);
     const viewGen = page.slice(page.indexOf('function viewGen()'), page.indexOf('function viewModels()'));
     const viewWorks = page.slice(page.indexOf('function viewWorks()'), page.indexOf('function viewHist()'));
+    const draw = page.slice(page.indexOf('function draw('), page.indexOf('function vkAdmin('));
     assert.equal(viewGen.includes('setInterval'), false);
+    assert.equal(viewGen.includes('setTimeout'), false);
     assert.equal(viewWorks.includes('setInterval'), false);
-    assert.equal(page.includes('genPollTimer = setInterval'), false);
-    assert.match(page, /genPollTimer = setTimeout/);
+    assert.equal(draw.includes('setInterval'), false);
+    assert.equal(page.split('genPollTimer = setTimeout').length, 2);
 });
 
 test('реестр не хранит base64, фраза про кредиты только при подтверждении', () => {
@@ -198,27 +249,125 @@ test('реестр не хранит base64, фраза про кредиты т
     assert.equal(unsure.text.includes('не списаны'), false);
 });
 
-test('журнал клиента не чаще пяти раз в минуту', () => {
+test('журнал клиента не чаще пяти раз в минуту и не длиннее 300 символов', () => {
     for (let i = 0; i < 5; i++) assert.equal(jobs.allowClientLog('u', T0 + i), true);
     assert.equal(jobs.allowClientLog('u', T0 + 5), false);
     assert.equal(jobs.allowClientLog('other', T0 + 5), true);
     assert.equal(jobs.allowClientLog('u', T0 + 60000), true);
+    const long = 'я'.repeat(301);
+    const clipped = jobs.clipClientLog('  ' + long + '  ');
+    assert.equal(clipped.length, 300);
+    assert.equal(jobs.clipClientLog('коротко').length < 300, true);
 });
 
 test('кнопки результата есть только при workId', () => {
+    const ny = require('../public/gen-client');
     const page = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    for (const type of ['image', 'video', 'audio']) {
+        const shown = ny.resultChrome({ type, workId: 4 });
+        assert.equal(shown.buttons, true);
+        assert.equal(shown.warning, '');
+        const hidden = ny.resultChrome({ type, media: 'data:x' });
+        assert.equal(hidden.buttons, false);
+        assert.equal(hidden.warning, ny.UNSAVED_FILE);
+    }
+    assert.equal(ny.resultChrome({ type: 'text', workId: 4 }).buttons, false);
+    assert.equal(ny.resultChrome({ type: 'text', workId: 4 }).warning, '');
     const card = page.slice(page.indexOf('function workCard('), page.indexOf('function viewWorks()'));
     const render = page.slice(page.indexOf('function renderResult('), page.indexOf('async function subscribeMail('));
     const works = page.slice(page.indexOf('function viewWorks()'), page.indexOf('function viewHist()'));
+    const viewGen = page.slice(page.indexOf('function viewGen()'), page.indexOf('function viewModels()'));
+    const viewTpl = page.slice(page.indexOf('function viewTplRun()'), page.indexOf('function ensureWorks('));
+    assert.match(card, /Сохранить/);
+    assert.match(card, /Прислать в чат/);
+    assert.match(card, /Открыть/);
     assert.match(card, /data-save=/);
     assert.match(card, /data-send=/);
     assert.match(card, /data-open=/);
-    assert.match(card, /data-dl=/);
-    assert.match(render, /if \(file && r\.workId\)/);
+    assert.match(card, /savehint/);
+    assert.match(card, /savestate/);
+    assert.match(render, /nyGen\.resultChrome/);
+    assert.match(render, /chrome\.buttons/);
     assert.match(render, /workCard\(/);
     assert.match(render, /Открыть в «Мои работы»/);
-    assert.match(render, /Файл не сохранился в «Мои работы»\. Скачайте его сразу или сгенерируйте заново/);
+    assert.match(render, /data-go="hist"/);
     assert.match(works, /works\.map\(workCard\)/);
+    assert.match(viewGen, /renderResult\(/);
+    assert.match(viewTpl, /renderResult\(/);
     assert.equal(works.includes('data-save'), false);
     assert.equal(render.includes('function saveWorkFile'), false);
+    assert.equal(render.includes('data-save'), false);
+});
+
+test('/api/generate отвечает 202 видео и Suno и синхронно картинке и Qwen', () => {
+    const video = jobs.acceptLong('va', { key: 'wan', kind: 'video', name: 'Wan' }, 360000, T0);
+    const suno = jobs.acceptLong('vb', { key: 'suno', kind: 'audio', name: 'Suno' }, 120000, T0);
+    const image = jobs.acceptLong('vc', { key: 'nano-banana', kind: 'image', name: 'Картинка' }, 0, T0);
+    const qwen = jobs.acceptLong('vd', { key: 'qwen3-tts', kind: 'audio', name: 'Qwen' }, 0, T0);
+    const flash = jobs.acceptLong('ve', { key: 'qwen3-tts-flash', kind: 'audio', name: 'Qwen Flash' }, 0, T0);
+    assert.equal(video.http, 202);
+    assert.equal(video.body.kind, 'video');
+    assert.equal(video.body.modelName, 'Wan');
+    assert.equal(suno.http, 202);
+    assert.equal(suno.body.modelName, 'Suno');
+    assert.equal(image.sync, true);
+    assert.equal(image.http, 200);
+    assert.equal(qwen.sync, true);
+    assert.equal(flash.sync, true);
+    assert.equal(jobs.isLongModel({ kind: 'video', key: 'wan' }), true);
+    assert.equal(jobs.isLongModel({ kind: 'audio', key: 'suno' }), true);
+    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'qwen3-tts' }, 61), 'аудио qwen3-tts заняло 61 с');
+    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'qwen3-tts-flash' }, 60), '');
+    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'suno' }, 90), '');
+    assert.equal(jobs.slowAudioNote({ kind: 'video', key: 'wan' }, 90), '');
+});
+
+test('ошибка фона переводит задачу в error и не остаётся необработанной', async () => {
+    const opened = jobs.openJob('bg', { modelKey: 'wan', kind: 'video', expectedMs: 1000 }, T0);
+    await new Promise(resolve => {
+        jobs.launchJob(opened.job, async () => { throw new Error('обрыв'); }, {
+            fail: () => { throw new Error('сбой текста'); }
+        });
+        setTimeout(resolve, 30);
+    });
+    assert.equal(opened.job.status, 'error');
+    assert.equal(opened.job.error, 'Ошибка');
+});
+
+test('workId возвращается для всех типов, если saveWork дал id', async () => {
+    const db = require('./db');
+    const gen = require('./generate');
+    const prev = {
+        debitBalance: db.debitBalance,
+        updateBalance: db.updateBalance,
+        recordGeneration: db.recordGeneration,
+        setCurrentModel: db.setCurrentModel,
+        saveWork: db.saveWork
+    };
+    let seq = 100;
+    db.debitBalance = async () => ({ ok: true, balance: 9 });
+    db.updateBalance = async () => 9;
+    db.recordGeneration = async () => {};
+    db.setCurrentModel = async () => {};
+    db.saveWork = async (id, input) => {
+        seq += 1;
+        return seq;
+    };
+    try {
+        for (const type of ['image', 'text', 'video', 'audio']) {
+            const before = seq;
+            const out = await gen.run({
+                userId: 'work-' + type,
+                prompt: 'привет',
+                model: { key: 'm', name: 'Модель', provider: 'other' },
+                plugin: { processRequest: async () => ({ type, text: 'ok', buffer: Buffer.from('x') }) },
+                charge: 0,
+                keepModel: true
+            });
+            assert.equal(out.type, type);
+            assert.equal(out.workId, before + 1);
+        }
+    } finally {
+        Object.assign(db, prev);
+    }
 });
