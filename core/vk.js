@@ -1223,7 +1223,19 @@ function uploadHttpStatus(error) {
 
 function retryUpload(error) {
     const status = uploadHttpStatus(error);
-    return status === 502 || status === 503 || status === 504;
+    if (status === 502 || status === 503 || status === 504) return true;
+    if (status) return false;
+    const code = String(error && error.code || '');
+    return code === 'ECONNRESET' || code === 'ECONNABORTED' || code === 'EPIPE' || code === 'ETIMEDOUT' || code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ECONNREFUSED';
+}
+
+function uploadNote(error) {
+    const status = uploadHttpStatus(error);
+    if (status) return 'HTTP ' + status;
+    const code = String(error && error.code || '');
+    if (code === 'ECONNABORTED' || /timeout/i.test(String(error && error.message || ''))) return 'таймаут';
+    if (code) return 'сеть';
+    return '';
 }
 
 function videoSaveDenied(error) {
@@ -1264,7 +1276,12 @@ function noteVideoRefuse(token, peerId, error) {
     if (error && typeof error === 'object') error.logged = true;
 }
 
-async function postFileAttempts(url, field, file, timeoutMs, deadline, markExhausted) {
+function noteUploadTry(token, peerId, file, attempt, note, seconds) {
+    const mb = (Math.max(1, Math.round((file && file.buffer ? file.buffer.length : 0) / (1024 * 1024) * 10)) / 10);
+    console.log(missHead(token, peerId) + ': загрузка файла ' + mb + ' МБ, попытка ' + attempt + '/3: ' + note + ', ' + seconds + ' с');
+}
+
+async function postFileAttempts(url, field, file, timeoutMs, deadline, markExhausted, trace) {
     const own = Number(timeoutMs) > 0 ? Number(timeoutMs) : 60000;
     let last = null;
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -1275,15 +1292,19 @@ async function postFileAttempts(url, field, file, timeoutMs, deadline, markExhau
             break;
         }
         const timeout = deadline ? Math.min(own, left) : own;
+        const started = Date.now();
         try {
-            return await postFile(url, field, file, timeout);
+            const body = await postFile(url, field, file, timeout);
+            if (trace) noteUploadTry(trace.token, trace.peerId, file, attempt, 'HTTP 200', Math.max(1, Math.round((Date.now() - started) / 1000)));
+            return body;
         } catch (error) {
             last = error;
+            if (trace) noteUploadTry(trace.token, trace.peerId, file, attempt, uploadNote(error) || 'сбой', Math.max(1, Math.round((Date.now() - started) / 1000)));
             if (attempt >= 3 || !retryUpload(error)) {
                 if (markExhausted && attempt >= 3 && error && typeof error === 'object') error.uploadsExhausted = true;
                 throw error;
             }
-            const pause = attempt * 1000;
+            const pause = attempt === 1 ? 3000 : 8000;
             if (deadline && Date.now() + pause >= deadline) {
                 if (error && typeof error === 'object') error.deadlineSpent = true;
                 throw error;
@@ -1425,10 +1446,37 @@ async function sendDoc(token, peerId, file, caption, title, deadline) {
     const limit = deadline || (Date.now() + FILE_SEND_MS);
     let step = 'docs.getMessagesUploadServer';
     try {
-        const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' });
         const wait = String(file && file.type || '').startsWith('video/') ? 180000 : 60000;
-        step = 'postFile';
-        const uploaded = await postFileAttempts(server.upload_url, 'file', file, wait, limit);
+        let uploaded = null;
+        let last = null;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            const left = limit - Date.now();
+            if (left <= 0) {
+                if (last && typeof last === 'object') last.deadlineSpent = true;
+                if (last) throw last;
+                break;
+            }
+            step = 'docs.getMessagesUploadServer';
+            const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' });
+            step = 'postFile';
+            const started = Date.now();
+            try {
+                uploaded = await postFile(server.upload_url, 'file', file, Math.min(wait, left));
+                noteUploadTry(token, peerId, file, attempt, 'HTTP 200', Math.max(1, Math.round((Date.now() - started) / 1000)));
+                break;
+            } catch (error) {
+                last = error;
+                noteUploadTry(token, peerId, file, attempt, uploadNote(error) || 'сбой', Math.max(1, Math.round((Date.now() - started) / 1000)));
+                if (attempt >= 3 || !retryUpload(error)) throw error;
+                const pause = attempt === 1 ? 3000 : 8000;
+                if (Date.now() + pause >= limit) {
+                    if (error && typeof error === 'object') error.deadlineSpent = true;
+                    throw error;
+                }
+                await sleep(pause);
+            }
+        }
+        if (!uploaded) throw last || new Error('vk upload');
         step = 'docs.save';
         const saved = await call(token, 'docs.save', { file: uploaded.file, title: title || file.title || 'Картинка' });
         const doc = saved && (saved.doc || saved);
@@ -1448,6 +1496,9 @@ async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
     const file = mediaFile(kind, buffer);
     if (!file) throw new Error('vk file');
     const limit = deadline || (Date.now() + FILE_SEND_MS);
+    if (kind === 'video' && videoSaveBlocked.has(token)) {
+        console.log(missHead(token, peerId) + ': video.save пропущен, отправляю файлом');
+    }
     if (kind === 'video' && !videoSaveBlocked.has(token)) {
         try {
             const attachment = await uploadMessageVideo(token, file, limit);
@@ -3375,21 +3426,22 @@ async function noticeGroup(accountIdValue, groupId) {
     }
 }
 
-async function sendToUser(accountIdValue, buffer, mime, caption, groupId) {
+async function sendToUser(accountIdValue, buffer, mime, caption, groupId, budgetMs) {
     const id = Number(accountIdValue);
     if (!Number.isInteger(id) || id >= 0 || !buffer) return false;
     const peerId = -id;
     const home = await noticeGroup(id, groupId);
     const targets = communitiesForNotice(communityList(), home);
+    const deadline = Date.now() + (Number(budgetMs) > 0 ? Number(budgetMs) : FILE_SEND_MS);
     for (const item of targets) {
         try {
             const kind = String(mime || '');
             if (kind.startsWith('image/')) {
                 await sendImage(item.token, peerId, buffer, caption || 'Файл из кабинета.');
             } else if (kind.startsWith('video/')) {
-                await sendMedia(item.token, peerId, buffer, 'video', caption || 'Видео из кабинета.');
+                await sendMedia(item.token, peerId, buffer, 'video', caption || 'Видео из кабинета.', deadline);
             } else if (kind.startsWith('audio/')) {
-                await sendMedia(item.token, peerId, buffer, 'audio', caption || 'Аудио из кабинета.');
+                await sendMedia(item.token, peerId, buffer, 'audio', caption || 'Аудио из кабинета.', deadline);
             } else {
                 await sendText(item.token, peerId, caption || 'Файл готов в кабинете.', mainMenu(peerId, item.id));
             }

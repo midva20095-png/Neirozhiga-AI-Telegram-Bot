@@ -6811,7 +6811,11 @@ function workWatchUrl(id){
 async function sendWorkToChat(id){
   const r = await fetch('/api/works/'+id+'/send', {method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId() })});
   const d = await r.json().catch(function(){ return {}; });
-  if (!r.ok || !d.ok) throw new Error(d.error || 'Не удалось отправить файл');
+  if (!r.ok || !d.ok) {
+    const error = new Error(d.error || 'Не удалось отправить файл в чат');
+    error.code = d.code || '';
+    throw error;
+  }
 }
 function workUrl(id, name){
   return fileOrigin() + '/api/works/' + id + '?tk=' + encodeURIComponent(token||'') + '&dl=1&name=' + encodeURIComponent(name);
@@ -7098,7 +7102,11 @@ async function sendWorkOut(id, tile){
     await sendWorkToChat(id);
     if (tile) paintWork(tile, { state: 'sent', label: 'Сохранить', status: nySave.sentStatus(), highlight: false, chatHot: false });
   } catch (e) {
-    if (tile) paintWork(tile, nySave.afterShare('Error'));
+    const step = window.nySave ? nySave.afterChat(e && e.code) : null;
+    if (tile) paintWork(tile, step || nySave.afterShare('Error'));
+    if (step && step.retryMs && tile) setTimeout(function(){
+      if (tile.getAttribute('data-savestate') === step.state) paintWork(tile, { state: 'idle', label: 'Сохранить', status: step.status, highlight: false, chatHot: true });
+    }, step.retryMs);
   }
 }
 function showWorkFull(id, kind){

@@ -500,3 +500,19 @@ test('workId возвращается для всех типов, если saveW
         Object.assign(db, prev);
     }
 });
+
+test('ошибка автоотправки не меняет готовую задачу', async () => {
+    const opened = jobs.openJob('auto', { modelKey: 'wan', kind: 'video', expectedMs: 1000 }, T0);
+    let thrown = null;
+    jobs.launchJob(opened.job, async () => ({ workId: 41, type: 'video', cost: 12, balance: 30 }), {
+        onDone: () => { throw new Error('ВК не принял файл'); }
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    const view = jobs.viewJob(opened.job);
+    assert.equal(view.status, 'done');
+    assert.equal(view.workId, 41);
+    assert.equal(view.cost, 12);
+    assert.equal(view.balance, 30);
+    assert.equal(thrown, null);
+});

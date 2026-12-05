@@ -114,6 +114,18 @@
         return { ignore: false, state: 'sending' };
     }
 
+    function afterChat(code) {
+        if (code !== 'vk_file_rejected') return null;
+        return {
+            state: 'rejected',
+            label: 'Сохранить',
+            status: 'ВК не принял файл. Попробуйте через минуту или нажмите «Сохранить»',
+            highlight: false,
+            chatHot: true,
+            retryMs: 3000
+        };
+    }
+
     function afterShare(errorName) {
         if (!errorName) {
             return { state: 'done', label: 'Готово ✓', status: 'Готово ✓', highlight: false, chatHot: false };
@@ -187,6 +199,6 @@
     return {
         versionAtLeast, telegramCanDownload, saveRoute, isVkMobile, downloadKind, attachmentName, bridgeDownload,
         isIosClient, workHint, preparePercent, preparingStatus, sentStatus, afterPrepare, onSavePress, onChatPress,
-        afterShare, imagePrefetchIds, keepPreparedFile, syncHeld
+        afterShare, afterChat, imagePrefetchIds, keepPreparedFile, syncHeld
     };
 });

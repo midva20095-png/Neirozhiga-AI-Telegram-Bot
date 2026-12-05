@@ -598,10 +598,10 @@ test('повтор загрузки файла только после HTTP 502,
         };
         const result = await vk.sendDoc('token', 10, file, 'Файл', 'Видео.mp4');
         assert.equal(result, undefined);
-        assert.equal(logs.length, 0);
+        assert.equal(logs.filter(line => line.includes('файл в чат не ушёл')).length, 0);
         assert.equal(bodies.length, 3);
         bodies.forEach(body => assert.equal(formBuffer(body), file.buffer));
-        assert.equal(calls.filter(url => url.includes('docs.getMessagesUploadServer')).length, 1);
+        assert.equal(calls.filter(url => url.includes('docs.getMessagesUploadServer')).length, 3);
         assert.equal(calls.filter(url => url.includes('docs.save')).length, 1);
         assert.equal(calls.filter(url => url.includes('messages.send')).length, 1);
 
@@ -623,7 +623,7 @@ test('повтор загрузки файла только после HTTP 502,
         assert.equal(await vk.sendDoc('token', 10, file, 'Файл', 'Видео.mp4'), undefined);
         assert.equal(second.length, 2);
         second.forEach(body => assert.equal(formBuffer(body), file.buffer));
-        assert.equal(logs.length, 0);
+        assert.equal(logs.filter(line => line.includes('файл в чат не ушёл')).length, 0);
     } finally {
         axios.post = originalPost;
         console.error = originalError;
@@ -761,9 +761,9 @@ test('три ответа 503 оставляют одну строку и ту �
         };
         await assert.rejects(() => vk.sendDoc('token', 10, file, 'Файл', 'Видео.mp4'), (error) => error === boom);
         assert.equal(uploads, 3);
-        assert.equal(servers, 1);
-        assert.equal(logs.length, 1);
-        assert.match(logs[0], /шаг postFile, HTTP 503/);
+        assert.equal(servers, 3);
+        assert.equal(logs.filter(line => line.includes('файл в чат не ушёл')).length, 1);
+        assert.match(logs.filter(line => line.includes('файл в чат не ушёл'))[0], /шаг postFile, HTTP 503/);
         assert.equal(logs[0].includes('ERR_BAD_RESPONSE'), false);
         assert.equal(boom.message, message);
         assert.equal(boom.response.status, 503);
@@ -773,6 +773,123 @@ test('три ответа 503 оставляют одну строку и ту �
     } finally {
         axios.post = originalPost;
         console.error = originalError;
+    }
+});
+
+test('повтор при 504 берёт новый адрес загрузки, три неудачи оставляют ту же ошибку', async () => {
+    const axios = require('axios');
+    const originalPost = axios.post;
+    const lines = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    console.log = (...args) => { lines.push(args.join(' ')); };
+    console.error = (...args) => { lines.push(args.join(' ')); };
+    const file = { buffer: Buffer.alloc(2 * 1024 * 1024), filename: 'neuroyaga.mp4', type: 'video/mp4', title: 'Видео.mp4' };
+    const saved = {
+        VK_GROUP_ID: process.env.VK_GROUP_ID,
+        VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN,
+        VK_GROUP_ID_2: process.env.VK_GROUP_ID_2,
+        VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2
+    };
+    process.env.VK_GROUP_ID = '214554778';
+    process.env.VK_GROUP_TOKEN = 'token-fresh-url';
+    delete process.env.VK_GROUP_ID_2;
+    delete process.env.VK_GROUP_TOKEN_2;
+    try {
+        const urls = [];
+        let uploads = 0;
+        axios.post = async (url) => {
+            const href = String(url);
+            if (href.includes('docs.getMessagesUploadServer')) {
+                const fresh = 'https://upload.example/doc-' + urls.length + '?act=secret';
+                urls.push(fresh);
+                return { data: { response: { upload_url: fresh } } };
+            }
+            if (href.includes('upload.example')) {
+                uploads += 1;
+                if (uploads < 3) throw httpFail(504);
+                return { data: { file: 'abc' } };
+            }
+            if (href.includes('docs.save')) return { data: { response: { doc: { id: 4, owner_id: -214554778 } } } };
+            if (href.includes('messages.send')) return { data: { response: 1 } };
+            throw new Error('unexpected ' + href);
+        };
+        assert.equal(await vk.sendToUser(-230706467, file.buffer, 'video/mp4', 'ролик', '214554778'), true);
+        assert.equal(uploads, 3);
+        assert.deepEqual(urls, [
+            'https://upload.example/doc-0?act=secret',
+            'https://upload.example/doc-1?act=secret',
+            'https://upload.example/doc-2?act=secret'
+        ]);
+        const tries = lines.filter(line => line.includes('загрузка файла'));
+        assert.equal(tries.length, 3);
+        assert.match(tries[0], /ВК 214554778 peer 230706467: загрузка файла 2 МБ, попытка 1\/3: HTTP 504, \d+ с/);
+        assert.match(tries[2], /попытка 3\/3: HTTP 200, \d+ с/);
+        tries.forEach(line => {
+            assert.equal(line.includes('token-fresh-url'), false);
+            assert.equal(line.includes('act=secret'), false);
+            assert.equal(line.includes('upload.example'), false);
+        });
+
+        urls.length = 0;
+        uploads = 0;
+        const boom = httpFail(504);
+        const message = boom.message;
+        axios.post = async (url) => {
+            const href = String(url);
+            if (href.includes('docs.getMessagesUploadServer')) {
+                urls.push('https://upload.example/doc-' + urls.length);
+                return { data: { response: { upload_url: urls.at(-1) } } };
+            }
+            if (href.includes('upload.example')) {
+                uploads += 1;
+                throw boom;
+            }
+            throw new Error('unexpected ' + href);
+        };
+        const before = lines.length;
+        assert.equal(await vk.sendToUser(-230706467, file.buffer, 'video/mp4', 'ролик', '214554778'), false);
+        assert.equal(uploads, 3);
+        assert.equal(new Set(urls).size, 3);
+        assert.equal(boom.message, message);
+        assert.equal(boom.response.status, 504);
+        assert.equal(boom.logged, true);
+        const written = lines.slice(before);
+        assert.equal(written.filter(line => line.includes('файл в чат не ушёл')).length, 1);
+        assert.equal(written.filter(line => line.includes('загрузка файла')).length, 3);
+
+        const reset = new Error('socket hang up');
+        reset.code = 'ECONNRESET';
+        urls.length = 0;
+        uploads = 0;
+        axios.post = async (url) => {
+            const href = String(url);
+            if (href.includes('docs.getMessagesUploadServer')) {
+                urls.push('https://upload.example/doc-' + urls.length);
+                return { data: { response: { upload_url: urls.at(-1) } } };
+            }
+            if (href.includes('upload.example')) {
+                uploads += 1;
+                if (uploads === 1) throw reset;
+                return { data: { file: 'abc' } };
+            }
+            if (href.includes('docs.save')) return { data: { response: { doc: { id: 5, owner_id: -214554778 } } } };
+            if (href.includes('messages.send')) return { data: { response: 1 } };
+            throw new Error('unexpected ' + href);
+        };
+        const mark = lines.length;
+        assert.equal(await vk.sendToUser(-230706467, file.buffer, 'video/mp4', 'ролик', '214554778'), true);
+        assert.equal(uploads, 2);
+        assert.equal(urls.length, 2);
+        assert.match(lines.slice(mark).find(line => line.includes('попытка 1/3')), /сеть/);
+    } finally {
+        axios.post = originalPost;
+        console.log = originalLog;
+        console.error = originalError;
+        for (const key of Object.keys(saved)) {
+            if (saved[key] == null) delete process.env[key];
+            else process.env[key] = saved[key];
+        }
     }
 });
 
