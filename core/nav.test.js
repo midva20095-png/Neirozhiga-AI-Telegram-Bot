@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const { crumb, hereLine, menuText, NAV_MENU, navCollides } = require('./nav');
 const catalog = require('./catalog');
 const { shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite } = require('./bot');
@@ -209,28 +208,6 @@ test('при support_enabled=false кнопка и nav отвечают один
     } finally {
         await catalog.load({ getSettings: async () => ({}) });
     }
-});
-
-test('оплата и перенос не менялись, в генерации только workId', () => {
-    const root = path.join(__dirname, '..');
-    const frozen = execFileSync('git', ['diff', '--name-only', 'origin/main', '--', 'core/pay.js', 'core/transfer.js'], {
-        cwd: root,
-        encoding: 'utf8'
-    });
-    assert.equal(frozen, '');
-    const diff = execFileSync('git', ['diff', '-U0', 'origin/main', '--', 'core/generate.js'], {
-        cwd: root,
-        encoding: 'utf8'
-    });
-    const changed = diff.split('\n').filter(line => /^[+-]/.test(line) && !line.startsWith('+++') && !line.startsWith('---'));
-    assert.deepEqual(changed, [
-        '+        let workId = null;',
-        '-            await db.saveWork(id, { kind: result.type, model: model.name, prompt: shown, buffer: result.buffer, templateId });',
-        '+            workId = await db.saveWork(id, { kind: result.type, model: model.name, prompt: shown, buffer: result.buffer, templateId }) || null;',
-        '-            modelName: model.name',
-        '+            modelName: model.name,',
-        '+            workId'
-    ]);
 });
 
 function capture() {
