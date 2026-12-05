@@ -375,6 +375,110 @@ test('история по 5, «Показать ранее» и запрос с�
     assert.equal(withSettings.find(item => item.kind === 'user').caption, 'Wan · 20 кр · 16:9 · 5 сек');
 });
 
+test('панель модели: группы, поиск, недавние, цена 0 и блокировка', () => {
+    const models = [
+        { key: 'cheap', name: 'Дешёвый', short: 'Дешёвый', desc: 'Короткий текст', group: 'cheap', kind: 'text', cost: 2, from: 2, image: 'forbidden' },
+        { key: 'flash', name: 'Чат Flash', short: 'Flash', desc: 'Быстрые ответы', group: 'text', kind: 'text', cost: 4, from: 4, image: 'optional' },
+        { key: 'pro', name: 'Чат Pro', short: 'Pro', desc: 'Длинные ответы', group: 'text_pro', kind: 'text', cost: 15, from: 15, image: 'optional' },
+        { key: 'giga-lite', name: 'Giga Lite', short: 'Lite', desc: 'Бесплатно, лимит в день', group: 'free', kind: 'text', cost: 0, free: true, from: 0, image: 'no' },
+        { key: 'giga-pro', name: 'Giga Pro', short: 'Pro', desc: 'Текст', group: 'text_pro', kind: 'text', cost: 0, free: true, from: 0, image: 'no' },
+        { key: 'giga-max', name: 'Giga Max', short: 'Max', desc: 'Текст', group: 'text_pro', kind: 'text', cost: 0, free: true, from: 0, image: 'no' },
+        { key: 'giga-ultra', name: 'Giga Ultra', short: 'Ultra', desc: 'Текст', group: 'text_pro', kind: 'text', cost: 0, free: true, from: 0, image: 'no' },
+        { key: 'giga-paid', name: 'Giga платная', short: 'Платная', desc: 'Сильнее', group: 'text_pro', kind: 'text', cost: 8, from: 8, image: 'no' },
+        { key: 'nano', name: 'Nano', short: 'Nano', desc: 'Быстрые картинки', group: 'image', kind: 'image', cost: 0, free: true, from: 3, image: 'optional' },
+        { key: 'wan', name: 'Wan', short: 'Wan', desc: 'Ролик', group: 'video', kind: 'video', cost: 20, from: 20, image: 'required' },
+        { key: 'suno', name: 'Suno', short: 'Suno', desc: 'Песня', group: 'music', kind: 'audio', audio: true, cost: 30, from: 30, image: 'forbidden' },
+        { key: 'fix', name: 'Резкость', short: 'Резкость', desc: 'Резкость фото', group: 'fix', kind: 'image', cost: 10, from: 10, image: 'required' },
+        { key: 'off', name: 'Скрытая', short: 'Скрытая', desc: 'Выключена', group: 'image', cost: 1, from: 1, image: 'optional', enabled: false },
+        { key: 'nope', name: 'Нет доступа', short: 'Нет', desc: 'Чужая', group: 'text', cost: 1, from: 1, image: 'forbidden', available: false }
+    ];
+    const order = ['text', 'text_pro', 'cheap', 'cheap_image', 'image', 'video', 'video_mid', 'video_top', 'music', 'free', 'fix'];
+    const titles = { text: '💬 Текст', text_pro: '💬 Текст · сильнее', cheap: '💚 Текст дешевле', image: '🖼 Картинки', video: '🎬 Видео · недорого', music: '🎵 Музыка и голос', free: '🎁 Бесплатные', fix: '✨ Улучшить фото' };
+    const all = ny.sheetList({ models: models, groupOrder: order, groupTitles: titles, current: 'flash' });
+    assert.deepEqual(all.chips.map(chip => chip.title), ['Текст', 'Картинки', 'Видео', 'Музыка', 'Улучшить фото', 'Бесплатные']);
+    assert.deepEqual(all.quick.map(chip => chip.title), ['Текст', 'Картинка', 'Видео', 'Музыка']);
+    assert.equal(all.quick[1].id, 'image');
+    const names = all.sections.flatMap(section => section.rows.map(row => row.key));
+    assert.equal(names.includes('off'), false);
+    assert.equal(names.includes('nope'), false);
+    assert.equal(names.includes('giga-pro'), false);
+    assert.equal(names.includes('giga-max'), false);
+    assert.equal(names.includes('giga-ultra'), false);
+    assert.deepEqual(all.sections.map(section => section.id), ['text', 'text_pro', 'cheap', 'image', 'video', 'music', 'free', 'fix']);
+    assert.equal(all.sections[0].rows[0].current, true);
+    assert.equal(all.sections[0].rows[0].mark, 'можно с фото');
+    assert.equal(all.sections.find(section => section.id === 'video').rows[0].mark, 'нужно фото');
+    assert.equal(all.sections.find(section => section.id === 'cheap').rows[0].mark, 'только текст');
+    assert.equal(all.sections.find(section => section.id === 'music').rows[0].mark, 'нужно фото');
+    const free = ny.sheetList({ models: models, groupOrder: order, groupTitles: titles, chip: 'free' });
+    const freeKeys = free.sections.flatMap(section => section.rows.map(row => row.key));
+    assert.deepEqual(freeKeys, ['nano', 'giga-lite']);
+    assert.equal(freeKeys.includes('giga-pro'), false);
+    const text = ny.sheetList({ models: models, groupOrder: order, groupTitles: titles, chip: 'text' });
+    const textKeys = text.sections.flatMap(section => section.rows.map(row => row.key));
+    assert.deepEqual(textKeys, ['flash', 'giga-paid', 'pro', 'cheap']);
+    const found = ny.sheetList({ models: models, groupOrder: order, groupTitles: titles, query: 'рол' });
+    assert.deepEqual(found.sections.flatMap(section => section.rows.map(row => row.key)), ['wan']);
+    const none = ny.sheetList({ models: models, groupOrder: order, query: 'нет такой' });
+    assert.equal(none.empty, ny.SHEET_EMPTY);
+    assert.equal(none.recent.length, 0);
+    assert.deepEqual(ny.resetSheetQuery({ query: 'нет', chip: 'video' }), { query: '', chip: 'video' });
+    const recent = ny.sheetList({
+        models: models,
+        groupOrder: order,
+        groupTitles: titles,
+        recent: ['gone', 'giga-pro', 'off', 'flash', 'wan', 'suno']
+    });
+    assert.deepEqual(recent.recent.map(row => row.key), ['flash', 'wan', 'suno']);
+    const noRecent = ny.sheetList({ models: models, groupOrder: order, recent: ['gone', 'off'] });
+    assert.equal(noRecent.recent.length, 0);
+    assert.deepEqual(ny.rememberRecent(['wan', 'flash'], 'flash'), ['flash', 'wan']);
+    assert.equal(ny.normalizeRecent(['a', '', 'a', 'b', 'c', 'd']).join(','), 'a,b,c');
+    const locked = ny.sheetGate({ jobActive: true, busy: false });
+    assert.equal(locked.canOpen, false);
+    assert.equal(locked.reason, 'Идёт генерация, подождите');
+    assert.equal(ny.sheetGate({ busy: true }).canOpen, false);
+    assert.equal(ny.sheetGate({}).canOpen, true);
+    const failed = ny.applyModelPick('flash', { ok: false });
+    assert.equal(failed.changed, false);
+    assert.equal(failed.open, true);
+    assert.equal(failed.currentKey, 'flash');
+    assert.equal(failed.error, ny.SHEET_FAIL);
+    const picked = ny.applyModelPick('flash', { ok: true, model: 'wan' });
+    assert.equal(picked.changed, true);
+    assert.equal(picked.open, false);
+    assert.equal(picked.currentKey, 'wan');
+    const kept = ny.composerAfterModel({ prompt: 'Привет', photos: ['p'], thumbs: ['t'], voice: 'v', voiceSeconds: 2 }, { image: 'forbidden' });
+    assert.equal(kept.prompt, 'Привет');
+    assert.deepEqual(kept.photos, []);
+    assert.equal(kept.voice, null);
+    const still = ny.composerAfterModel({ prompt: 'Привет', photos: ['p'], thumbs: ['t'] }, { image: 'optional' });
+    assert.deepEqual(still.photos, ['p']);
+    assert.equal(still.prompt, 'Привет');
+    const frame = ny.sheetFrame({ vvHeight: 800 });
+    assert.equal(frame.maxHeight, '680px');
+    assert.match(frame.padBottom, /safe-area-inset-bottom/);
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const form = page.slice(page.indexOf('function viewGenForm()'), page.indexOf('function loadChatRecent()'));
+    assert.match(form, /modelPicker\(cur\)/);
+    assert.match(page, /<select id="genmodel">/);
+    assert.equal(form.includes('modelsheet'), false);
+    const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
+    assert.match(chat, /modelSheetHtml/);
+    assert.match(chat, /sheetGate/);
+    assert.equal(chat.includes('id="genmodel"'), false);
+    assert.match(page, /id="modelsheet"/);
+    assert.match(page, /id="sheetclose"/);
+    assert.match(page, /Закрыть/);
+    assert.match(page, /font-size:16px/);
+    assert.match(page, /Escape/);
+    assert.match(page, /coarsePointer\(\)/);
+    assert.match(page, /applyModelPick/);
+    assert.match(page, /composerAfterModel/);
+    assert.match(page, /data-quick/);
+    assert.match(page, /overflow:hidden/);
+});
+
 test('без nyChat экран чата остаётся прежней формой', () => {
     assert.equal(ny.chatReady(null), false);
     assert.equal(ny.chatReady({}), false);

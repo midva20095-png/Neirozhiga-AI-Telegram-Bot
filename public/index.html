@@ -566,6 +566,28 @@ body.chat-open #view{flex:1;min-height:0;display:flex;flex-direction:column;over
 .chatfeed .welcome p{margin:0 0 4px}
 .chatfeed .welcome .btn{margin-top:8px}
 .chatmore{align-self:center;border:0;background:transparent;color:var(--mut);font-size:13px;font-weight:800;padding:4px 8px}
+.quickchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.quickchips button{border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;border-radius:999px;padding:8px 10px;font-weight:800}
+body.sheet-open .chatfeed{overflow:hidden}
+.sheetback{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.55);display:flex;align-items:flex-end}
+.sheet{width:100%;max-height:85vh;box-sizing:border-box;display:flex;flex-direction:column;background:#140c24;border-radius:18px 18px 0 0;padding:8px 12px env(safe-area-inset-bottom)}
+.sheethandle{display:block;width:48px;height:5px;margin:4px auto 8px;padding:0;border:0;border-radius:99px;background:rgba(255,255,255,.35)}
+.sheethead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto}
+.sheethead b{font-size:16px}
+.sheetx{flex:none;min-height:40px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;border-radius:12px;padding:8px 12px;font-weight:800}
+.sheetq{flex:0 0 auto;font-size:16px;margin:8px 0}
+.sheetchips{display:flex;gap:6px;overflow-x:auto;flex:0 0 auto;padding-bottom:8px}
+.sheetchips button{flex:0 0 auto;border:1px solid var(--line);background:#1c1233;color:#fff;border-radius:999px;padding:8px 12px;font-weight:800}
+.sheetchips button.on{background:var(--grad);border-color:transparent}
+.sheetlist{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
+.sheetsec{margin:8px 0 6px;color:var(--mut);font-size:12px;font-weight:800}
+.sheetrow{display:block;width:100%;text-align:left;background:#1c1233;border:1px solid var(--line);color:#fff;border-radius:14px;padding:10px 12px;margin:0 0 8px}
+.sheetrow b,.sheetrow small{display:block}
+.sheetrow small{margin-top:3px;color:var(--mut);font-size:12px;font-weight:600}
+.sheetempty,.sheetfail{margin:4px 0 8px;font-size:13px;font-weight:700}
+.sheetempty{color:var(--mut)}
+.sheetfail{color:#ff8fb0}
+.sheetreset{margin-top:4px}
 .chatfeed video{width:100%;height:auto;max-height:40vh;object-fit:contain;background:#0b0614;display:block}
 .chatfeed .tile{display:flex;flex-wrap:wrap;align-items:stretch}
 .chatfeed .tile > img,.chatfeed .tile > video,.chatfeed .tile > audio,.chatfeed .tile > .cap{flex:1 0 100%;width:100%}
@@ -638,7 +660,7 @@ let tab='gen', me=null, cfg=null, templates=[], works=null, worksLoading=false, 
 let cfgReady=false, cfgFailed=false, templatesReady=false, templatesFailed=false, worksFailed=false;
 let cfgJob=null, templatesJob=null;
 let openTpl=null, photoData=null, pickedFormat=null, genPhoto=null, genPhotos=[], genThumbs=[], genVoice=null, genVoiceSeconds=0, draft='', pendingTpl='', pendingPkg='';
-let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatHistShown=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false;
+let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatHistShown=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false, chatSheetOpen=false, chatSheetChip='', chatSheetQuery='', chatSheetError='', chatSheetBusy=false, chatSheetTyping=false, chatSheetCaret=0, chatRecent=[], chatRecentLoaded=false;
 let tplKind='', tplTopic='', tplQuery='';
 const TCAT = {image:'Картинки', fix:'Улучшение', chat:'Текст', video:'Видео', audio:'Голос'};
 const TMARK = {image:'🪄', fix:'✨', chat:'✍️', video:'🎬', audio:'🎙'};
@@ -1218,12 +1240,11 @@ function bindChat(){
     draw();
   };
   const welcomePick = document.getElementById('chatwelcome');
-  if (welcomePick) welcomePick.onclick = function(){
-    const box = document.getElementById('prompt');
-    if (box) draft = box.value;
-    chatModelOpen = true;
-    draw();
-  };
+  if (welcomePick) welcomePick.onclick = function(){ openChatSheet(''); };
+  document.querySelectorAll('[data-quick]').forEach(function(button){
+    button.onclick = function(){ openChatSheet(button.getAttribute('data-quick') || ''); };
+  });
+  bindModelSheet();
   document.querySelectorAll('#chatfeed video').forEach(function(video){
     video.preload = 'metadata';
     if (video.getAttribute('data-frame')) return;
@@ -1233,12 +1254,7 @@ function bindChat(){
     });
   });
   const modelBtn = document.getElementById('chatmodel');
-  if (modelBtn) modelBtn.onclick = function(){
-    const box = document.getElementById('prompt');
-    if (box) draft = box.value;
-    chatModelOpen = !chatModelOpen;
-    draw();
-  };
+  if (modelBtn) modelBtn.onclick = function(){ openChatSheet(''); };
   const gear = document.getElementById('chatgear');
   if (gear) gear.onclick = function(){
     const box = document.getElementById('prompt');
@@ -1349,6 +1365,7 @@ function draw(){
   const helpChat = tab==='help' && !(cfg && cfg.support_enabled===false) && !supGuide;
   document.body.classList.toggle('sup-open', helpChat);
   document.body.classList.toggle('chat-open', tab==='gen' && chatUiOn());
+  document.body.classList.toggle('sheet-open', tab==='gen' && chatUiOn() && chatSheetOpen);
   paintTabs(tab, helpChat);
   const logo = document.querySelector('.logo');
   if (logo) logo.textContent = helpChat ? 'Поддержка' : 'НейроЯга';
@@ -5524,6 +5541,77 @@ function viewGenForm(){
     '<textarea id="prompt" placeholder="Опишите, что сгенерировать">'+esc(draft || (last&&last._prompt) || '')+'</textarea>'+
     photo+go+note+res+'</div>';
 }
+function loadChatRecent(){
+  if (chatRecentLoaded || !window.nyChat) return chatRecent;
+  chatRecentLoaded = true;
+  try { chatRecent = nyChat.normalizeRecent(JSON.parse(localStorage.getItem(nyChat.RECENT_KEY) || '[]')); }
+  catch (e) { chatRecent = []; }
+  return chatRecent;
+}
+function saveChatRecent(list){
+  chatRecent = nyChat.normalizeRecent(list);
+  try { localStorage.setItem(nyChat.RECENT_KEY, JSON.stringify(chatRecent)); } catch (e) {}
+}
+function openChatSheet(chip){
+  const gate = nyChat.sheetGate({ jobActive: genJobActive(), busy: busy });
+  if (!gate.canOpen) return;
+  const box = document.getElementById('prompt');
+  if (box) draft = box.value;
+  chatSheetOpen = true;
+  chatSheetChip = chip || '';
+  chatSheetQuery = '';
+  chatSheetError = '';
+  chatSheetTyping = false;
+  draw();
+}
+function closeChatSheet(){
+  chatSheetOpen = false;
+  chatSheetError = '';
+  chatSheetBusy = false;
+  draw();
+  const button = document.getElementById('chatmodel');
+  if (button) {
+    try { button.focus({ preventScroll: true }); } catch (e) { button.focus(); }
+  }
+}
+function modelSheetHtml(current){
+  loadChatRecent();
+  const frame = nyChat.sheetFrame(window.visualViewport ? { vvHeight: window.visualViewport.height } : {});
+  const list = nyChat.sheetList({
+    models: (cfg && cfg.models) || [],
+    groupOrder: Object.keys((cfg && cfg.groups) || {}),
+    groupTitles: (cfg && cfg.groups) || {},
+    chip: chatSheetChip,
+    query: chatSheetQuery,
+    recent: chatRecent,
+    current: current
+  });
+  const chips = list.chips.map(function(chip){
+    return '<button type="button" data-sheetchip="'+esc(chip.id)+'" class="'+(chip.on ? 'on' : '')+'">'+esc(chip.title)+'</button>';
+  }).join('');
+  const recent = list.recent.length
+    ? '<div class="sheetsec">Недавние</div>'+list.recent.map(sheetModelRow).join('')
+    : '';
+  const sections = list.sections.map(function(section){
+    return '<div class="sheetsec">'+esc(section.title)+'</div>'+section.rows.map(sheetModelRow).join('');
+  }).join('');
+  const empty = list.empty
+    ? '<p class="sheetempty">'+esc(list.empty)+'</p><button type="button" class="btn ghost sheetreset" id="sheetreset">Сбросить</button>'
+    : '';
+  const fail = chatSheetError ? '<p class="sheetfail" id="sheetfail">'+esc(chatSheetError)+'</p>' : '';
+  return '<div class="sheetback" id="sheetback"><div class="sheet" id="modelsheet" role="dialog" aria-modal="true" aria-label="Выбор модели" style="max-height:'+esc(frame.maxHeight)+'">'+
+    '<button type="button" class="sheethandle" id="sheetgrip" aria-label="Закрыть свайпом"></button>'+
+    '<div class="sheethead"><b>Модель</b><button type="button" class="sheetx" id="sheetclose">Закрыть</button></div>'+
+    '<input id="sheetq" class="sheetq" type="search" enterkeyhint="search" placeholder="Найти модель" value="'+esc(chatSheetQuery)+'" style="font-size:16px">'+
+    '<div class="sheetchips">'+chips+'</div>'+
+    '<div class="sheetlist" id="sheetlist">'+recent+sections+empty+'</div>'+fail+'</div></div>';
+}
+function sheetModelRow(row){
+  return '<button type="button" class="sheetrow" data-pick="'+esc(row.key)+'"'+(chatSheetBusy ? ' disabled' : '')+'>'+
+    '<b>'+(row.current ? '✅ ' : '')+esc(row.name)+'</b>'+
+    (row.desc ? '<small>'+esc(row.desc)+'</small>' : '')+
+    '<small>'+esc(row.price)+' · '+esc(row.mark)+'</small></button>';
+}
 function viewGenChat(){
   if (!cfgReady) {
     return '<div class="card"><div class="kicker">Чат</div><p class="empty">'+(cfgFailed?'Чат не загрузился.':'Открываю чат…')+'</p>'+(cfgFailed?'<button class="btn" type="button" id="retryCfg">Повторить</button>':'')+'</div>';
@@ -5566,7 +5654,10 @@ function viewGenChat(){
       const steps = (item.steps || []).map(function(line, index){
         return '<p>'+(index + 1)+' '+esc(line)+'</p>';
       }).join('');
-      return nyChat.bubble('them', '<div class="welcome">'+steps+'<button type="button" class="btn" id="chatwelcome">Выбрать модель</button></div>');
+      const quick = nyChat.QUICK_CHIPS.map(function(chip){
+        return '<button type="button" data-quick="'+esc(chip.id)+'">'+esc(chip.title)+'</button>';
+      }).join('');
+      return nyChat.bubble('them', '<div class="welcome">'+steps+'<div class="quickchips">'+quick+'</div><button type="button" class="btn" id="chatwelcome">Выбрать модель</button></div>');
     }
     if (item.kind === 'user') return userBubble(item);
     if (item.kind === 'file') return nyChat.bubble('them', workCard(item.work));
@@ -5589,8 +5680,9 @@ function viewGenChat(){
   let hintStored = '';
   try { hintStored = localStorage.getItem(nyChat.MODEL_HINT_KEY) || ''; } catch (e) { hintStored = ''; }
   const modelHint = nyChat.modelHintOn(hintStored) ? '<p class="chathint">'+esc(nyChat.MODEL_HINT)+'</p>' : '';
+  const sheetGate = nyChat.sheetGate({ jobActive: genJobActive(), busy: busy });
   const modelFace = '<span><small>Модель</small><b>'+esc(m ? m.name : 'Модель')+'</b><em>'+esc(priceBit)+'</em></span><i aria-hidden="true">▾</i>';
-  const models = chatModelOpen ? '<div id="chatmodels">'+modelPicker(cur)+'</div>' : '';
+  const sheet = chatSheetOpen ? modelSheetHtml(cur) : '';
   const clip = gate.clipEnabled
     ? '<label class="chatclip" aria-label="Прикрепить фото">📎<input id="genfile" type="file" accept="image/*"'+(m && m.audio ? '' : ' multiple')+'></label>'
     : '<button type="button" class="chatclip off" disabled title="'+esc(gate.clipReason)+'" aria-label="'+esc(gate.clipReason)+'">📎</button>';
@@ -5608,13 +5700,13 @@ function viewGenChat(){
   const topUp = gate.lack && !genJobActive() && !busy ? '<button class="btn ghost" id="goTop" type="button">Пополнить</button>' : '';
   const clipNote = gate.clipEnabled ? '' : '<p class="hint">'+esc(gate.clipReason)+'</p>';
   return '<div class="chatcol"><div class="chatfeedwrap"><div class="chatfeed" id="chatfeed">'+feed+'</div>'+jump+'</div><div class="chatdock">'+
-    modelHint+'<button type="button" class="chatmodel" id="chatmodel">'+modelFace+'</button>'+
-    models+gear+optsBox+
+    modelHint+'<button type="button" class="chatmodel" id="chatmodel"'+(sheetGate.canOpen ? '' : ' disabled')+'>'+modelFace+'</button>'+
+    gear+optsBox+
     '<div class="chatbar">'+clip+
     '<textarea id="prompt" rows="1" placeholder="Опишите, что сгенерировать">'+esc(draft)+'</textarea>'+
     '<button type="button" class="chatsend" id="go"'+(gate.canSend ? '' : ' disabled')+' aria-label="Отправить">➤</button></div>'+
     (previews ? '<div class="chatpre">'+previews+'</div>' : '')+
-    voice+clipNote+(charge ? '<div class="now">'+charge+'</div>' : '')+reason+topUp+'</div></div>';
+    voice+clipNote+(charge ? '<div class="now">'+charge+'</div>' : '')+reason+topUp+'</div></div>'+sheet;
 }
 function userBubble(item){
   const shots = (item.thumbs || []).map(function(src){
@@ -6891,6 +6983,119 @@ async function shareWork(id, btn){
     if (btn) btn.disabled = false;
   }
 }
+function bindModelSheet(){
+  if (!chatUiOn() || !chatSheetOpen) return;
+  const back = document.getElementById('sheetback');
+  if (back) back.onclick = function(event){ if (event.target === back) closeChatSheet(); };
+  const close = document.getElementById('sheetclose');
+  if (close) close.onclick = closeChatSheet;
+  document.querySelectorAll('[data-sheetchip]').forEach(function(button){
+    button.onclick = function(){
+      const id = button.getAttribute('data-sheetchip') || '';
+      chatSheetChip = chatSheetChip === id ? '' : id;
+      draw();
+    };
+  });
+  const reset = document.getElementById('sheetreset');
+  if (reset) reset.onclick = function(){
+    const next = nyChat.resetSheetQuery({ query: chatSheetQuery, chip: chatSheetChip });
+    chatSheetQuery = next.query;
+    chatSheetChip = next.chip;
+    draw();
+  };
+  document.querySelectorAll('[data-pick]').forEach(function(button){
+    button.onclick = function(){ chooseChatModel(button.getAttribute('data-pick') || ''); };
+  });
+  const query = document.getElementById('sheetq');
+  if (query) {
+    query.addEventListener('input', function(){
+      chatSheetQuery = query.value;
+      chatSheetCaret = query.selectionStart || query.value.length;
+      chatSheetTyping = true;
+      draw();
+    });
+    if (chatSheetTyping || !coarsePointer()) {
+      try { query.focus({ preventScroll: true }); } catch (e) { query.focus(); }
+      try { query.setSelectionRange(chatSheetCaret, chatSheetCaret); } catch (e) {}
+    }
+    chatSheetTyping = false;
+  }
+  const grip = document.getElementById('sheetgrip');
+  if (grip) {
+    let startY = 0;
+    grip.addEventListener('touchstart', function(event){
+      startY = event.touches && event.touches[0] ? event.touches[0].clientY : 0;
+    }, { passive: true });
+    grip.addEventListener('touchend', function(event){
+      const y = event.changedTouches && event.changedTouches[0] ? event.changedTouches[0].clientY : 0;
+      if (y - startY > 70) closeChatSheet();
+    });
+  }
+  if (!window.__sheetEsc) {
+    window.__sheetEsc = true;
+    document.addEventListener('keydown', function(event){
+      if (event.key !== 'Escape' || !chatSheetOpen || coarsePointer()) return;
+      event.preventDefault();
+      closeChatSheet();
+    });
+  }
+}
+async function chooseChatModel(key){
+  if (!key || chatSheetBusy) return;
+  const gate = nyChat.sheetGate({ jobActive: genJobActive(), busy: busy });
+  if (!gate.canOpen) return;
+  const prev = (me && me.current_model) || '';
+  chatSheetBusy = true;
+  chatSheetError = '';
+  draw();
+  let response = { ok: false, model: '' };
+  try {
+    const r = await fetch('/api/set-model', { method:'POST', headers: authHeaders(), body: JSON.stringify({ model: key }) });
+    const d = await r.json().catch(function(){ return {}; });
+    if (r.ok && d && (d.success === true || d.ok === true)) response = { ok: true, model: d.model || key };
+  } catch (e) {
+    response = { ok: false, model: '' };
+  }
+  const next = nyChat.applyModelPick(prev, response);
+  chatSheetBusy = false;
+  if (!next.changed) {
+    if (me) me.current_model = prev;
+    chatSheetOpen = next.open;
+    chatSheetError = next.error;
+    draw();
+    return;
+  }
+  const box = document.getElementById('prompt');
+  const kept = nyChat.composerAfterModel({
+    prompt: box ? box.value : draft,
+    photos: genPhotos,
+    thumbs: genThumbs,
+    voice: genVoice,
+    voiceSeconds: genVoiceSeconds
+  }, modelOf(next.currentKey) || {});
+  draft = kept.prompt;
+  genPhotos = kept.photos.slice();
+  genThumbs = kept.thumbs.slice();
+  genPhoto = genPhotos[0] || null;
+  genVoice = kept.voice;
+  genVoiceSeconds = kept.voiceSeconds;
+  pickedQuality = null;
+  pickedDuration = null;
+  pickedAspect = null;
+  if (me) me.current_model = next.currentKey;
+  const picked = modelOf(next.currentKey);
+  if (picked) syncPicks(picked);
+  rememberModelPick();
+  saveChatRecent(nyChat.rememberRecent(chatRecent, next.currentKey));
+  chatSheetOpen = false;
+  chatSheetError = '';
+  chatSheetChip = '';
+  draw();
+  const button = document.getElementById('chatmodel');
+  if (button) {
+    try { button.focus({ preventScroll: true }); } catch (e) { button.focus(); }
+  }
+}
 function rememberModelPick(){
   try {
     const key = (window.nyChat && nyChat.MODEL_HINT_KEY) || 'nyChatModelHint';
@@ -7709,6 +7914,8 @@ function pinChatBar(){
   const tabs = document.getElementById('tabs');
   const barHeight = tabs ? tabs.offsetHeight : 0;
   if (barHeight) document.documentElement.style.setProperty('--tab-h', barHeight + 'px');
+  const sheetBox = document.getElementById('modelsheet');
+  if (sheetBox && window.visualViewport) sheetBox.style.maxHeight = nyChat.sheetFrame({ vvHeight: window.visualViewport.height }).maxHeight;
   const open = document.body.classList.contains('chat-open') && !!window.visualViewport;
   const frame = nyChat.keyboardFrame(open ? {
     open: true,
