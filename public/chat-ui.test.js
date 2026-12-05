@@ -775,3 +775,19 @@ test('карточки результата в ленте не сжимаютс�
     assert.match(page, /\.chatfeed > \*\{flex-shrink:0\}/);
     assert.match(page, /\.chatfeed\{[^}]*overflow:auto;display:flex;flex-direction:column/);
 });
+
+test('лента не прыгает при перерисовке: картинки берутся из кэша, низ ленты возвращается', () => {
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /const workBlobs=\{\}, workLoads=\{\}, workShape=\{\}/);
+    assert.match(page, /if \(workBlobs\[key\]\) \{ el\.src = workBlobs\[key\]; return; \}/);
+    assert.match(page, /if \(workShape\[key\]\) el\.style\.aspectRatio = workShape\[key\]/);
+    assert.match(page, /if \(chatUiOn\(\)\) applyChatScroll\(\);/);
+    assert.match(page, /feed\.addEventListener\('load', keepBottom, true\)/);
+});
+
+test('панель размера и качества закрывается по нажатию на ленту и на поле ввода', () => {
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /function closeChatOpts\(\)\{[\s\S]*?chatOptsOpen = false;[\s\S]*?box\.hidden = true;/);
+    assert.match(page, /feed\.addEventListener\('click', closeChatOpts\)/);
+    assert.match(page, /promptBox\.addEventListener\('focus', function\(\)\{\s*closeChatOpts\(\);/);
+});
