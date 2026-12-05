@@ -791,3 +791,103 @@ test('панель размера и качества закрывается п�
     assert.match(page, /feed\.addEventListener\('click', closeChatOpts\)/);
     assert.match(page, /promptBox\.addEventListener\('focus', function\(\)\{\s*closeChatOpts\(\);/);
 });
+
+test('Telegram-режим включается только в Telegram с initData и не в ВК', () => {
+    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', vk: false }), true);
+    assert.equal(ny.isTgOnly({ tg: true, initData: '', vk: false }), false);
+    assert.equal(ny.isTgOnly({ tg: false, initData: '', vk: true }), false);
+    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', vk: true }), false);
+    assert.equal(ny.isTgOnly(), false);
+});
+
+test('клавиатура открыта только при фокусе и уменьшении видимой высоты', () => {
+    const closed = { focused: true, baseline: 844, vvHeight: 844, innerHeight: 844, tgHeight: 844, tgStable: 844 };
+    assert.equal(ny.tgKeyboardOpen(closed), false);
+    assert.equal(ny.tgKeyboardOpen(Object.assign({}, closed, { vvHeight: 520 })), true);
+    assert.equal(ny.tgKeyboardOpen(Object.assign({}, closed, { innerHeight: 520, vvHeight: 520 })), true);
+    assert.equal(ny.tgKeyboardOpen(Object.assign({}, closed, { vvHeight: 520, focused: false })), false);
+    assert.equal(ny.tgKeyboardOpen(Object.assign({}, closed, { tgHeight: 520 })), false);
+    assert.equal(ny.tgKeyboardOpen({ focused: true, baseline: 844, tgHeight: 480 }), true);
+    assert.equal(ny.tgKeyboardOpen(Object.assign({}, closed, { vvHeight: 790 })), false);
+});
+
+test('Telegram: закрытая клавиатура, высота по viewportStableHeight, панель вкладок видна', () => {
+    const frame = ny.tgFrame({ focused: false, tgStable: 800, tgHeight: 800, vvHeight: 844, innerHeight: 844, barHeight: 104, safeBottom: 34 });
+    assert.equal(frame.keyboard, false);
+    assert.equal(frame.height, '800px');
+    assert.equal(frame.tabs, 'show');
+    assert.equal(frame.tabBottom, 44);
+    assert.equal(frame.space, '104px');
+    assert.equal(frame.inset, 34);
+    assert.equal(frame.tabPad, 42);
+    assert.equal(frame.baseline, 800);
+});
+
+test('Telegram: открытая клавиатура скрывает вкладки и прижимает ввод к клавиатуре', () => {
+    const resized = ny.tgFrame({ focused: true, baseline: 844, tgStable: 844, tgHeight: 520, vvHeight: 520, innerHeight: 520, barHeight: 104, safeBottom: 34 });
+    assert.equal(resized.keyboard, true);
+    assert.equal(resized.height, '520px');
+    assert.equal(resized.tabs, 'hide');
+    assert.equal(resized.space, '8px');
+    assert.equal(resized.top, 0);
+    assert.equal(resized.tabBottom, 0);
+    assert.equal(resized.baseline, 844);
+    const overlay = ny.tgFrame({ focused: true, baseline: 844, tgStable: 844, tgHeight: 844, vvHeight: 480, innerHeight: 844, offsetTop: 30, barHeight: 104 });
+    assert.equal(overlay.keyboard, true);
+    assert.equal(overlay.height, '480px');
+    assert.equal(overlay.top, 30);
+});
+
+test('Telegram: «Готово» без blur возвращает высоту и вкладки, даже если viewportHeight отстал', () => {
+    const frame = ny.tgFrame({ focused: true, baseline: 844, tgStable: 844, tgHeight: 520, vvHeight: 844, innerHeight: 844, barHeight: 104 });
+    assert.equal(frame.keyboard, false);
+    assert.equal(frame.height, '844px');
+    assert.equal(frame.tabs, 'show');
+});
+
+test('Telegram: safe-area не удваивается, contentSafeAreaInset добавляется', () => {
+    assert.equal(ny.tgFrame({ tgStable: 844, innerHeight: 844, envSafe: 34, safeBottom: 34 }).inset, 34);
+    assert.equal(ny.tgFrame({ tgStable: 844, innerHeight: 844, envSafe: 0, safeBottom: 34, contentSafeBottom: 10 }).inset, 44);
+    assert.equal(ny.tgFrame({ tgStable: 844, innerHeight: 844 }).inset, 0);
+    assert.equal(ny.tgFrame({ tgStable: 844, innerHeight: 844 }).tabPad, 8);
+});
+
+test('Telegram: без viewportStableHeight высота берётся из visualViewport, без данных остаётся 100dvh', () => {
+    assert.equal(ny.tgClosedHeight({ vvHeight: 700, innerHeight: 844 }), 700);
+    assert.equal(ny.tgClosedHeight({ tgHeight: 760, innerHeight: 844, vvHeight: 844 }), 760);
+    assert.equal(ny.tgClosedHeight({ tgStable: 520, tgHeight: 844, innerHeight: 844, vvHeight: 844 }), 844);
+    assert.equal(ny.tgClosedHeight({}), 0);
+    const empty = ny.tgFrame({ focused: false });
+    assert.equal(empty.height, '');
+    assert.equal(empty.tabBottom, 0);
+    assert.equal(empty.space, '');
+});
+
+test('не Telegram: chatFrame отдаёт прежний columnFrame без изменений', () => {
+    const cases = [
+        { platform: 'vk', vvHeight: 844, innerHeight: 844, barHeight: 72 },
+        { platform: 'vk', vvHeight: 520, innerHeight: 520, barHeight: 72 },
+        { platform: 'vk', vvHeight: 420, innerHeight: 844, offsetTop: 96, barHeight: 72 },
+        { platform: 'web', vvHeight: 640, innerHeight: 640, barHeight: 56 },
+        { platform: 'tg', tgStable: 700, tgHeight: 400, vvHeight: 400, innerHeight: 800, barHeight: 64, safeBottom: 34 },
+        {}
+    ];
+    for (const metrics of cases) {
+        assert.deepEqual(ny.chatFrame(metrics), ny.columnFrame(metrics));
+        assert.deepEqual(ny.chatFrame(Object.assign({ tgOnly: false }, metrics)), ny.columnFrame(metrics));
+    }
+});
+
+test('страница: новая раскладка Telegram стоит за tgOnly() и стилями html.tg-app', () => {
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /function tgOnly\(\)\{[\s\S]*?nyChat\.isTgOnly\(\{ tg: !!w, initData: w && w\.initData, vk: isVk\(\) \|\| inVkApp\(\) \}\)/);
+    assert.match(page, /function pinChatBar\(\)\{\n  if \(tgOnly\(\)\) \{ pinTgFrame\(\); return; \}/);
+    assert.match(page, /function pinSupportBar\(\)\{\n  if \(tgOnly\(\)\) \{ pinTgFrame\(\); return; \}/);
+    assert.match(page, /function tgBoot\(\)\{\n  if \(window\.__tgBoot \|\| !tgOnly\(\)\) return;/);
+    assert.match(page, /isVersionAtLeast\('7\.7'\)\) w\.disableVerticalSwipes\(\)/);
+    const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
+    const tgRules = css.split('\n').filter(line => /tg-(app|keys|lock|h|top|tab|safe)/.test(line));
+    assert.ok(tgRules.length >= 10);
+    for (const line of tgRules) assert.match(line, /^html\.tg-app/);
+    assert.match(page, /<script src="https:\/\/telegram\.org\/js\/telegram-web-app\.js" defer><\/script>/);
+});
