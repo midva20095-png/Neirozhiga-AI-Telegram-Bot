@@ -255,7 +255,7 @@ test('клавиатура, память фото, копирование, ша�
     assert.match(page, /visualViewport/);
     assert.match(page, /safe-area-inset-bottom/);
     assert.match(page, /interactive-widget=resizes-content/);
-    assert.match(page, /nyChat\.keyboardFrame/);
+    assert.match(page, /nyChat\.columnFrame/);
     assert.match(page, /offsetHeight/);
     assert.match(page, /--tab-h/);
     assert.match(page, /clearedComposer/);
@@ -281,7 +281,7 @@ test('клавиатура, память фото, копирование, ша�
     assert.match(tpl, /renderResult\(/);
     assert.match(tpl, /nyChat\.bubble\(/);
     const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
-    assert.match(chat, /settingsLabel/);
+    assert.match(chat, /settingsChipLabel/);
     assert.match(chat, /settingsGap/);
     assert.match(chat, /chatgear/);
     assert.match(chat, /need/);
@@ -599,4 +599,89 @@ test('панель ввода считает кнопку по живому по
     assert.match(page, /'compositionend'/);
     assert.match(page, /addEventListener\(name, onField\)/);
     assert.match(page, /getElementById\('view'\)/);
+});
+
+test('чипы, строка статуса, подсказка и высота колонки', () => {
+    const pro = { key: 'pro', name: 'Чат Pro', kind: 'text', image: 'forbidden', cost: 15 };
+    const wan = { key: 'wan', name: 'Wan', kind: 'video', image: 'optional', ratio: true, aspects: ['16:9'], durations: [5, 10] };
+    assert.equal(ny.modelChipLabel(pro, '15 кр'), 'Чат Pro · 15 кр ▾');
+    assert.equal(ny.settingsChipLabel(pro, {}), '');
+    assert.equal(ny.settingsChipLabel(wan, { aspect: '16:9', duration: 5 }), '⚙ 16:9 · 5 сек');
+    assert.equal(ny.photoLimit(pro), 'без фото');
+    assert.equal(ny.photoLimit(wan), '');
+    assert.equal(ny.photoLimit({ audio: true, image: 'required' }), '');
+    const priced = ny.statusLine({ priceText: 'К списанию 15 кр', model: pro, reason: '' });
+    assert.equal(priced.text, 'К списанию 15 кр · без фото');
+    assert.equal(priced.reason, '');
+    assert.equal(priced.empty, false);
+    const ask = ny.statusLine({ priceText: 'К списанию 15 кр', limit: 'без фото', reason: 'Напишите запрос' });
+    assert.equal(ask.reason, '');
+    assert.equal(ask.text, 'К списанию 15 кр · без фото');
+    const poor = ny.statusLine({ priceText: 'К списанию 15 кр', limit: 'без фото', reason: 'Недостаточно кредитов. На балансе 1, нужно 15.' });
+    assert.match(poor.reason, /Недостаточно кредитов/);
+    const bare = ny.statusLine({ priceText: '', model: null, reason: '' });
+    assert.equal(bare.empty, true);
+    assert.equal(bare.text, '');
+    const optional = ny.statusLine({ priceText: 'К списанию 4 кр', model: { image: 'optional' }, reason: '' });
+    assert.equal(optional.text, 'К списанию 4 кр');
+    assert.equal(optional.text.includes('можно с фото'), false);
+    const fresh = ny.hintOnce('');
+    assert.equal(fresh.show, true);
+    assert.equal(fresh.store, '1');
+    assert.equal(fresh.hideMs, 6000);
+    assert.equal(ny.hintOnce('1').show, false);
+    assert.equal(ny.CHAT_LAYOUT_BY_PLATFORM.vk, 'chat');
+    assert.equal(ny.CHAT_LAYOUT_BY_PLATFORM.tg, 'chat');
+    assert.equal(ny.chatLayout('vk'), 'chat');
+    assert.equal(ny.chatLayout('tg'), 'chat');
+    assert.equal(ny.chatLayout('web'), 'chat');
+    ny.CHAT_LAYOUT_BY_PLATFORM.tg = 'classic';
+    assert.equal(ny.chatLayout('tg'), 'classic');
+    assert.equal(ny.chatLayout('web'), 'chat');
+    ny.CHAT_LAYOUT_BY_PLATFORM.tg = 'chat';
+    const tg = ny.columnFrame({ platform: 'tg', tgStable: 700, tgHeight: 700, vvHeight: 800, innerHeight: 800, barHeight: 64, safeBottom: 34, envSafe: 34 });
+    assert.equal(tg.keyboard, false);
+    assert.equal(tg.height, '700px');
+    assert.equal(tg.source, 'tg');
+    assert.equal(tg.dock, '64px');
+    assert.equal(tg.tabInset, 0);
+    const keyed = ny.columnFrame({ platform: 'tg', tgStable: 700, tgHeight: 400, vvHeight: 400, innerHeight: 800, barHeight: 64 });
+    assert.equal(keyed.keyboard, true);
+    assert.equal(keyed.height, '400px');
+    assert.equal(keyed.dock, '8px');
+    const web = ny.columnFrame({ platform: 'web', vvHeight: 640, innerHeight: 640, offsetTop: 0, barHeight: 56 });
+    assert.equal(web.keyboard, false);
+    assert.equal(web.height, '640px');
+    assert.equal(web.source, 'vv');
+    assert.equal(web.dock, '56px');
+    const lifted = ny.columnFrame({ platform: 'web', vvHeight: 420, innerHeight: 800, offsetTop: 96, barHeight: 56 });
+    assert.equal(lifted.keyboard, true);
+    assert.equal(lifted.height, '420px');
+    assert.equal(lifted.dock, '8px');
+    const css = ny.columnFrame({ platform: 'web' });
+    assert.equal(css.height, '');
+    assert.equal(css.source, 'dvh');
+    assert.equal(css.dock, 'var(--tab-h, 56px)');
+    const inset = ny.columnFrame({ platform: 'tg', tgStable: 700, tgHeight: 700, barHeight: 56, envSafe: 0, safeBottom: 34, contentSafeBottom: 20 });
+    assert.equal(inset.tabInset, 34);
+    assert.equal(inset.dock, '56px');
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /CHAT_LAYOUT_BY_PLATFORM|chatLayout\(/);
+    assert.match(page, /viewportStableHeight/);
+    assert.match(page, /viewportChanged/);
+    assert.match(page, /max-height:50vh/);
+    assert.match(page, /#3a3350/);
+    assert.match(page, /id="composerdbg" hidden/);
+    const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
+    assert.equal(chat.includes('Напишите запрос'), false);
+    const feed = ny.buildFeed({
+        session: [{ id: 'u', role: 'user', prompt: 'ролик', modelName: 'Wan', priceLabel: '20 кр', settings: '16:9 · 5 сек' }],
+        worksReady: true,
+        works: [],
+        limit: 20
+    });
+    const user = feed.find(item => item.kind === 'user');
+    assert.equal(user.caption, 'Wan · 20 кр · 16:9 · 5 сек');
+    assert.equal(user.modelName, 'Wan');
+    assert.match(page, /item\.modelName \|\| item\.caption/);
 });

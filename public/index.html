@@ -538,7 +538,9 @@ a.course-tile{display:flex;flex-direction:column;justify-content:center;text-dec
 .cal button.on{background:linear-gradient(135deg,#7c3aed,#ff2d95);color:#fff;border-color:transparent}
 .cal button i{display:block;font-style:normal;font-size:10px;color:#ffb3e6}
 .cal button.on i{color:#fff}
-body.chat-open{height:100dvh;overflow:hidden}
+body.chat-open{position:relative;height:100dvh;overflow:hidden}
+body.chat-open .tabbar{position:absolute}
+body.chat-open.chat-keys .tabbar{position:fixed}
 body.chat-open .app{height:100dvh;max-height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:0}
 body.chat-open .cover,body.chat-open .bots{display:none}
 body.chat-open #view{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
@@ -554,15 +556,12 @@ body.chat-open #view{flex:1;min-height:0;display:flex;flex-direction:column;over
 .chatstatus{align-self:center;color:var(--mut);font-size:12px;font-weight:700;padding:6px 0}
 .chatjump{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:2;border:0;border-radius:999px;padding:8px 12px;font-weight:800;background:#24163d;color:#fff}
 .chatjump[hidden]{display:none}
-.chatdock{flex:0 0 auto;background:rgba(11,6,20,.96);border-top:1px solid var(--line);padding:8px 0 var(--chat-dock,calc(var(--tab-h, 56px) + env(safe-area-inset-bottom)))}
+.chatdock{flex:0 0 auto;background:rgba(11,6,20,.96);border-top:1px solid var(--line);padding:8px 0 var(--chat-dock,var(--tab-h, 56px))}
 .chathint{margin:0 0 6px;color:var(--mut);font-size:12px;font-weight:700}
-.chatmodel{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:48px;text-align:left;border:1px solid transparent;border-radius:12px;padding:8px 12px;margin:0 0 6px;color:#fff;background:linear-gradient(#1c1233,#1c1233) padding-box,var(--grad) border-box}
-.chatmodel span{flex:1;min-width:0;display:block}
-.chatmodel small{display:block;font-size:11px;font-weight:700;color:var(--mut)}
-.chatmodel b{display:block;font-size:15px;font-weight:800}
-.chatmodel em{display:block;margin-top:1px;font-style:normal;font-size:12px;font-weight:700;color:#d7b0ff}
-.chatmodel i{flex:none;font-style:normal;font-size:18px;line-height:1}
-.chatgear{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#1c1233;color:#fff;border-radius:12px;padding:8px 10px;font-weight:800;margin:0 0 6px}
+.chatrow{display:flex;gap:6px;align-items:center;overflow-x:auto;margin:0 0 6px;-webkit-overflow-scrolling:touch}
+.chatmodel{display:flex;align-items:center;flex:0 1 auto;max-width:100%;height:40px;min-height:0;text-align:left;border:1px solid transparent;border-radius:12px;padding:0 12px;margin:0;color:#fff;background:linear-gradient(#1c1233,#1c1233) padding-box,var(--grad) border-box}
+.chatmodel span{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:800}
+.chatgear{display:flex;align-items:center;flex:0 0 auto;width:auto;height:40px;white-space:nowrap;text-align:left;border:1px solid var(--line);background:#1c1233;color:#fff;border-radius:12px;padding:0 10px;font-weight:800;margin:0}
 .chatfeed .welcome p{margin:0 0 4px}
 .chatfeed .welcome .btn{margin-top:8px}
 .chatmore{align-self:center;border:0;background:transparent;color:var(--mut);font-size:13px;font-weight:800;padding:4px 8px}
@@ -589,9 +588,14 @@ body.sheet-open .chatfeed{overflow:hidden}
 .sheetfail{color:#ff8fb0}
 .sheetreset{margin-top:4px}
 .chatfeed video{width:100%;height:auto;max-height:40vh;object-fit:contain;background:#0b0614;display:block}
-.chatfeed .tile{display:flex;flex-wrap:wrap;align-items:stretch}
+.chatfeed .tile{display:flex;flex-wrap:wrap;align-items:stretch;border:0;background:transparent;border-radius:0}
 .chatfeed .tile > img,.chatfeed .tile > video,.chatfeed .tile > audio,.chatfeed .tile > .cap{flex:1 0 100%;width:100%}
-.chatfeed .tile > video{height:auto;max-height:40vh;object-fit:contain}
+.chatfeed .tile > img,.chatfeed .tile > video{height:auto;border-radius:16px;background:#0b0614}
+.chatfeed .tile > img{max-height:50vh;object-fit:contain}
+.chatfeed .tile > video{max-height:40vh;object-fit:contain}
+.chatfeed .tile > .cap{padding:6px 2px 4px}
+.chatfeed .tile > .cap b{display:none}
+.chatfeed .tile > .cap span{font-size:11px}
 .chatfeed .tile > .dl,.chatfeed .tile > .tochat,.chatfeed .tile > .ch{order:1;flex:1 1 22%;width:auto;min-width:0;min-height:40px;margin:0 4px 8px;border-radius:12px;text-align:center;padding:8px 6px}
 .chatfeed .tile > .dl[data-save],.chatfeed .tile > .dl[data-dl]{background:var(--grad);color:#fff;border:0}
 .chatfeed .tile > .dl[data-open],.chatfeed .tile > .tochat{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}
@@ -609,7 +613,11 @@ body.sheet-open .chatfeed{overflow:hidden}
 .chatbar textarea{min-height:44px;max-height:132px;margin:0;flex:1;resize:none;font-size:16px;line-height:22px}
 .chatclip,.chatsend{position:relative;flex:0 0 auto;width:44px;height:44px;border-radius:14px;border:1px solid var(--line);background:#1c1233;color:#fff;font-weight:800;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .chatsend{background:var(--grad);border:0}
-.chatsend.off,.chatsend:disabled,.chatclip.off{opacity:.45}
+.chatsend.off{background:#3a3350;opacity:1}
+.chatsend:disabled,.chatclip.off{opacity:.45}
+.chatstatusline{margin:6px 0 0;color:var(--mut);font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatstatusline .hot{color:#ffb15a}
+.chatstatusline[hidden]{display:none}
 #composerdbg{margin:0 16px 8px;padding:8px 10px;border-radius:12px;background:#140c24;color:#d7c7ea;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap}
 #composerdbg[hidden]{display:none}
 .chatclip input{position:absolute;inset:0;opacity:0}
@@ -663,7 +671,7 @@ let tab='gen', me=null, cfg=null, templates=[], works=null, worksLoading=false, 
 let cfgReady=false, cfgFailed=false, templatesReady=false, templatesFailed=false, worksFailed=false;
 let cfgJob=null, templatesJob=null;
 let openTpl=null, photoData=null, pickedFormat=null, genPhoto=null, genPhotos=[], genThumbs=[], genVoice=null, genVoiceSeconds=0, draft='', pendingTpl='', pendingPkg='';
-let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatHistShown=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false, chatSheetOpen=false, chatSheetChip='', chatSheetQuery='', chatSheetError='', chatSheetBusy=false, chatSheetTyping=false, chatSheetCaret=0, chatRecent=[], chatRecentLoaded=false, composerCause='';
+let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatHistShown=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false, chatSheetOpen=false, chatSheetChip='', chatSheetQuery='', chatSheetError='', chatSheetBusy=false, chatSheetTyping=false, chatSheetCaret=0, chatRecent=[], chatRecentLoaded=false, composerCause='', hintArmed=false, hintUntil=0;
 let tplKind='', tplTopic='', tplQuery='';
 const TCAT = {image:'Картинки', fix:'Улучшение', chat:'Текст', video:'Видео', audio:'Голос'};
 const TMARK = {image:'🪄', fix:'✨', chat:'✍️', video:'🎬', audio:'🎙'};
@@ -1219,20 +1227,55 @@ function restoreChatScroll(){
 }
 function paintComposerReason(state){
   const dock = document.querySelector('.chatdock');
-  if (!dock || !state) return;
-  let line = document.getElementById('chatreason');
-  if (!state.reason) {
-    if (line) line.remove();
+  if (!dock || !state || !window.nyChat || !nyChat.statusLine) return;
+  let line = document.getElementById('chatline');
+  const view = nyChat.statusLine({
+    priceText: line ? (line.getAttribute('data-price') || '') : '',
+    limit: line ? (line.getAttribute('data-limit') || '') : '',
+    reason: state.reason
+  });
+  if (view.empty) {
+    if (line) {
+      line.hidden = true;
+      line.textContent = '';
+    }
     return;
   }
-  const soft = state.reason === 'Напишите запрос' || state.reason === (window.nyChat && nyChat.WAIT_REASON);
   if (!line) {
     line = document.createElement('p');
-    line.id = 'chatreason';
+    line.id = 'chatline';
+    line.className = 'chatstatusline';
     dock.appendChild(line);
   }
-  line.className = soft ? 'now' : 'err';
-  line.textContent = state.reason;
+  line.hidden = false;
+  line.textContent = '';
+  if (view.text) line.appendChild(document.createTextNode(view.text));
+  if (view.reason) {
+    if (view.text) line.appendChild(document.createTextNode(' · '));
+    const hot = document.createElement('span');
+    hot.className = 'hot';
+    hot.textContent = view.reason;
+    line.appendChild(hot);
+  }
+}
+function viewportDebug(){
+  const tgApp = window.Telegram && Telegram.WebApp;
+  const vv = window.visualViewport;
+  const tabs = document.getElementById('tabs');
+  const safe = tgApp && tgApp.safeAreaInset ? tgApp.safeAreaInset : {};
+  const content = tgApp && tgApp.contentSafeAreaInset ? tgApp.contentSafeAreaInset : {};
+  const tabH = getComputedStyle(document.documentElement).getPropertyValue('--tab-h').trim();
+  return [
+    'innerHeight: ' + window.innerHeight,
+    'visualViewport: ' + (vv ? Math.round(vv.height) : '—'),
+    'viewportHeight: ' + (tgApp && tgApp.viewportHeight != null ? tgApp.viewportHeight : '—'),
+    'viewportStableHeight: ' + (tgApp && tgApp.viewportStableHeight != null ? tgApp.viewportStableHeight : '—'),
+    'safeAreaInset: ' + (safe.bottom != null ? safe.bottom : '—'),
+    'contentSafeAreaInset: ' + (content.bottom != null ? content.bottom : '—'),
+    'tab: ' + (tabs ? tabs.offsetHeight : '—'),
+    '--tab-h: ' + (tabH || '—'),
+    'platform: ' + chatPlatform()
+  ].join('\n');
 }
 function syncComposer(eventName){
   if (!window.nyChat || !nyChat.composerDebug || !chatUiOn() || tab !== 'gen') return null;
@@ -1274,7 +1317,7 @@ function syncComposer(eventName){
   }
   paintComposerReason(next);
   const panel = document.getElementById('composerdbg');
-  if (panel) panel.textContent = info.text;
+  if (panel) panel.textContent = info.text + '\n' + viewportDebug();
   if (box) fitChatPrompt(box);
   return next;
 }
@@ -1430,6 +1473,21 @@ function bindChat(){
     promptBox.addEventListener('blur', pinChatBar);
   }
   watchComposer();
+  if (!window.__hintWatch) {
+    window.__hintWatch = true;
+    document.addEventListener('pointerdown', function(){
+      if (!hintUntil) return;
+      hintUntil = 0;
+      const hint = document.getElementById('chathint');
+      if (hint) hint.remove();
+    });
+    setInterval(function(){
+      if (!hintUntil || Date.now() < hintUntil) return;
+      hintUntil = 0;
+      const hint = document.getElementById('chathint');
+      if (hint) hint.remove();
+    }, 1000);
+  }
   restoreChatScroll();
   syncComposer(composerCause || 'draw');
 }
@@ -5617,10 +5675,16 @@ function modelPicker(cur){
   }
   return html+'</select>';
 }
+function chatPlatform(){
+  if (isVk() || inVkApp()) return 'vk';
+  if (tg()) return 'tg';
+  return 'web';
+}
 function chatUiOn(){
   try {
     var stored = localStorage.getItem('nyClassicChat');
     if (window.nyChat && window.nyChat.classicOn && window.nyChat.classicOn(location.search + location.hash, stored)) return false;
+    if (window.nyChat && window.nyChat.chatLayout && window.nyChat.chatLayout(chatPlatform()) === 'classic') return false;
   } catch (e) {}
   return !!(window.nyChat && window.nyChat.buildFeed && window.nyChat.composerState && window.nyChat.retryDraft && window.nyChat.copyText);
 }
@@ -5787,17 +5851,19 @@ function viewGenChat(){
       return nyChat.bubble('them', '<div class="welcome">'+steps+'<div class="quickchips">'+quick+'</div><button type="button" class="btn" id="chatwelcome">Выбрать модель</button></div>');
     }
     if (item.kind === 'user') return userBubble(item);
-    if (item.kind === 'file') return nyChat.bubble('them', workCard(item.work));
+    if (item.kind === 'file') return workCard(item.work, 'chat');
     if (item.kind === 'wait') return nyChat.bubble('them', (item.mode === 'percent' || genJobActive()) ? genWaitBlock() : syncWaitHtml(item.line));
     if (item.kind === 'error') return nyChat.bubble('them', '<p class="err">'+esc(item.text)+'</p><button type="button" class="btn ghost" data-chatretry="'+esc(item.id)+'">Повторить</button>');
     return sessionResultHtml(item);
   }).join('');
   const jump = '<button type="button" class="chatjump" id="chatjump"'+(nyChat.jumpVisible(chatStick, chatUnseen) ? '' : ' hidden')+'>Новые сообщения ↓</button>';
   const priceBit = m && m.audio && !genVoiceSeconds ? costLabel(m) : (price + ' кр');
-  const charge = m ? (m.audio && !genVoiceSeconds ? esc(costLabel(m)) : ('К списанию: <b>'+price+' кр</b>')) : '';
-  const gearLabel = nyChat.settingsLabel(m, picks);
-  const gear = nyChat.hasSettings(m)
-    ? '<button type="button" id="chatgear" class="chatgear'+(nyChat.settingsGap(m, picks) ? ' need' : '')+'">⚙'+(gearLabel ? ' '+esc(gearLabel) : '')+'</button>'
+  const priceText = m ? ('К списанию ' + priceBit) : '';
+  const limitText = nyChat.photoLimit(m);
+  const line = nyChat.statusLine({ priceText: priceText, limit: limitText, reason: gate.reason });
+  const gearLabel = nyChat.settingsChipLabel(m, picks);
+  const gear = gearLabel
+    ? '<button type="button" id="chatgear" class="chatgear'+(nyChat.settingsGap(m, picks) ? ' need' : '')+'">'+esc(gearLabel)+'</button>'
     : '';
   let opts = '';
   if (m && m.qualities && m.qualities.length > 1) opts += '<div class="hint">Режим</div>'+chips(m.qualities, pickedQuality, 'q');
@@ -5806,9 +5872,15 @@ function viewGenChat(){
   const optsBox = gear ? '<div id="chatopts"'+(chatOptsOpen ? '' : ' hidden')+'>'+opts+'</div>' : '';
   let hintStored = '';
   try { hintStored = localStorage.getItem(nyChat.MODEL_HINT_KEY) || ''; } catch (e) { hintStored = ''; }
-  const modelHint = nyChat.modelHintOn(hintStored) ? '<p class="chathint">'+esc(nyChat.MODEL_HINT)+'</p>' : '';
+  const hintState = nyChat.hintOnce(hintStored);
+  if (hintState.show && !hintArmed) {
+    hintArmed = true;
+    hintUntil = Date.now() + hintState.hideMs;
+    try { localStorage.setItem(nyChat.MODEL_HINT_KEY, hintState.store); } catch (e) {}
+  }
+  const modelHint = (hintArmed && Date.now() < hintUntil) ? '<p class="chathint" id="chathint">'+esc(nyChat.MODEL_HINT)+'</p>' : '';
   const sheetGate = nyChat.sheetGate({ jobActive: genJobActive(), busy: busy });
-  const modelFace = '<span><small>Модель</small><b>'+esc(m ? m.name : 'Модель')+'</b><em>'+esc(priceBit)+'</em></span><i aria-hidden="true">▾</i>';
+  const modelFace = '<span>'+esc(nyChat.modelChipLabel(m, priceBit))+'</span>';
   const sheet = chatSheetOpen ? modelSheetHtml(cur) : '';
   const clip = gate.clipEnabled
     ? '<label class="chatclip" aria-label="Прикрепить фото">📎<input id="genfile" type="file" accept="image/*"'+(m && m.audio ? '' : ' multiple')+'></label>'
@@ -5822,28 +5894,37 @@ function viewGenChat(){
   const voice = m && m.audio
     ? '<label class="filebtn">'+(genVoiceSeconds ? ('Голосовое прикреплено, '+genVoiceSeconds+' сек — заменить') : 'Прикрепить голосовое')+'<input id="genvoice" type="file" accept=".ogg,.mp3,.m4a,.wav,.flac,audio/ogg,audio/mpeg,audio/mp4,audio/wav,audio/flac"></label><div class="hint">Цена считается по длине голосового. Прикрепите фото и запись голоса.</div>'
     : '';
-  const reasonSoft = gate.reason === 'Напишите запрос' || gate.reason === nyChat.WAIT_REASON;
-  const reason = gate.reason ? '<p class="'+(reasonSoft ? 'now' : 'err')+'" id="chatreason">'+esc(gate.reason)+'</p>' : '';
   const topUp = gate.lack && !genJobActive() && !busy ? '<button class="btn ghost" id="goTop" type="button">Пополнить</button>' : '';
-  const clipNote = gate.clipEnabled ? '' : '<p class="hint">'+esc(gate.clipReason)+'</p>';
+  const status = line.empty ? '' : ('<p class="chatstatusline" id="chatline" data-price="'+esc(priceText)+'" data-limit="'+esc(limitText)+'">'+esc(line.text)+(line.reason ? ((line.text ? ' · ' : '')+'<span class="hot">'+esc(line.reason)+'</span>') : '')+'</p>');
   return '<div class="chatcol"><div class="chatfeedwrap"><div class="chatfeed" id="chatfeed">'+feed+'</div>'+jump+'</div><div class="chatdock">'+
-    modelHint+'<button type="button" class="chatmodel" id="chatmodel"'+(sheetGate.canOpen ? '' : ' disabled')+'>'+modelFace+'</button>'+
-    gear+optsBox+
+    modelHint+'<div class="chatrow"><button type="button" class="chatmodel" id="chatmodel"'+(sheetGate.canOpen ? '' : ' disabled')+'>'+modelFace+'</button>'+
+    gear+'</div>'+optsBox+
     '<div class="chatbar">'+clip+
     '<textarea id="prompt" rows="1" placeholder="Опишите, что сгенерировать">'+esc(draft)+'</textarea>'+
     '<button type="button" class="chatsend'+(gate.canSend ? '' : ' off')+'" id="go" aria-disabled="'+(gate.canSend ? 'false' : 'true')+'" aria-label="Отправить">➤</button></div>'+
     (previews ? '<div class="chatpre">'+previews+'</div>' : '')+
-    voice+clipNote+(charge ? '<div class="now">'+charge+'</div>' : '')+reason+topUp+'</div></div>'+sheet;
+    voice+status+topUp+'</div></div>'+sheet;
 }
 function userBubble(item){
   const shots = (item.thumbs || []).map(function(src){
     const safe = safeSrc(src);
     return safe ? '<img class="preview" src="'+safe+'" alt="">' : '';
   }).join('');
-  return nyChat.bubble('me', esc(item.text || '')+(shots ? '<div class="shots">'+shots+'</div>' : '')+(item.caption ? '<span class="cap">'+esc(item.caption)+'</span>' : ''));
+  const name = item.modelName || item.caption || '';
+  return nyChat.bubble('me', esc(item.text || '')+(shots ? '<div class="shots">'+shots+'</div>' : '')+(name ? '<span class="cap">'+esc(name)+'</span>' : ''));
 }
 function sessionResultHtml(item){
   const data = item.result || {};
+  if (data.workId && (data.type === 'image' || data.type === 'video' || data.type === 'audio')) {
+    return workCard({
+      id: data.workId,
+      kind: data.type,
+      model: data.modelName || '',
+      prompt: data.prompt || '',
+      created_at: data.created_at,
+      shared: data.shared
+    }, 'chat');
+  }
   let html = renderResult(data);
   if (nyChat.needsCopy(data)) html += '<button type="button" class="btn ghost" data-chatcopy="'+esc(item.id)+'">Копировать</button>';
   return nyChat.bubble('them', html);
@@ -5975,7 +6056,7 @@ function ensureWorks(force){
     .catch(function(){ if (!works) works = []; worksFailed = true; })
     .finally(function(){ worksLoading = false; if (tab==='hist' || tab==='gen') draw(); });
 }
-function workCard(w){
+function workCard(w, mode){
   const kind = w.kind || 'image';
   const mobile = vkMobileHere();
   const ios = mobile && window.nySave && nySave.isIosClient(currentVkPlatform(), navigator.userAgent);
@@ -5986,6 +6067,9 @@ function workCard(w){
       : '<img data-work="'+w.id+'" alt="">';
   const when = w.created_at ? new Date(w.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
   const cap = (w.prompt||'').slice(0, 80);
+  const capHtml = mode === 'chat'
+    ? '<div class="cap"><span>'+esc((w.model||'Работа')+(when ? ' · '+when : ''))+'</span></div>'
+    : '<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>';
   const hint = mobile && window.nySave ? nySave.workHint(kind, ios) : '';
   const actions = mobile
     ? '<button type="button" class="dl" data-save="'+w.id+'" data-kind="'+esc(kind)+'">Сохранить</button>'+
@@ -5994,7 +6078,7 @@ function workCard(w){
       '<p class="savehint">'+esc(hint)+'</p><p class="savestate"></p>'
     : '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>';
   const mark = mobile && ios && kind !== 'video' && kind !== 'audio' ? ' data-iosimage="1"' : '';
-  return '<div class="tile" data-workid="'+w.id+'" data-kind="'+esc(kind)+'"'+mark+'>'+media+'<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>'+
+  return '<div class="tile" data-workid="'+w.id+'" data-kind="'+esc(kind)+'"'+mark+'>'+media+capHtml+
     actions+
     '<button type="button" class="ch" data-ch="'+w.id+'"'+(w.shared?' disabled':'')+'>'+(w.shared?'Уже в канале':'В канал')+'</button></div>';
 }
@@ -8035,43 +8119,72 @@ function startSupportWatch(){
   watchChatViewport();
 }
 function watchChatViewport(){
-  if (window.__chatVv || !window.visualViewport) return;
+  if (window.__chatVv) return;
   window.__chatVv = true;
-  window.visualViewport.addEventListener('resize', pinChatBar);
-  window.visualViewport.addEventListener('scroll', pinChatBar);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', pinChatBar);
+    window.visualViewport.addEventListener('scroll', pinChatBar);
+  }
+  const tgApp = window.Telegram && Telegram.WebApp;
+  if (tgApp && tgApp.onEvent) {
+    try { tgApp.onEvent('viewportChanged', pinChatBar); } catch (e) {}
+  }
 }
 function pinChatBar(){
   const app = document.querySelector('.app');
-  if (!app || !window.nyChat || !nyChat.keyboardFrame) return;
+  if (!app || !window.nyChat || !nyChat.columnFrame) return;
   const tabs = document.getElementById('tabs');
+  const tgApp = window.Telegram && Telegram.WebApp;
+  const vv = window.visualViewport;
+  const pad = tabs ? (parseFloat(getComputedStyle(tabs).paddingBottom) || 0) : 0;
+  const envSafe = Math.max(0, pad - 8);
+  const metrics = {
+    platform: chatPlatform(),
+    tgStable: tgApp && tgApp.viewportStableHeight,
+    tgHeight: tgApp && tgApp.viewportHeight,
+    vvHeight: vv && vv.height,
+    offsetTop: vv && vv.offsetTop,
+    innerHeight: window.innerHeight,
+    envSafe: envSafe,
+    safeBottom: tgApp && tgApp.safeAreaInset && tgApp.safeAreaInset.bottom,
+    contentSafeBottom: tgApp && tgApp.contentSafeAreaInset && tgApp.contentSafeAreaInset.bottom
+  };
+  const probe = nyChat.columnFrame(metrics);
+  if (tabs && probe.tabInset && envSafe < 1) tabs.style.paddingBottom = (8 + probe.tabInset) + 'px';
   const barHeight = tabs ? tabs.offsetHeight : 0;
   if (barHeight) document.documentElement.style.setProperty('--tab-h', barHeight + 'px');
   const sheetBox = document.getElementById('modelsheet');
-  if (sheetBox && window.visualViewport) sheetBox.style.maxHeight = nyChat.sheetFrame({ vvHeight: window.visualViewport.height }).maxHeight;
-  const open = document.body.classList.contains('chat-open') && !!window.visualViewport;
-  const frame = nyChat.keyboardFrame(open ? {
-    open: true,
-    vvHeight: window.visualViewport.height,
-    offsetTop: window.visualViewport.offsetTop,
-    innerHeight: window.innerHeight,
-    barHeight: barHeight
-  } : { open: false, barHeight: barHeight });
-  if (!open || !frame.height) {
+  if (sheetBox && vv && nyChat.sheetFrame) sheetBox.style.maxHeight = nyChat.sheetFrame({ vvHeight: vv.height }).maxHeight;
+  const open = document.body.classList.contains('chat-open');
+  if (!open) {
     if (!document.body.classList.contains('sup-open')) {
       app.style.height = '';
       app.style.transform = '';
+      document.body.style.height = '';
+      document.body.style.overflow = '';
       document.documentElement.style.overflow = '';
       document.documentElement.style.height = '';
       document.documentElement.style.removeProperty('--chat-dock');
     }
+    document.body.classList.remove('chat-keys');
     return;
   }
-  app.style.height = frame.height;
-  app.style.transform = frame.transform;
+  const frame = nyChat.columnFrame(Object.assign({}, metrics, { barHeight: barHeight }));
+  document.body.classList.toggle('chat-keys', !!frame.keyboard);
+  if (frame.dock) document.documentElement.style.setProperty('--chat-dock', frame.dock);
+  if (!frame.height) {
+    app.style.height = '';
+    document.body.style.height = '';
+    document.documentElement.style.height = '';
+    return;
+  }
+  document.documentElement.style.height = frame.height;
   document.documentElement.style.overflow = 'hidden';
-  document.documentElement.style.height = '100dvh';
-  document.documentElement.style.setProperty('--chat-dock', frame.dock);
-  if ((window.scrollX || window.scrollY) && frame.scrollTop === 0) window.scrollTo(0, 0);
+  document.body.style.height = frame.height;
+  document.body.style.overflow = 'hidden';
+  app.style.height = frame.height;
+  app.style.transform = '';
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
 }
 function pinSupportBar(){
   const app = document.querySelector('.app');

@@ -185,6 +185,7 @@
                 source: 'session',
                 id: row.id,
                 text: row.prompt || '',
+                modelName: row.modelName || '',
                 caption: sessionCaption(row.modelName, row.priceLabel, row.settings),
                 thumbs: limitPhotos(row.thumbs || []),
                 retry: false,
@@ -718,6 +719,93 @@
         };
     }
 
+    var CHAT_LAYOUT_BY_PLATFORM = { vk: 'chat', tg: 'chat' };
+    var HINT_MS = 6000;
+
+    function chatLayout(platform) {
+        if (platform !== 'vk' && platform !== 'tg') return 'chat';
+        return CHAT_LAYOUT_BY_PLATFORM[platform] === 'classic' ? 'classic' : 'chat';
+    }
+
+    function modelChipLabel(model, price) {
+        var name = model && model.name ? String(model.name) : 'Модель';
+        var cost = price == null || price === '' ? '' : String(price);
+        return cost ? (name + ' · ' + cost + ' ▾') : (name + ' ▾');
+    }
+
+    function settingsChipLabel(model, picks) {
+        if (!hasSettings(model)) return '';
+        var label = settingsLabel(model, picks);
+        return label ? ('⚙ ' + label) : '⚙';
+    }
+
+    function photoLimit(model) {
+        if (!model || model.audio) return '';
+        if (model.image === 'optional' || model.image === 'required') return '';
+        return 'без фото';
+    }
+
+    function statusLine(input) {
+        input = input || {};
+        var parts = [];
+        if (input.priceText) parts.push(String(input.priceText));
+        var limit = input.limit != null ? String(input.limit) : photoLimit(input.model);
+        if (limit) parts.push(limit);
+        var reason = input.reason && input.reason !== 'Напишите запрос' ? String(input.reason) : '';
+        return {
+            text: parts.join(' · '),
+            reason: reason,
+            empty: !parts.length && !reason
+        };
+    }
+
+    function hintOnce(stored) {
+        var seen = String(stored == null ? '' : stored) === '1';
+        return { show: !seen, store: '1', hideMs: HINT_MS };
+    }
+
+    function columnFrame(metrics) {
+        metrics = metrics || {};
+        var platform = metrics.platform || '';
+        var tgStable = Number(metrics.tgStable);
+        var tgHeight = Number(metrics.tgHeight);
+        var vv = Number(metrics.vvHeight);
+        var inner = Number(metrics.innerHeight) || 0;
+        var offsetTop = Number(metrics.offsetTop) || 0;
+        var bar = Number(metrics.barHeight);
+        var measured = Number.isFinite(bar) && bar > 0 ? Math.round(bar) : 0;
+        var envSafe = Number(metrics.envSafe) || 0;
+        var inset = Math.max(Number(metrics.safeBottom) || 0, Number(metrics.contentSafeBottom) || 0);
+        var tabInset = envSafe > 0 ? 0 : Math.max(0, Math.round(inset));
+        var stable = Number.isFinite(tgStable) && tgStable > 0;
+        var live = Number.isFinite(tgHeight) && tgHeight > 0;
+        var keyboard = false;
+        if (stable && live && tgStable - tgHeight > 80) keyboard = true;
+        else if (Number.isFinite(vv) && vv > 0 && inner - vv - offsetTop > 80) keyboard = true;
+        var height = 0;
+        var source = 'dvh';
+        if (keyboard && platform === 'tg' && live) {
+            height = Math.round(tgHeight);
+            source = 'tg';
+        } else if (keyboard && Number.isFinite(vv) && vv > 0) {
+            height = Math.round(vv);
+            source = 'vv';
+        } else if (platform === 'tg' && stable) {
+            height = Math.round(tgStable);
+            source = 'tg';
+        } else if (Number.isFinite(vv) && vv > 0) {
+            height = Math.round(vv);
+            source = 'vv';
+        }
+        return {
+            height: height ? (height + 'px') : '',
+            source: source,
+            keyboard: keyboard,
+            dock: keyboard ? '8px' : (measured ? (measured + 'px') : 'var(--tab-h, 56px)'),
+            tabInset: tabInset
+        };
+    }
+
     return {
         PHOTO_CAP: PHOTO_CAP,
         THUMB_EDGE: THUMB_EDGE,
@@ -779,6 +867,15 @@
         composerEventPlan: composerEventPlan,
         syncComposer: syncComposer,
         composerPress: composerPress,
-        composerDebug: composerDebug
+        composerDebug: composerDebug,
+        CHAT_LAYOUT_BY_PLATFORM: CHAT_LAYOUT_BY_PLATFORM,
+        HINT_MS: HINT_MS,
+        chatLayout: chatLayout,
+        modelChipLabel: modelChipLabel,
+        settingsChipLabel: settingsChipLabel,
+        photoLimit: photoLimit,
+        statusLine: statusLine,
+        hintOnce: hintOnce,
+        columnFrame: columnFrame
     };
 });
