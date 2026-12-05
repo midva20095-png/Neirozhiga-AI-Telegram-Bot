@@ -406,3 +406,93 @@ test('без nyChat экран чата остаётся прежней форм
         global.window = previous;
     }
 });
+
+test('панель ввода считает кнопку по живому полю', () => {
+    const pro = { key: 'pro', name: 'Чат Pro', kind: 'text', image: 'forbidden', cost: 15 };
+    const field = { value: '' };
+    const base = { model: pro, price: 15, balance: 239, photos: [] };
+    const empty = ny.syncComposer(Object.assign({ field: field, draft: '', event: 'input' }, base));
+    assert.equal(empty.canSend, false);
+    assert.equal(empty.reason, 'Напишите запрос');
+    field.value = 'Как твои дела';
+    const typed = ny.syncComposer(Object.assign({ field: field, draft: '', event: 'input' }, base));
+    assert.equal(typed.canSend, true);
+    assert.equal(typed.reason, '');
+    assert.equal(typed.prompt, 'Как твои дела');
+    field.value = '';
+    const cleared = ny.syncComposer(Object.assign({ field: field, draft: 'Как твои дела', event: 'input' }, base));
+    assert.equal(cleared.canSend, false);
+    assert.equal(cleared.reason, 'Напишите запрос');
+    field.value = 'Как твои дела';
+    const programmed = ny.syncComposer(Object.assign({ field: field, draft: '', event: 'draft' }, base));
+    assert.equal(programmed.canSend, true);
+    assert.notEqual(programmed.reason, 'Напишите запрос');
+    const other = { key: 'flash', name: 'Флеш', kind: 'text', image: 'forbidden', cost: 4 };
+    const moved = ny.syncComposer({
+        field: field,
+        draft: programmed.prompt,
+        model: other,
+        price: 4,
+        balance: 239,
+        photos: [],
+        event: 'model'
+    });
+    assert.equal(moved.prompt, 'Как твои дела');
+    assert.equal(moved.canSend, true);
+    const running = ny.syncComposer(Object.assign({ field: field, draft: field.value, busy: true, jobActive: true, event: 'job' }, base));
+    assert.equal(running.canSend, false);
+    assert.equal(running.reason, 'Идёт генерация, подождите');
+    const done = ny.syncComposer(Object.assign({ field: field, draft: field.value, busy: false, jobActive: false, event: 'job' }, base));
+    assert.equal(done.canSend, true);
+    assert.equal(done.prompt, 'Как твои дела');
+    field.value = 'вставлено';
+    const pasted = ny.syncComposer(Object.assign({ field: field, draft: '', event: 'paste' }, base));
+    assert.equal(pasted.canSend, true);
+    assert.equal(ny.composerEventPlan('paste').sync, true);
+    assert.equal(ny.composerEventPlan('paste').delay, 0);
+    field.value = 'диктовка';
+    const composed = ny.syncComposer(Object.assign({ field: field, draft: '', event: 'compositionend' }, base));
+    assert.equal(composed.canSend, true);
+    assert.equal(ny.composerEventPlan('compositionend').sync, true);
+    assert.equal(ny.composerEventPlan('keyup').sync, true);
+    const poor = ny.syncComposer({ field: { value: 'Как твои дела' }, draft: 'Как твои дела', model: pro, price: 15, balance: 1, event: 'input' });
+    assert.equal(poor.canSend, false);
+    assert.match(poor.reason, /Недостаточно кредитов/);
+    const press = ny.composerPress({ field: { value: 'Как твои дела' }, draft: '', model: pro, price: 15, balance: 239 });
+    assert.equal(press.send, true);
+    assert.equal(press.state.event, 'click');
+    assert.equal(press.state.reason, '');
+    const debug = ny.composerDebug({
+        field: { value: 'Как твои дела' },
+        draft: '',
+        model: pro,
+        price: 15,
+        balance: 239,
+        photos: [],
+        busy: false,
+        jobStatus: 'нет',
+        event: 'input',
+        time: '09:31:02'
+    });
+    assert.match(debug.text, /textarea: 13/);
+    assert.match(debug.text, /draft: 0/);
+    assert.match(debug.text, /busy: false/);
+    assert.match(debug.text, /задача: нет/);
+    assert.match(debug.text, /фото: 0/);
+    assert.match(debug.text, /баланс: 239/);
+    assert.match(debug.text, /цена: 15/);
+    assert.match(debug.text, /причина: —/);
+    assert.match(debug.text, /sync: 09:31:02/);
+    assert.match(debug.text, /событие: input/);
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
+    assert.match(chat, /aria-disabled/);
+    assert.match(chat, /chatsend/);
+    assert.equal(chat.includes("' disabled'"), false);
+    assert.match(page, /id="composerdbg" hidden/);
+    assert.match(page, /composerEventPlan/);
+    assert.match(page, /'paste'/);
+    assert.match(page, /'compositionend'/);
+    assert.match(page, /addEventListener\(name, onField\)/);
+    assert.match(page, /getElementById\('view'\)/);
+});
