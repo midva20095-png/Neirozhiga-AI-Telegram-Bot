@@ -183,8 +183,8 @@ html = html.replace(/<link href="https:\/\/fonts\.googleapis\.com[^"]*" rel="sty
 const saver = fs.readFileSync(path.join(root, 'save-work.js'), 'utf8');
 if (!html.includes('<script src="/save-work.js"></script>')) throw new Error('В кабинете нет сохранения работ');
 html = html.replace('<script src="/save-work.js"></script>', '<script>\n' + saver + '\n</script>');
-for (const name of ['gen-client.js', 'chat-ui.js']) {
-    const tag = '<script src="/' + name + '"></script>';
+for (const name of ['trades.js', 'gen-client.js', 'chat-ui.js']) {
+    const tag = '<script src="' + (name === 'trades.js' ? '' : '/') + name + '"></script>';
     if (!html.includes(tag)) throw new Error('В кабинете нет скрипта ' + name);
     const code = fs.readFileSync(path.join(root, name), 'utf8');
     if (code.includes('</script')) throw new Error('В ' + name + ' закрывающий тег скрипта');
