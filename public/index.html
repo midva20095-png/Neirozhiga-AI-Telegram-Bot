@@ -672,6 +672,7 @@ let tab='gen', me=null, cfg=null, templates=[], works=null, worksLoading=false, 
 let cfgReady=false, cfgFailed=false, templatesReady=false, templatesFailed=false, worksFailed=false;
 let cfgJob=null, templatesJob=null;
 let openTpl=null, photoData=null, pickedFormat=null, genPhoto=null, genPhotos=[], genThumbs=[], genVoice=null, genVoiceSeconds=0, draft='', pendingTpl='', pendingPkg='';
+const workBlobs={}, workLoads={}, workShape={};
 let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatHistShown=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false, chatSheetOpen=false, chatSheetChip='', chatSheetQuery='', chatSheetError='', chatSheetBusy=false, chatSheetTyping=false, chatSheetCaret=0, chatRecent=[], chatRecentLoaded=false, composerCause='', hintArmed=false, hintUntil=0;
 let tplKind='', tplTopic='', tplQuery='';
 const TCAT = {image:'Картинки', fix:'Улучшение', chat:'Текст', video:'Видео', audio:'Голос'};
@@ -1230,14 +1231,16 @@ function restoreChatScroll(){
     try { box.setSelectionRange(chatCaret, chatCaret); } catch (e) {}
   }
   if (!feed) return;
-  const apply = function(){
-    if (chatStick) feed.scrollTop = feed.scrollHeight;
-    else feed.scrollTop = chatScroll;
-    const jump = document.getElementById('chatjump');
-    if (jump) jump.hidden = !nyChat.jumpVisible(chatStick, chatUnseen);
-  };
-  apply();
-  requestAnimationFrame(apply);
+  applyChatScroll();
+  requestAnimationFrame(applyChatScroll);
+}
+function applyChatScroll(){
+  const feed = document.getElementById('chatfeed');
+  if (!feed) return;
+  if (chatStick) feed.scrollTop = feed.scrollHeight;
+  else feed.scrollTop = chatScroll;
+  const jump = document.getElementById('chatjump');
+  if (jump) jump.hidden = !nyChat.jumpVisible(chatStick, chatUnseen);
 }
 function paintComposerReason(state){
   const dock = document.querySelector('.chatdock');
@@ -1393,6 +1396,12 @@ function watchComposer(){
     });
   }
 }
+function closeChatOpts(){
+  if (!chatOptsOpen) return;
+  chatOptsOpen = false;
+  const box = document.getElementById('chatopts');
+  if (box) box.hidden = true;
+}
 function bindChat(){
   if (!chatUiOn()) return;
   const feed = document.getElementById('chatfeed');
@@ -1407,6 +1416,12 @@ function bindChat(){
     const jump = document.getElementById('chatjump');
     if (jump) jump.hidden = !nyChat.jumpVisible(chatStick, chatUnseen);
   };
+  if (feed) {
+    const keepBottom = function(){ if (chatStick) feed.scrollTop = feed.scrollHeight; };
+    feed.addEventListener('load', keepBottom, true);
+    feed.addEventListener('loadedmetadata', keepBottom, true);
+    feed.addEventListener('click', closeChatOpts);
+  }
   const jump = document.getElementById('chatjump');
   if (jump) jump.onclick = function(){
     chatStick = true;
@@ -1483,6 +1498,7 @@ function bindChat(){
     });
     promptBox.addEventListener('input', function(){ fitChatPrompt(promptBox); });
     promptBox.addEventListener('focus', function(){
+      closeChatOpts();
       pinChatBar();
       requestAnimationFrame(function(){ if (window.scrollY) window.scrollTo(0, 0); });
     });
@@ -6732,12 +6748,35 @@ function bind(){
   document.querySelectorAll('[data-send]').forEach(function(el){ el.onclick = function(){ sendWorkOut(el.dataset.send, el.closest('.tile')); }; });
   document.querySelectorAll('[data-open]').forEach(function(el){ el.onclick = function(){ openWork(el.dataset.open, el.dataset.kind); }; });
   document.querySelectorAll('[data-ch]').forEach(function(el){ el.onclick = function(){ shareWork(el.dataset.ch, el); }; });
-  document.querySelectorAll('[data-work]').forEach(function(el){
-    fetch('/api/works/'+el.dataset.work, {headers: authHeaders()})
-      .then(function(r){ if (!r.ok) throw new Error(); return r.blob(); })
-      .then(function(b){ el.src = URL.createObjectURL(b); })
-      .catch(function(){});
+  document.querySelectorAll('#chatfeed [data-work], #chatfeed video[data-watch]').forEach(function(el){
+    const key = String(el.getAttribute('data-work') || el.getAttribute('data-watch'));
+    if (workShape[key]) el.style.aspectRatio = workShape[key];
+    el.addEventListener(el.tagName === 'VIDEO' ? 'loadedmetadata' : 'load', function(){
+      const w = el.naturalWidth || el.videoWidth;
+      const h = el.naturalHeight || el.videoHeight;
+      if (w && h) workShape[key] = w + ' / ' + h;
+    });
   });
+  document.querySelectorAll('[data-work]').forEach(function(el){
+    const key = String(el.dataset.work);
+    if (workBlobs[key]) { el.src = workBlobs[key]; return; }
+    if (!workLoads[key]) {
+      workLoads[key] = fetch('/api/works/'+key, {headers: authHeaders()})
+        .then(function(r){ if (!r.ok) throw new Error(); return r.blob(); })
+        .then(function(b){
+          workBlobs[key] = URL.createObjectURL(b);
+          const old = Object.keys(workBlobs);
+          if (old.length > 40) { URL.revokeObjectURL(workBlobs[old[0]]); delete workBlobs[old[0]]; }
+          return workBlobs[key];
+        })
+        .finally(function(){ delete workLoads[key]; });
+    }
+    workLoads[key].then(function(url){
+      const live = document.querySelectorAll('[data-work="'+key+'"]');
+      live.forEach(function(node){ node.src = url; });
+    }).catch(function(){});
+  });
+  if (chatUiOn()) applyChatScroll();
   document.querySelectorAll('video[data-watch]').forEach(function(el){
     el.addEventListener('error', function(){
       const tile = el.closest('.tile');
