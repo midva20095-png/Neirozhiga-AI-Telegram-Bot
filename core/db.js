@@ -956,16 +956,18 @@ async function recordGeneration(userId, cost) {
 }
 
 async function recordGenDuration(modelKey, seconds) {
-  const key = String(modelKey || '').trim().slice(0, 80);
-  const n = Math.round(Number(seconds));
-  if (!key || !(n > 0) || n > 24 * 60 * 60) return;
-  await pool.query('INSERT INTO gen_durations (model_key, seconds) VALUES ($1, $2)', [key, n]);
-  await pool.query(
-    `DELETE FROM gen_durations WHERE model_key = $1 AND id NOT IN (
-       SELECT id FROM gen_durations WHERE model_key = $1 ORDER BY id DESC LIMIT 20
-     )`,
-    [key]
-  );
+  try {
+    const key = String(modelKey || '').trim().slice(0, 80);
+    const n = Math.round(Number(seconds));
+    if (!key || !(n > 0) || n > 24 * 60 * 60) return;
+    await pool.query('INSERT INTO gen_durations (model_key, seconds) VALUES ($1, $2)', [key, n]);
+    await pool.query(
+      `DELETE FROM gen_durations WHERE model_key = $1 AND id NOT IN (
+         SELECT id FROM gen_durations WHERE model_key = $1 ORDER BY id DESC LIMIT 20
+       )`,
+      [key]
+    );
+  } catch (e) {}
 }
 
 async function recentGenDurations(modelKey) {

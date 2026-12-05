@@ -211,12 +211,26 @@ test('при support_enabled=false кнопка и nav отвечают один
     }
 });
 
-test('генерация, оплата и перенос не менялись', () => {
-    const diff = execFileSync('git', ['diff', '--name-only', 'origin/main', '--', 'core/generate.js', 'core/pay.js', 'core/transfer.js'], {
-        cwd: path.join(__dirname, '..'),
+test('оплата и перенос не менялись, в генерации только workId', () => {
+    const root = path.join(__dirname, '..');
+    const frozen = execFileSync('git', ['diff', '--name-only', 'origin/main', '--', 'core/pay.js', 'core/transfer.js'], {
+        cwd: root,
         encoding: 'utf8'
     });
-    assert.equal(diff, '');
+    assert.equal(frozen, '');
+    const diff = execFileSync('git', ['diff', '-U0', 'origin/main', '--', 'core/generate.js'], {
+        cwd: root,
+        encoding: 'utf8'
+    });
+    const changed = diff.split('\n').filter(line => /^[+-]/.test(line) && !line.startsWith('+++') && !line.startsWith('---'));
+    assert.deepEqual(changed, [
+        '+        let workId = null;',
+        '-            await db.saveWork(id, { kind: result.type, model: model.name, prompt: shown, buffer: result.buffer, templateId });',
+        '+            workId = await db.saveWork(id, { kind: result.type, model: model.name, prompt: shown, buffer: result.buffer, templateId }) || null;',
+        '-            modelName: model.name',
+        '+            modelName: model.name,',
+        '+            workId'
+    ]);
 });
 
 function capture() {

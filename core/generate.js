@@ -129,9 +129,10 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
         }
         if (!keepModel) await db.setCurrentModel(id, model.key);
         consumed = false;
+        let workId = null;
         try {
             const shown = workLabel != null ? workLabel : prompt;
-            await db.saveWork(id, { kind: result.type, model: model.name, prompt: shown, buffer: result.buffer, templateId });
+            workId = await db.saveWork(id, { kind: result.type, model: model.name, prompt: shown, buffer: result.buffer, templateId }) || null;
             if (result.type === 'audio' && Array.isArray(result.extra)) {
                 for (const buf of result.extra) {
                     await db.saveWork(id, { kind: 'audio', model: model.name, prompt: shown, buffer: buf, templateId });
@@ -149,7 +150,8 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             cost,
             balance,
             model: model.key,
-            modelName: model.name
+            modelName: model.name,
+            workId
         };
     } catch (e) {
         if (consumed) {
