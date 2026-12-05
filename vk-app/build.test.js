@@ -41,6 +41,17 @@ test('приложение ВК остаётся на своём адресе и
     const initAt = html.indexOf('VKWebAppInit');
     const appAt = html.indexOf('function downloadWork');
     assert.ok(initAt > 0 && appAt > initAt);
+    const local = [...html.matchAll(/<script src="([^"]+)"/g)].map(item => item[1]).filter(src => !/^https?:\/\//.test(src));
+    assert.equal(local.includes('/gen-client.js'), false);
+    assert.equal(local.includes('/chat-ui.js'), false);
+    assert.equal(local.includes('/save-work.js'), false);
+    assert.equal(local.includes('trades.js'), false);
+    for (const name of ['trades.js', 'gen-client.js', 'chat-ui.js', 'save-work.js']) {
+        const code = fs.readFileSync(path.join(__dirname, '../public', name), 'utf8');
+        assert.equal(html.includes(code), true, name);
+    }
+    assert.equal(html.includes('root.nyChat = api'), true);
+    assert.equal(html.indexOf('window.__nyApi') < html.indexOf('root.nyChat = api'), true);
     const parts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(item => item[1]);
     assert.ok(parts.length >= 3);
     parts.forEach(part => { new Function(part); });
