@@ -646,6 +646,78 @@
         return { query: '', chip: state.chip || '' };
     }
 
+    var COMPOSER_EVENTS = {
+        input: -1,
+        change: -1,
+        keyup: -1,
+        paste: 0,
+        compositionend: -1,
+        focus: -1,
+        blur: -1
+    };
+
+    function composerEventPlan(name) {
+        if (!Object.prototype.hasOwnProperty.call(COMPOSER_EVENTS, name)) return { sync: false, delay: -1 };
+        return { sync: true, delay: COMPOSER_EVENTS[name] };
+    }
+
+    function syncComposer(input) {
+        input = input || {};
+        var field = input.field || {};
+        var prompt = field.value != null ? String(field.value) : String(input.draft || '');
+        var state = composerState({
+            model: input.model,
+            prompt: prompt,
+            photos: input.photos,
+            voiceSeconds: input.voiceSeconds,
+            price: input.price,
+            balance: input.balance,
+            jobActive: !!input.jobActive,
+            busy: !!input.busy,
+            picks: input.picks
+        });
+        var reason = state.reason;
+        if (String(prompt).trim() && reason === 'Напишите запрос') reason = '';
+        return {
+            prompt: prompt,
+            draft: prompt,
+            canSend: !reason,
+            reason: reason,
+            ariaDisabled: !!reason,
+            fieldLength: prompt.length,
+            draftLength: String(input.draft || '').length,
+            event: input.event || '',
+            at: Number(input.at) || 0
+        };
+    }
+
+    function composerPress(input) {
+        var next = syncComposer(Object.assign({}, input || {}, { event: (input && input.event) || 'click' }));
+        return { send: next.canSend, state: next };
+    }
+
+    function composerDebug(input) {
+        input = input || {};
+        var next = syncComposer(input);
+        var have = Number(input.balance);
+        var job = input.jobStatus ? String(input.jobStatus) : (input.jobActive ? 'идёт' : 'нет');
+        return {
+            state: next,
+            text: [
+                'textarea: ' + next.fieldLength,
+                'draft: ' + next.draftLength,
+                'busy: ' + !!input.busy,
+                'задача: ' + job,
+                'фото: ' + ((input.photos || []).length),
+                'баланс: ' + (Number.isFinite(have) ? String(have) : '—'),
+                'цена: ' + (Number(input.price) || 0),
+                'причина: ' + (next.reason || '—'),
+                'sync: ' + String(input.time || ''),
+                'событие: ' + (next.event || '—')
+            ].join('\n')
+        };
+    }
+
     return {
         PHOTO_CAP: PHOTO_CAP,
         THUMB_EDGE: THUMB_EDGE,
@@ -703,6 +775,10 @@
         applyModelPick: applyModelPick,
         composerAfterModel: composerAfterModel,
         sheetFrame: sheetFrame,
-        resetSheetQuery: resetSheetQuery
+        resetSheetQuery: resetSheetQuery,
+        composerEventPlan: composerEventPlan,
+        syncComposer: syncComposer,
+        composerPress: composerPress,
+        composerDebug: composerDebug
     };
 });
