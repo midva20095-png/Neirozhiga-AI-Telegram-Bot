@@ -1206,6 +1206,95 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+const FILE_SEND_MS = 5 * 60 * 1000;
+
+function communityByToken(token) {
+    const list = typeof communityList === 'function' ? communityList() : [];
+    if (!Array.isArray(list)) return null;
+    for (let i = 0; i < list.length; i++) {
+        if (list[i] && list[i].token === token) return list[i];
+    }
+    return null;
+}
+
+function uploadHttpStatus(error) {
+    return Number(error && error.response && error.response.status) || 0;
+}
+
+function retryUpload(error) {
+    const status = uploadHttpStatus(error);
+    return status === 502 || status === 503 || status === 504;
+}
+
+function videoSaveDenied(error) {
+    const code = Number(error && error.code);
+    return code === 5 || code === 15 || code === 27 || code === 28;
+}
+
+function callNote(error) {
+    if (!error || error.code == null || error.code === '') return '';
+    if (typeof error.code === 'string' && !/^\d+$/.test(error.code)) return '';
+    if (typeof error.code !== 'number' && typeof error.code !== 'string') return '';
+    const text = error.message ? String(error.message) : '';
+    return '[' + error.code + ']' + (text ? ' ' + text : '');
+}
+
+function missHead(token, peerId) {
+    const group = communityByToken(token);
+    const id = group && group.id ? String(group.id) : '';
+    const peer = peerId != null && peerId !== '' ? 'peer ' + peerId : '';
+    const who = [id, peer].filter(Boolean).join(' ');
+    return who ? 'ВК ' + who : 'ВК';
+}
+
+function noteFileMiss(token, peerId, step, error) {
+    if (error && error.logged) return;
+    const parts = ['шаг ' + step];
+    const status = uploadHttpStatus(error);
+    if (status) parts.push('HTTP ' + status);
+    const api = callNote(error);
+    if (api) parts.push(api);
+    console.error(missHead(token, peerId) + ': файл в чат не ушёл: ' + parts.join(', '));
+    if (error && typeof error === 'object') error.logged = true;
+}
+
+function noteVideoRefuse(token, peerId, error) {
+    const api = callNote(error);
+    console.error(missHead(token, peerId) + ': не вставил видео: шаг video.save' + (api ? ', ' + api : ''));
+    if (error && typeof error === 'object') error.logged = true;
+}
+
+async function postFileAttempts(url, field, file, timeoutMs, deadline) {
+    const own = Number(timeoutMs) > 0 ? Number(timeoutMs) : 60000;
+    let last = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        const left = deadline ? deadline - Date.now() : own;
+        if (deadline && left <= 0) {
+            if (last && typeof last === 'object') last.deadlineSpent = true;
+            if (last) throw last;
+            break;
+        }
+        const timeout = deadline ? Math.min(own, left) : own;
+        try {
+            return await postFile(url, field, file, timeout);
+        } catch (error) {
+            last = error;
+            if (attempt >= 3 || !retryUpload(error)) {
+                if (attempt >= 3 && error && typeof error === 'object') error.uploadsExhausted = true;
+                throw error;
+            }
+            const pause = attempt * 1000;
+            if (deadline && Date.now() + pause >= deadline) {
+                if (error && typeof error === 'object') error.deadlineSpent = true;
+                throw error;
+            }
+            await sleep(pause);
+        }
+    }
+    if (last) throw last;
+    throw new Error('vk upload');
+}
+
 async function postUpload(url, field, file) {
     const form = new FormData();
     form.append(field, file.buffer, { filename: file.filename, contentType: file.type });
@@ -1321,57 +1410,63 @@ function mediaFile(kind, buffer) {
     return null;
 }
 
-async function uploadMessageVideo(token, file) {
+async function uploadMessageVideo(token, file, deadline) {
     const group = (typeof communityList === 'function' ? communityList() : []).find(item => item && item.token === token);
     const params = { name: 'НейроЯга', is_private: 1, wallpost: 0 };
     if (group && group.id) params.group_id = String(group.id);
     const saved = await call(token, 'video.save', params);
     if (!saved || !saved.upload_url || saved.video_id == null || saved.owner_id == null) throw new Error('vk video');
-    await postFile(saved.upload_url, 'video_file', file, 180000);
+    await postFileAttempts(saved.upload_url, 'video_file', file, 180000, deadline);
     const key = saved.access_key ? `_${saved.access_key}` : '';
     return `video${saved.owner_id}_${saved.video_id}${key}`;
 }
 
-async function sendDoc(token, peerId, file, caption, title) {
+async function sendDoc(token, peerId, file, caption, title, deadline) {
+    const limit = deadline || (Date.now() + FILE_SEND_MS);
+    let step = 'docs.getMessagesUploadServer';
     try {
         const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' });
         const wait = String(file && file.type || '').startsWith('video/') ? 180000 : 60000;
-        const uploaded = await postFile(server.upload_url, 'file', file, wait);
+        step = 'postFile';
+        const uploaded = await postFileAttempts(server.upload_url, 'file', file, wait, limit);
+        step = 'docs.save';
         const saved = await call(token, 'docs.save', { file: uploaded.file, title: title || file.title || 'Картинка' });
         const doc = saved && (saved.doc || saved);
         if (!doc || doc.id == null || doc.owner_id == null) throw new Error('vk doc');
+        step = 'messages.send';
         await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`);
     } catch (error) {
-        const code = error && error.code != null && error.code !== '' ? error.code : '';
-        const message = error && error.message ? error.message : '';
-        const group = (typeof communityList === 'function' ? communityList() : []).find(item => item && item.token === token);
-        const who = group && group.id ? ` ${group.id}` : '';
-        console.error(`ВК${who}: файл в чат не ушёл: [${code}] ${message}`);
+        noteFileMiss(token, peerId, step, error);
         throw error;
     }
 }
 
 let videoSaveRefusedNoted = false;
+const videoSaveBlocked = new Set();
 
-async function sendMedia(token, peerId, buffer, kind, caption) {
+async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
     const file = mediaFile(kind, buffer);
     if (!file) throw new Error('vk file');
-    if (kind === 'video') {
+    const limit = deadline || (Date.now() + FILE_SEND_MS);
+    if (kind === 'video' && !videoSaveBlocked.has(token)) {
         try {
-            const attachment = await uploadMessageVideo(token, file);
+            const attachment = await uploadMessageVideo(token, file, limit);
             await deliverFile(token, peerId, caption, attachment);
             console.log('ВК: в чат ушло видео этой генерации.');
             return;
         } catch (error) {
-            if (!videoSaveRefusedNoted) {
+            if (communityByToken(token) && videoSaveDenied(error)) videoSaveBlocked.add(token);
+            if (videoSaveDenied(error) && !videoSaveRefusedNoted) {
                 videoSaveRefusedNoted = true;
-                const code = error && error.code != null && error.code !== '' ? error.code : '';
-                const message = error && error.message ? error.message : '';
-                console.error(`ВК не вставил видео: [${code}] ${message}`);
+                noteVideoRefuse(token, peerId, error);
+            }
+            if (error && (error.uploadsExhausted || error.deadlineSpent || Date.now() >= limit)) {
+                noteFileMiss(token, peerId, error.uploadsExhausted || error.deadlineSpent ? 'postFile' : 'video.save', error);
+                throw error;
             }
         }
     }
-    await sendDoc(token, peerId, file, caption, file.title);
+    await sendDoc(token, peerId, file, caption, file.title, limit);
     console.log(kind === 'video' ? 'ВК: в чат ушло видео этой генерации.' : 'ВК: в чат ушло аудио этой генерации.');
 }
 
@@ -3302,7 +3397,7 @@ async function sendToUser(accountIdValue, buffer, mime, caption, groupId) {
         } catch (e) {
             const code = e && e.code != null && e.code !== '' ? e.code : '';
             const message = e && e.message ? e.message : '';
-            console.error(`ВК ${item.id}: файл в чат не ушёл: [${code}] ${message}`);
+            if (!(e && e.logged)) console.error(`ВК ${item.id}: файл в чат не ушёл: [${code}] ${message}`);
             if (home) return false;
         }
     }
@@ -3578,5 +3673,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS
 };
