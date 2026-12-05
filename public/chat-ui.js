@@ -868,9 +868,14 @@
         return Number.isFinite(n) && n > 0 ? n : 0;
     }
 
+    // По документации Telegram initData пуст, если Mini App открыт кнопкой клавиатуры или из inline-режима.
+    // Тогда клиент всё равно передаёт параметры запуска (tgWebAppPlatform), и скрипт отдаёт platform не «unknown».
     function isTgOnly(env) {
         env = env || {};
-        return !!env.tg && String(env.initData || '') !== '' && !env.vk;
+        if (!env.tg || env.vk) return false;
+        if (String(env.initData || '') !== '') return true;
+        var platform = String(env.platform || '');
+        return platform !== '' && platform !== 'unknown';
     }
 
     // Клавиатура всегда уменьшает окно или visualViewport; viewportHeight Telegram может отставать,

@@ -1258,6 +1258,7 @@ function startWebApp() {
             res.set('Content-Type', mime);
             res.set('Cache-Control', 'private, max-age=600');
             res.set('X-Content-Type-Options', 'nosniff');
+            res.set('Access-Control-Allow-Origin', 'https://web.telegram.org');
             if (req.query.dl) res.set('Content-Disposition', `attachment; filename="${saveWork.attachmentName(req.query.name, ext)}"`);
             fillWorkRange(res, row.bytes, req.headers.range);
         } catch (e) {
