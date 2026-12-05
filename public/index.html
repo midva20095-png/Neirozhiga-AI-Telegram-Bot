@@ -5435,14 +5435,17 @@ function viewHelp(){
   if (supGuide) return '<button type="button" class="back" id="supbackchat">← К чату</button>'+helpGuide();
   return supportBox();
 }
+function genAsyncOn(){
+  return !!(window.nyGen && window.nyGen.nextPoll && window.nyGen.resultChrome);
+}
 function renderResult(r){
   if (r.error) return '<p class="err">'+esc(r.error)+'</p>';
-  const chrome = nyGen.resultChrome(r);
+  const chrome = genAsyncOn() ? nyGen.resultChrome(r) : null;
   let html = '<div class="result"><p>'+esc(r.text||'Готово')+'</p>';
-  if (chrome.buttons) {
+  if (chrome && chrome.buttons) {
     html += workCard({ id: r.workId, kind: r.type, model: r.modelName || '', prompt: r.prompt || r._prompt || '', created_at: r.created_at, shared: r.shared });
     html += '<button type="button" class="btn ghost" data-go="hist">Открыть в «Мои работы»</button>';
-  } else if (chrome.warning) {
+  } else if (chrome && chrome.warning) {
     if (r.media && r.type==='image') html += '<img src="'+r.media+'">';
     else if (r.media && r.type==='video') html += '<video src="'+r.media+'" controls playsinline></video>';
     else if (r.media && r.type==='audio') {
@@ -5450,6 +5453,11 @@ function renderResult(r){
       (r.more||[]).forEach(function(src){ html += '<audio src="'+src+'" controls></audio>'; });
     }
     html += '<p class="hint">'+esc(chrome.warning)+'</p>';
+  } else if (r.media && r.type==='image') html += '<img src="'+r.media+'">';
+  else if (r.media && r.type==='video') html += '<video src="'+r.media+'" controls playsinline></video>';
+  else if (r.media && r.type==='audio') {
+    html += '<audio src="'+r.media+'" controls></audio>';
+    (r.more||[]).forEach(function(src){ html += '<audio src="'+src+'" controls></audio>'; });
   }
   if (r.cost != null) html += '<div class="meta">Списано '+r.cost+' · остаток '+r.balance+'</div>';
   html += '</div>';
@@ -6695,7 +6703,7 @@ function watchGenVisibility(){
     if (document.visibilityState !== 'visible') return;
     if (!(genJobActive() || readGenStore())) return;
     if (!genPollOn) startGenPoll();
-    else if (nyGen.nextPoll(pollSnap(), 'show').request) pollGen();
+    else if (genAsyncOn() && window.nyGen.nextPoll(pollSnap(), 'show').request) pollGen();
   });
 }
 function scheduleGenPoll(wait){
@@ -6704,6 +6712,7 @@ function scheduleGenPoll(wait){
   genPollTimer = setTimeout(pollGen, wait);
 }
 function startGenPoll(){
+  if (!genAsyncOn()) return;
   watchGenVisibility();
   if (genPollOn) return;
   genPollOn = true;
@@ -6781,6 +6790,7 @@ function takeGenPayload(d){
   return false;
 }
 async function pollGen(){
+  if (!genAsyncOn()) { stopGenPoll(); return; }
   if (genPollTimer) { clearTimeout(genPollTimer); genPollTimer = null; }
   const tick = nyGen.nextPoll(pollSnap(), 'tick');
   if (!tick.request) { takePoll(tick); return; }
@@ -6857,7 +6867,7 @@ async function generateTemplate(){
   let hold = false;
   let status = null;
   try {
-    const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify({templateId:t.id, image:photoData, photos:photos, answers:tplAnswers, format:pickedFormat, group: vkGroupId()})});
+    const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify({templateId:t.id, image:photoData, photos:photos, answers:tplAnswers, format:pickedFormat, group: vkGroupId(), sync: !genAsyncOn()})});
     status = r.status;
     const d = await r.json().catch(function(){ return {}; });
     stopVideoWait();
@@ -6934,7 +6944,7 @@ async function generate(){
       audio: (m && m.audio) ? genVoice : null,
       audioSeconds: (m && m.audio) ? genVoiceSeconds : 0,
       quality: pickedQuality, duration: pickedDuration, format: pickedAspect,
-      group: vkGroupId()
+      group: vkGroupId(), sync: !genAsyncOn()
     })});
     status = r.status;
     const d = await r.json().catch(function(){ return {}; });

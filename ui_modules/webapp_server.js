@@ -1443,7 +1443,7 @@ function startWebApp() {
                 fields.templateId = tpl && tpl.id;
                 db.note('tpl', `старт «${templateTitle}» · ${service} · ${modelKey} · ${remote}${modeText ? ' · ' + modeText : ''} · фото ${photoKb ? photoKb + ' КБ' : 'нет'}`).catch(() => {});
             }
-            if (genJobs.isLongModel(liveModel)) {
+            if (genJobs.isLongModel(liveModel) && !body.sync) {
                 const running = genJobs.activeJob(req.userId);
                 if (running) return res.status(202).json(Object.assign({ ok: true }, genJobs.viewJob(running)));
                 const prepared = await gen.prepare({

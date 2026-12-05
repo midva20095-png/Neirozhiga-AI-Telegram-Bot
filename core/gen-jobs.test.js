@@ -334,6 +334,62 @@ test('ошибка фона переводит задачу в error и не о�
     assert.equal(opened.job.error, 'Ошибка');
 });
 
+test('шаблон с видео идёт тем же путём 202, опроса и workId', () => {
+    const page = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const server = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
+    const route = server.slice(server.indexOf("app.post('/api/generate'"), server.indexOf("app.post('/api/transfer'"));
+    const tplAt = route.indexOf('if (body.templateId)');
+    const longAt = route.indexOf('if (genJobs.isLongModel(liveModel)');
+    assert.ok(tplAt > 0 && longAt > tplAt);
+    assert.match(route.slice(tplAt, longAt), /modelKey = tpl\.model/);
+    const branch = route.slice(longAt, route.indexOf('const genStarted'));
+    assert.match(branch, /status\(202\)/);
+    assert.match(branch, /await gen\.run\(/);
+    assert.match(branch, /workId: out\.workId/);
+    assert.equal(jobs.isLongModel({ kind: 'video', key: 'wan' }), true);
+    const tplFn = page.slice(page.indexOf('async function generateTemplate()'), page.indexOf('function payHost('));
+    assert.match(tplFn, /t\.category === 'video'/);
+    assert.match(tplFn, /templateId:t\.id/);
+    assert.match(tplFn, /sync: !genAsyncOn\(\)/);
+    assert.match(tplFn, /r\.status === 202 && takeGenPayload\(d\)/);
+    const take = page.slice(page.indexOf('function takeGenPayload('), page.indexOf('async function pollGen('));
+    assert.match(take, /adoptGenJob/);
+    assert.match(take, /showGenDone/);
+    const done = page.slice(page.indexOf('function showGenDone('), page.indexOf('function takeGenPayload('));
+    assert.match(done, /workId: job\.workId/);
+});
+
+test('без nyGen генерация остаётся синхронной и не падает', () => {
+    const page = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const server = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
+    const genClientAt = page.indexOf('<script src="/gen-client.js"></script>');
+    const saveAt = page.indexOf('<script src="/save-work.js"></script>');
+    const generateAt = page.indexOf('async function generate()');
+    const templateAt = page.indexOf('async function generateTemplate()');
+    assert.ok(genClientAt > 0 && saveAt > genClientAt);
+    assert.ok(generateAt > saveAt && templateAt > saveAt);
+    const src = page.slice(page.indexOf('function genAsyncOn()'), page.indexOf('function renderResult('));
+    const genAsyncOn = new Function(src + '\nreturn genAsyncOn;')();
+    const previous = global.window;
+    try {
+        global.window = {};
+        assert.equal(genAsyncOn(), false);
+        global.window = { nyGen: { nextPoll() {}, resultChrome() {} } };
+        assert.equal(genAsyncOn(), true);
+        global.window = { nyGen: {} };
+        assert.equal(genAsyncOn(), false);
+    } finally {
+        global.window = previous;
+    }
+    assert.match(page.slice(generateAt, page.indexOf('async function sendTransfer(')), /sync: !genAsyncOn\(\)/);
+    assert.match(page.slice(templateAt, page.indexOf('function payHost(')), /sync: !genAsyncOn\(\)/);
+    assert.match(server, /isLongModel\(liveModel\) && !body\.sync/);
+    assert.match(page, /if \(!genAsyncOn\(\)\) \{ stopGenPoll\(\); return; \}/);
+    const render = page.slice(page.indexOf('function renderResult('), page.indexOf('async function subscribeMail('));
+    assert.match(render, /genAsyncOn\(\) \? nyGen\.resultChrome/);
+    assert.match(render, /r\.media && r\.type==='image'/);
+});
+
 test('workId возвращается для всех типов, если saveWork дал id', async () => {
     const db = require('./db');
     const gen = require('./generate');
