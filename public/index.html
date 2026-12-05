@@ -554,8 +554,32 @@ body.chat-open #view{flex:1;min-height:0;display:flex;flex-direction:column;over
 .chatstatus{align-self:center;color:var(--mut);font-size:12px;font-weight:700;padding:6px 0}
 .chatjump{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:2;border:0;border-radius:999px;padding:8px 12px;font-weight:800;background:#24163d;color:#fff}
 .chatjump[hidden]{display:none}
-.chatdock{flex:0 0 auto;background:rgba(11,6,20,.96);border-top:1px solid var(--line);padding:8px 0 var(--chat-dock,calc(56px + env(safe-area-inset-bottom)))}
-.chatmodel,.chatgear{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#1c1233;color:#fff;border-radius:12px;padding:8px 10px;font-weight:800;margin:0 0 6px}
+.chatdock{flex:0 0 auto;background:rgba(11,6,20,.96);border-top:1px solid var(--line);padding:8px 0 var(--chat-dock,calc(var(--tab-h, 56px) + env(safe-area-inset-bottom)))}
+.chathint{margin:0 0 6px;color:var(--mut);font-size:12px;font-weight:700}
+.chatmodel{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:48px;text-align:left;border:1px solid transparent;border-radius:12px;padding:8px 12px;margin:0 0 6px;color:#fff;background:linear-gradient(#1c1233,#1c1233) padding-box,var(--grad) border-box}
+.chatmodel span{flex:1;min-width:0;display:block}
+.chatmodel small{display:block;font-size:11px;font-weight:700;color:var(--mut)}
+.chatmodel b{display:block;font-size:15px;font-weight:800}
+.chatmodel em{display:block;margin-top:1px;font-style:normal;font-size:12px;font-weight:700;color:#d7b0ff}
+.chatmodel i{flex:none;font-style:normal;font-size:18px;line-height:1}
+.chatgear{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#1c1233;color:#fff;border-radius:12px;padding:8px 10px;font-weight:800;margin:0 0 6px}
+.chatfeed .welcome p{margin:0 0 4px}
+.chatfeed .welcome .btn{margin-top:8px}
+.chatmore{align-self:center;border:0;background:transparent;color:var(--mut);font-size:13px;font-weight:800;padding:4px 8px}
+.chatfeed video{width:100%;height:auto;max-height:40vh;object-fit:contain;background:#0b0614;display:block}
+.chatfeed .tile{display:flex;flex-wrap:wrap;align-items:stretch}
+.chatfeed .tile > img,.chatfeed .tile > video,.chatfeed .tile > audio,.chatfeed .tile > .cap{flex:1 0 100%;width:100%}
+.chatfeed .tile > video{height:auto;max-height:40vh;object-fit:contain}
+.chatfeed .tile > .dl,.chatfeed .tile > .tochat,.chatfeed .tile > .ch{order:1;flex:1 1 22%;width:auto;min-width:0;min-height:40px;margin:0 4px 8px;border-radius:12px;text-align:center;padding:8px 6px}
+.chatfeed .tile > .dl[data-save],.chatfeed .tile > .dl[data-dl]{background:var(--grad);color:#fff;border:0}
+.chatfeed .tile > .dl[data-open],.chatfeed .tile > .tochat{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}
+.chatfeed .tile > .ch{background:transparent;color:#d7b0ff;border:1px solid rgba(215,176,255,.45)}
+.chatfeed .tile > .savehint{order:2;flex:1 0 100%;margin:0;padding:0 4px 6px;color:var(--mut);font-size:11px;font-weight:600}
+.chatfeed .tile > .savehint:empty{display:none;padding:0}
+.chatfeed .tile > .savestate{order:3;flex:1 0 100%;margin:0;padding:0 4px 8px}
+@media(max-width:520px){
+.chatfeed .tile > .dl,.chatfeed .tile > .tochat,.chatfeed .tile > .ch{flex:1 1 40%}
+}
 .chatgear.need{border-color:#ff8fb0;color:#ff8fb0}
 #chatmodels select,#chatopts{width:100%}
 #chatopts[hidden],#chatmodels[hidden]{display:none}
@@ -614,7 +638,7 @@ let tab='gen', me=null, cfg=null, templates=[], works=null, worksLoading=false, 
 let cfgReady=false, cfgFailed=false, templatesReady=false, templatesFailed=false, worksFailed=false;
 let cfgJob=null, templatesJob=null;
 let openTpl=null, photoData=null, pickedFormat=null, genPhoto=null, genPhotos=[], genThumbs=[], genVoice=null, genVoiceSeconds=0, draft='', pendingTpl='', pendingPkg='';
-let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false;
+let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatHistShown=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false;
 let tplKind='', tplTopic='', tplQuery='';
 const TCAT = {image:'Картинки', fix:'Улучшение', chat:'Текст', video:'Видео', audio:'Голос'};
 const TMARK = {image:'🪄', fix:'✨', chat:'✍️', video:'🎬', audio:'🎙'};
@@ -1002,6 +1026,7 @@ function chatPushSend(pack){
     modelName: pack.modelName,
     modelKey: pack.modelKey,
     priceLabel: pack.priceLabel,
+    settings: pack.settings || '',
     workId: null
   });
   chatItems.push({
@@ -1053,17 +1078,29 @@ function chatApplyError(message, pending){
   const item = chatWaitItem();
   const pack = pending || chatPending || {};
   const text = String(message || 'Ошибка');
-  if (pack.prompt != null) draft = pack.prompt;
-  if (Array.isArray(pack.photos)) {
-    genPhotos = pack.photos.slice(0, 6);
-    genPhoto = genPhotos[0] || null;
+  const box = document.getElementById('prompt');
+  const next = nyChat.restoreComposer({
+    prompt: box ? box.value : draft,
+    photos: genPhotos,
+    thumbs: genThumbs,
+    voice: genVoice,
+    voiceSeconds: genVoiceSeconds,
+    quality: pickedQuality,
+    duration: pickedDuration,
+    aspect: pickedAspect
+  }, pack);
+  draft = next.prompt;
+  if (box) box.value = next.prompt;
+  genPhotos = (next.photos || []).slice(0, nyChat.PHOTO_CAP);
+  genThumbs = (next.thumbs || []).slice(0, nyChat.PHOTO_CAP);
+  genPhoto = genPhotos[0] || null;
+  if (!next.kept) {
+    genVoice = next.voice || null;
+    genVoiceSeconds = next.voiceSeconds || 0;
+    pickedQuality = next.quality;
+    pickedDuration = next.duration;
+    pickedAspect = next.aspect;
   }
-  if (Array.isArray(pack.thumbs)) genThumbs = pack.thumbs.slice(0, 6);
-  if ('voice' in pack) genVoice = pack.voice || null;
-  if ('voiceSeconds' in pack) genVoiceSeconds = pack.voiceSeconds || 0;
-  if ('quality' in pack) pickedQuality = pack.quality;
-  if ('duration' in pack) pickedDuration = pack.duration;
-  if ('aspect' in pack) pickedAspect = pack.aspect;
   if (item) {
     item.status = 'error';
     item.error = text;
@@ -1085,6 +1122,8 @@ function chatApplyError(message, pending){
 function applyRetry(back){
   if (!back || back.send) return;
   draft = back.prompt || '';
+  const box = document.getElementById('prompt');
+  if (box) box.value = draft;
   genPhotos = (back.photos || []).slice(0, nyChat.PHOTO_CAP);
   genThumbs = (back.thumbs || []).slice(0, nyChat.PHOTO_CAP);
   genPhoto = genPhotos[0] || null;
@@ -1173,6 +1212,26 @@ function bindChat(){
     if (feed) feed.scrollTop = feed.scrollHeight;
     jump.hidden = true;
   };
+  const earlier = document.getElementById('chatearlier');
+  if (earlier) earlier.onclick = function(){
+    chatHistShown += nyChat.HISTORY_PAGE;
+    draw();
+  };
+  const welcomePick = document.getElementById('chatwelcome');
+  if (welcomePick) welcomePick.onclick = function(){
+    const box = document.getElementById('prompt');
+    if (box) draft = box.value;
+    chatModelOpen = true;
+    draw();
+  };
+  document.querySelectorAll('#chatfeed video').forEach(function(video){
+    video.preload = 'metadata';
+    if (video.getAttribute('data-frame')) return;
+    video.setAttribute('data-frame', '1');
+    video.addEventListener('loadedmetadata', function(){
+      try { if (video.currentTime < 0.05) video.currentTime = 0.05; } catch (e) {}
+    });
+  });
   const modelBtn = document.getElementById('chatmodel');
   if (modelBtn) modelBtn.onclick = function(){
     const box = document.getElementById('prompt');
@@ -5488,20 +5547,27 @@ function viewGenChat(){
     busy: busy,
     picks: picks
   });
+  if (!chatHistShown) chatHistShown = nyChat.HISTORY_PAGE;
   const items = nyChat.buildFeed({
     session: chatItems,
     works: works,
     worksReady: works != null && !worksLoading,
     worksFailed: !!worksFailed && works == null,
     jobActive: genJobActive(),
-    limit: 10
+    limit: chatHistShown
   });
   if (chatFeedCount && items.length > chatFeedCount && !chatStick) chatUnseen = true;
   if (chatStick) chatUnseen = false;
   chatFeedCount = items.length;
   const feed = items.map(function(item){
     if (item.kind === 'status') return '<div class="chatstatus">'+esc(item.text)+'</div>';
-    if (item.kind === 'welcome') return nyChat.bubble('them', esc(item.text));
+    if (item.kind === 'earlier') return '<button type="button" class="chatmore" id="chatearlier">'+esc(item.text)+'</button>';
+    if (item.kind === 'welcome') {
+      const steps = (item.steps || []).map(function(line, index){
+        return '<p>'+(index + 1)+' '+esc(line)+'</p>';
+      }).join('');
+      return nyChat.bubble('them', '<div class="welcome">'+steps+'<button type="button" class="btn" id="chatwelcome">Выбрать модель</button></div>');
+    }
     if (item.kind === 'user') return userBubble(item);
     if (item.kind === 'file') return nyChat.bubble('them', workCard(item.work));
     if (item.kind === 'wait') return nyChat.bubble('them', (item.mode === 'percent' || genJobActive()) ? genWaitBlock() : syncWaitHtml(item.line));
@@ -5520,6 +5586,10 @@ function viewGenChat(){
   if (m && m.durations && m.durations.length > 1) opts += '<div class="hint">Длина</div>'+chips(m.durations.map(function(d){ return {id:d, name:d+' сек · '+quote(m,{quality:pickedQuality,duration:d})+' кр'}; }), pickedDuration, 'dur');
   if (m && m.ratio && m.aspects && m.aspects.length) opts += '<div class="hint">Формат</div>'+chips(m.aspects, pickedAspect, 'asp');
   const optsBox = gear ? '<div id="chatopts"'+(chatOptsOpen ? '' : ' hidden')+'>'+opts+'</div>' : '';
+  let hintStored = '';
+  try { hintStored = localStorage.getItem(nyChat.MODEL_HINT_KEY) || ''; } catch (e) { hintStored = ''; }
+  const modelHint = nyChat.modelHintOn(hintStored) ? '<p class="chathint">'+esc(nyChat.MODEL_HINT)+'</p>' : '';
+  const modelFace = '<span><small>Модель</small><b>'+esc(m ? m.name : 'Модель')+'</b><em>'+esc(priceBit)+'</em></span><i aria-hidden="true">▾</i>';
   const models = chatModelOpen ? '<div id="chatmodels">'+modelPicker(cur)+'</div>' : '';
   const clip = gate.clipEnabled
     ? '<label class="chatclip" aria-label="Прикрепить фото">📎<input id="genfile" type="file" accept="image/*"'+(m && m.audio ? '' : ' multiple')+'></label>'
@@ -5538,7 +5608,7 @@ function viewGenChat(){
   const topUp = gate.lack && !genJobActive() && !busy ? '<button class="btn ghost" id="goTop" type="button">Пополнить</button>' : '';
   const clipNote = gate.clipEnabled ? '' : '<p class="hint">'+esc(gate.clipReason)+'</p>';
   return '<div class="chatcol"><div class="chatfeedwrap"><div class="chatfeed" id="chatfeed">'+feed+'</div>'+jump+'</div><div class="chatdock">'+
-    '<button type="button" class="chatmodel" id="chatmodel">'+esc(nyChat.sessionCaption(m ? m.name : 'Модель', priceBit))+'</button>'+
+    modelHint+'<button type="button" class="chatmodel" id="chatmodel">'+modelFace+'</button>'+
     models+gear+optsBox+
     '<div class="chatbar">'+clip+
     '<textarea id="prompt" rows="1" placeholder="Опишите, что сгенерировать">'+esc(draft)+'</textarea>'+
@@ -6273,6 +6343,7 @@ function bind(){
   if (genmodel) genmodel.onchange = function(){
     draft = (document.getElementById('prompt')||{}).value || draft;
     chatModelOpen = false;
+    rememberModelPick();
     if (genmodel.value === ((me&&me.current_model)||'')) { draw(); return; }
     setModel(genmodel.value);
   };
@@ -6820,7 +6891,14 @@ async function shareWork(id, btn){
     if (btn) btn.disabled = false;
   }
 }
+function rememberModelPick(){
+  try {
+    const key = (window.nyChat && nyChat.MODEL_HINT_KEY) || 'nyChatModelHint';
+    localStorage.setItem(key, '1');
+  } catch (e) {}
+}
 async function setModel(model){
+  rememberModelPick();
   if (me) me.current_model = model;
   pickedQuality = null; pickedDuration = null; pickedAspect = null; genPhoto = null; genPhotos = []; genThumbs = []; genVoice = null; genVoiceSeconds = 0;
   if (tab==='models'){ tab='gen'; }
@@ -7439,15 +7517,19 @@ async function generateChat(){
     aspect: pickedAspect,
     modelKey: m ? m.key : ((me&&me.current_model)||''),
     modelName: m ? m.name : '',
-    priceLabel: (m && m.free) ? 'бесплатно' : (price + ' кр')
+    priceLabel: (m && m.free) ? 'бесплатно' : (price + ' кр'),
+    settings: nyChat.settingsLabel(m, { aspect: pickedAspect, quality: pickedQuality, duration: pickedDuration })
   };
+  const cleared = nyChat.clearedComposer();
   busy = true;
-  draft = '';
-  genPhotos = [];
-  genThumbs = [];
+  draft = cleared.prompt;
+  genPhotos = cleared.photos.slice();
+  genThumbs = cleared.thumbs.slice();
   genPhoto = null;
-  genVoice = null;
-  genVoiceSeconds = 0;
+  genVoice = cleared.voice;
+  genVoiceSeconds = cleared.voiceSeconds;
+  const sentBox = document.getElementById('prompt');
+  if (sentBox) sentBox.value = '';
   chatPushSend(pack);
   if (m && m.kind === 'video') beginVideoWait(function(text){ paintVideoWait(text, {_prompt: prompt}); });
   draw();
@@ -7624,13 +7706,17 @@ function watchChatViewport(){
 function pinChatBar(){
   const app = document.querySelector('.app');
   if (!app || !window.nyChat || !nyChat.keyboardFrame) return;
+  const tabs = document.getElementById('tabs');
+  const barHeight = tabs ? tabs.offsetHeight : 0;
+  if (barHeight) document.documentElement.style.setProperty('--tab-h', barHeight + 'px');
   const open = document.body.classList.contains('chat-open') && !!window.visualViewport;
   const frame = nyChat.keyboardFrame(open ? {
     open: true,
     vvHeight: window.visualViewport.height,
     offsetTop: window.visualViewport.offsetTop,
-    innerHeight: window.innerHeight
-  } : { open: false });
+    innerHeight: window.innerHeight,
+    barHeight: barHeight
+  } : { open: false, barHeight: barHeight });
   if (!open || !frame.height) {
     if (!document.body.classList.contains('sup-open')) {
       app.style.height = '';

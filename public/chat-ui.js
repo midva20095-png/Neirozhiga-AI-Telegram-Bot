@@ -8,7 +8,16 @@
     var THUMB_QUALITY = 0.7;
     var PROMPT_ROWS = 6;
     var COPY_MS = 2000;
-    var WELCOME = 'Выберите модель и опишите, что создать. Файл придёт сюда и в «Мои работы»';
+    var HISTORY_PAGE = 5;
+    var PROMPT_CLIP = 80;
+    var WELCOME_STEPS = [
+        'Выберите модель.',
+        'Опишите, что создать.',
+        'Файл придёт сюда и в «Мои работы».'
+    ];
+    var WELCOME = WELCOME_STEPS.map(function (line, index) { return (index + 1) + ' ' + line; }).join(' ');
+    var MODEL_HINT = 'Нажмите, чтобы выбрать другую модель';
+    var MODEL_HINT_KEY = 'nyChatModelHint';
     var WAIT_REASON = 'Идёт генерация, подождите';
     var FOLD_HINT = 'Можно свернуть приложение, результат появится в «Мои работы».';
 
@@ -24,11 +33,60 @@
         return String(name || '').trim();
     }
 
-    function sessionCaption(name, priceLabel) {
+    function clipPrompt(text) {
+        var value = String(text || '').trim();
+        if (value.length <= PROMPT_CLIP) return value;
+        return value.slice(0, PROMPT_CLIP) + '…';
+    }
+
+    function sessionCaption(name, priceLabel, settingsLabel) {
+        var parts = [];
         var left = String(name || '').trim();
         var right = String(priceLabel || '').trim();
-        if (left && right) return left + ' · ' + right;
-        return left || right;
+        var extra = String(settingsLabel || '').trim();
+        if (left) parts.push(left);
+        if (right) parts.push(right);
+        if (extra) parts.push(extra);
+        return parts.join(' · ');
+    }
+
+    function clearedComposer() {
+        return { prompt: '', photos: [], thumbs: [], voice: null, voiceSeconds: 0 };
+    }
+
+    function restoreComposer(current, pending) {
+        current = current || {};
+        pending = pending || {};
+        var text = String(current.prompt || '').trim();
+        var photos = current.photos || [];
+        if (text || photos.length) {
+            return {
+                prompt: current.prompt || '',
+                photos: photos.slice(),
+                thumbs: (current.thumbs || []).slice(),
+                voice: current.voice || null,
+                voiceSeconds: Number(current.voiceSeconds) || 0,
+                quality: current.quality,
+                duration: current.duration,
+                aspect: current.aspect,
+                kept: true
+            };
+        }
+        return {
+            prompt: pending.prompt || '',
+            photos: limitPhotos(pending.photos || []),
+            thumbs: limitPhotos(pending.thumbs || []),
+            voice: pending.voice || null,
+            voiceSeconds: Number(pending.voiceSeconds) || 0,
+            quality: pending.quality,
+            duration: pending.duration,
+            aspect: pending.aspect,
+            kept: false
+        };
+    }
+
+    function modelHintOn(stored) {
+        return String(stored == null ? '' : stored) !== '1';
     }
 
     function hasSettings(model) {
@@ -127,7 +185,7 @@
                 source: 'session',
                 id: row.id,
                 text: row.prompt || '',
-                caption: sessionCaption(row.modelName, row.priceLabel),
+                caption: sessionCaption(row.modelName, row.priceLabel, row.settings),
                 thumbs: limitPhotos(row.thumbs || []),
                 retry: false,
                 workId: row.workId || null
@@ -177,7 +235,7 @@
     function buildFeed(state) {
         state = state || {};
         var session = Array.isArray(state.session) ? state.session : [];
-        var limit = state.limit || 10;
+        var limit = Number.isFinite(Number(state.limit)) ? Number(state.limit) : HISTORY_PAGE;
         var known = {};
         var out = [];
         var i;
@@ -187,11 +245,19 @@
         if (!state.worksReady) {
             if (!state.worksFailed) out.push({ kind: 'status', text: 'Загружаю историю…' });
         } else {
-            var rows = Array.isArray(state.works) ? state.works.slice(0, limit) : [];
-            for (i = rows.length - 1; i >= 0; i--) {
-                var work = rows[i];
-                if (!work || work.id == null || known[String(work.id)]) continue;
-                var prompt = String(work.prompt || '').trim();
+            var rows = Array.isArray(state.works) ? state.works : [];
+            var picked = [];
+            var more = false;
+            for (i = 0; i < rows.length; i++) {
+                var older = rows[i];
+                if (!older || older.id == null || known[String(older.id)]) continue;
+                if (picked.length >= limit) { more = true; break; }
+                picked.push(older);
+            }
+            if (more) out.push({ kind: 'earlier', text: 'Показать ранее' });
+            for (i = picked.length - 1; i >= 0; i--) {
+                var work = picked[i];
+                var prompt = clipPrompt(work.prompt);
                 if (prompt) {
                     out.push({
                         kind: 'user',
@@ -223,7 +289,7 @@
         if (state.jobActive && !session.some(function (row) { return row && row.status === 'wait'; })) {
             out.push({ kind: 'wait', mode: 'percent', source: 'job', retry: false });
         }
-        if (!out.length) out.push({ kind: 'welcome', text: WELCOME });
+        if (!out.length) out.push({ kind: 'welcome', text: WELCOME, steps: WELCOME_STEPS.slice() });
         return out;
     }
 
@@ -307,13 +373,19 @@
         var vvHeight = Number(metrics.vvHeight);
         var offsetTop = Number(metrics.offsetTop) || 0;
         var inner = Number(metrics.innerHeight) || 0;
+        var bar = Number(metrics.barHeight);
+        var measured = Number.isFinite(bar) && bar > 0 ? Math.round(bar) : 0;
         var open = metrics.open !== false && Number.isFinite(vvHeight) && vvHeight > 0;
-        if (!open) return { height: '', transform: '', dock: '', keyboard: false, scrollTop: 0 };
+        var closedDock = measured
+            ? ('calc(' + measured + 'px + env(safe-area-inset-bottom))')
+            : 'calc(var(--tab-h, 56px) + env(safe-area-inset-bottom))';
+        if (!open) return { height: '', transform: '', dock: '', bar: measured ? (measured + 'px') : '', keyboard: false, scrollTop: 0 };
         var keyboard = inner - vvHeight - offsetTop > 80;
         return {
             height: Math.round(vvHeight) + 'px',
             transform: offsetTop ? ('translateY(' + Math.round(offsetTop) + 'px)') : '',
-            dock: keyboard ? '8px' : 'calc(56px + env(safe-area-inset-bottom))',
+            dock: keyboard ? '8px' : closedDock,
+            bar: measured ? (measured + 'px') : '',
             keyboard: keyboard,
             scrollTop: 0
         };
@@ -361,13 +433,22 @@
         THUMB_QUALITY: THUMB_QUALITY,
         PROMPT_ROWS: PROMPT_ROWS,
         COPY_MS: COPY_MS,
+        HISTORY_PAGE: HISTORY_PAGE,
+        PROMPT_CLIP: PROMPT_CLIP,
         WELCOME: WELCOME,
+        WELCOME_STEPS: WELCOME_STEPS,
+        MODEL_HINT: MODEL_HINT,
+        MODEL_HINT_KEY: MODEL_HINT_KEY,
         WAIT_REASON: WAIT_REASON,
         FOLD_HINT: FOLD_HINT,
         limitPhotos: limitPhotos,
         appendPhotos: appendPhotos,
         historyCaption: historyCaption,
+        clipPrompt: clipPrompt,
         sessionCaption: sessionCaption,
+        clearedComposer: clearedComposer,
+        restoreComposer: restoreComposer,
+        modelHintOn: modelHintOn,
         hasSettings: hasSettings,
         settingsLabel: settingsLabel,
         settingsGap: settingsGap,
