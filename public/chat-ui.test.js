@@ -189,6 +189,94 @@ test('копирование: clipboard и запасной textarea', async () 
     assert.equal(ny.needsCopy({ type: 'image', text: 'картинка', workId: 1 }), false);
 });
 
+test('клавиатура, память фото, копирование, шаблон и старый чат', () => {
+    const closed = ny.keyboardFrame({ open: true, vvHeight: 800, offsetTop: 0, innerHeight: 800 });
+    assert.equal(closed.keyboard, false);
+    assert.equal(closed.height, '800px');
+    assert.equal(closed.transform, '');
+    assert.match(closed.dock, /safe-area-inset-bottom/);
+    assert.equal(closed.scrollTop, 0);
+    const lifted = ny.keyboardFrame({ open: true, vvHeight: 420, offsetTop: 96, innerHeight: 800 });
+    assert.equal(lifted.keyboard, true);
+    assert.equal(lifted.height, '420px');
+    assert.equal(lifted.transform, 'translateY(96px)');
+    assert.equal(lifted.dock, '8px');
+    assert.equal(lifted.scrollTop, 0);
+    const hidden = ny.keyboardFrame({ open: false, vvHeight: 800, innerHeight: 800 });
+    assert.equal(hidden.height, '');
+    assert.equal(hidden.dock, '');
+
+    const parked = ny.parkChat({
+        away: true,
+        photos: ['1', '2', '3', '4', '5', '6', '7'],
+        thumbs: ['t1', 't2', 't3', 't4', 't5', 't6', 't7'],
+        draft: 'текст',
+        scroll: 40,
+        session: [
+            { role: 'user', prompt: 'кот', thumbs: ['a'], photos: ['FULL'] },
+            { role: 'assistant', status: 'done', workId: 3, photos: ['FULL'], media: 'data:big', more: ['x'], text: 'готово' },
+            { role: 'assistant', status: 'error', photos: ['e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7'], thumbs: ['et'], prompt: 'ещё' }
+        ]
+    });
+    assert.equal(parked.photos.length, 6);
+    assert.equal(parked.photos[0], '2');
+    assert.equal(parked.thumbs.length, 6);
+    assert.equal(parked.draft, 'текст');
+    assert.equal(parked.scroll, 40);
+    assert.deepEqual(parked.session[0].photos, []);
+    assert.deepEqual(parked.session[0].thumbs, ['a']);
+    assert.equal(parked.session[0].prompt, 'кот');
+    assert.deepEqual(parked.session[1].photos, []);
+    assert.equal(parked.session[1].media, '');
+    assert.equal(parked.session[2].photos.length, 6);
+    assert.equal(parked.session[2].prompt, 'ещё');
+    const stayed = ny.parkChat({ away: false, photos: ['p'], thumbs: ['t'], draft: 'черновик', scroll: 3, session: [{ status: 'done', photos: ['FULL'], prompt: 'жив' }] });
+    assert.deepEqual(stayed.session[0].photos, ['FULL']);
+    assert.equal(stayed.draft, 'черновик');
+
+    assert.equal(ny.COPY_MS, 2000);
+    assert.equal(ny.bubble('them', 'файл'), '<div class="bubble them">файл</div>');
+    assert.equal(ny.bubble('me', 'я'), '<div class="bubble me">я</div>');
+    assert.equal(ny.settingsLabel({ ratio: true, aspects: ['16:9'], durations: [5, 10] }, { aspect: '16:9', duration: 5 }), '16:9 · 5 сек');
+    assert.equal(ny.classicOn('?vk_user_id=1&classic=1', ''), true);
+    assert.equal(ny.classicOn('#classic=1', ''), true);
+    assert.equal(ny.classicOn('?classic=12', ''), false);
+    assert.equal(ny.classicOn('', '1'), true);
+    assert.equal(ny.classicOn('', '0'), false);
+
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /visualViewport/);
+    assert.match(page, /safe-area-inset-bottom/);
+    assert.match(page, /interactive-widget=resizes-content/);
+    assert.match(page, /nyChat\.keyboardFrame/);
+    const copy = page.slice(page.indexOf("document.querySelectorAll('[data-chatcopy]')"), page.indexOf('const promptBox = document.getElementById(\'prompt\')'));
+    assert.match(copy, /navigator\.clipboard/);
+    assert.match(copy, /nyChat\.copyText/);
+    assert.match(copy, /Скопировано/);
+    assert.match(copy, /nyChat\.COPY_MS/);
+    assert.equal(copy.includes('alert('), false);
+    const tpl = page.slice(page.indexOf('function viewTplRun()'), page.indexOf('function ensureWorks('));
+    assert.match(tpl, /genWaitBlock\(\)/);
+    assert.match(tpl, /renderResult\(/);
+    assert.match(tpl, /nyChat\.bubble\(/);
+    const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
+    assert.match(chat, /settingsLabel/);
+    assert.match(chat, /settingsGap/);
+    assert.match(chat, /chatgear/);
+    assert.match(chat, /need/);
+    const draw = page.slice(page.indexOf('function draw()'), page.indexOf('function vkAdmin('));
+    const memory = page.slice(page.indexOf('function rememberChatScroll()'), page.indexOf('function fitChatPrompt('));
+    assert.match(draw, /releaseHeldPhotos/);
+    assert.match(draw, /rememberChatScroll/);
+    assert.equal(draw.includes('chatItems = []'), false);
+    assert.equal(draw.includes('genPhotos = []'), false);
+    assert.match(memory, /chatScroll/);
+    assert.match(memory, /draft = box.value/);
+    assert.match(page, /nyClassicChat/);
+    assert.match(page, /classicOn/);
+    assert.match(page, /if \(!chatUiOn\(\)\) return viewGenForm\(\)/);
+});
+
 test('без nyChat экран чата остаётся прежней формой', () => {
     assert.equal(ny.chatReady(null), false);
     assert.equal(ny.chatReady({}), false);

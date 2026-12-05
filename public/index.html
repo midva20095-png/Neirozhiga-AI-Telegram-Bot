@@ -614,7 +614,7 @@ let tab='gen', me=null, cfg=null, templates=[], works=null, worksLoading=false, 
 let cfgReady=false, cfgFailed=false, templatesReady=false, templatesFailed=false, worksFailed=false;
 let cfgJob=null, templatesJob=null;
 let openTpl=null, photoData=null, pickedFormat=null, genPhoto=null, genPhotos=[], genThumbs=[], genVoice=null, genVoiceSeconds=0, draft='', pendingTpl='', pendingPkg='';
-let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0;
+let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false;
 let tplKind='', tplTopic='', tplQuery='';
 const TCAT = {image:'Картинки', fix:'Улучшение', chat:'Текст', video:'Видео', audio:'Голос'};
 const TMARK = {image:'🪄', fix:'✨', chat:'✍️', video:'🎬', audio:'🎙'};
@@ -1204,7 +1204,7 @@ function bindChat(){
       nyChat.copyText(row && row.text, { clipboard: navigator.clipboard, document: document }).then(function(res){
         if (!res || !res.ok) return;
         button.textContent = 'Скопировано';
-        setTimeout(function(){ button.textContent = 'Копировать'; }, 2000);
+        setTimeout(function(){ button.textContent = 'Копировать'; }, nyChat.COPY_MS);
       });
     };
   });
@@ -1231,8 +1231,27 @@ function bindChat(){
   }
   restoreChatScroll();
 }
+function releaseHeldPhotos(){
+  if (!chatUiOn()) return;
+  const parked = nyChat.parkChat({
+    away: true,
+    photos: genPhotos,
+    thumbs: genThumbs,
+    draft: draft,
+    scroll: chatScroll,
+    session: chatItems
+  });
+  genPhotos = parked.photos;
+  genThumbs = parked.thumbs;
+  genPhoto = genPhotos[0] || null;
+  chatItems = parked.session;
+  draft = parked.draft;
+  chatScroll = parked.scroll;
+}
 function draw(){
   rememberChatScroll();
+  if (chatWasGen && tab !== 'gen') releaseHeldPhotos();
+  chatWasGen = tab === 'gen';
   releaseWorkFiles();
   document.body.classList.remove('sup-open');
   document.body.classList.remove('chat-open');
@@ -5396,6 +5415,10 @@ function modelPicker(cur){
   return html+'</select>';
 }
 function chatUiOn(){
+  try {
+    var stored = localStorage.getItem('nyClassicChat');
+    if (window.nyChat && window.nyChat.classicOn && window.nyChat.classicOn(location.search + location.hash, stored)) return false;
+  } catch (e) {}
   return !!(window.nyChat && window.nyChat.buildFeed && window.nyChat.composerState && window.nyChat.retryDraft && window.nyChat.copyText);
 }
 function viewGen(){
@@ -5478,11 +5501,11 @@ function viewGenChat(){
   chatFeedCount = items.length;
   const feed = items.map(function(item){
     if (item.kind === 'status') return '<div class="chatstatus">'+esc(item.text)+'</div>';
-    if (item.kind === 'welcome') return '<div class="bubble them">'+esc(item.text)+'</div>';
+    if (item.kind === 'welcome') return nyChat.bubble('them', esc(item.text));
     if (item.kind === 'user') return userBubble(item);
-    if (item.kind === 'file') return '<div class="bubble them">'+workCard(item.work)+'</div>';
-    if (item.kind === 'wait') return '<div class="bubble them">'+((item.mode === 'percent' || genJobActive()) ? genWaitBlock() : syncWaitHtml(item.line))+'</div>';
-    if (item.kind === 'error') return '<div class="bubble them"><p class="err">'+esc(item.text)+'</p><button type="button" class="btn ghost" data-chatretry="'+esc(item.id)+'">Повторить</button></div>';
+    if (item.kind === 'file') return nyChat.bubble('them', workCard(item.work));
+    if (item.kind === 'wait') return nyChat.bubble('them', (item.mode === 'percent' || genJobActive()) ? genWaitBlock() : syncWaitHtml(item.line));
+    if (item.kind === 'error') return nyChat.bubble('them', '<p class="err">'+esc(item.text)+'</p><button type="button" class="btn ghost" data-chatretry="'+esc(item.id)+'">Повторить</button>');
     return sessionResultHtml(item);
   }).join('');
   const jump = '<button type="button" class="chatjump" id="chatjump"'+(nyChat.jumpVisible(chatStick, chatUnseen) ? '' : ' hidden')+'>Новые сообщения ↓</button>';
@@ -5528,13 +5551,13 @@ function userBubble(item){
     const safe = safeSrc(src);
     return safe ? '<img class="preview" src="'+safe+'" alt="">' : '';
   }).join('');
-  return '<div class="bubble me">'+esc(item.text || '')+(shots ? '<div class="shots">'+shots+'</div>' : '')+(item.caption ? '<span class="cap">'+esc(item.caption)+'</span>' : '')+'</div>';
+  return nyChat.bubble('me', esc(item.text || '')+(shots ? '<div class="shots">'+shots+'</div>' : '')+(item.caption ? '<span class="cap">'+esc(item.caption)+'</span>' : ''));
 }
 function sessionResultHtml(item){
   const data = item.result || {};
-  let html = '<div class="bubble them">'+renderResult(data);
+  let html = renderResult(data);
   if (nyChat.needsCopy(data)) html += '<button type="button" class="btn ghost" data-chatcopy="'+esc(item.id)+'">Копировать</button>';
-  return html+'</div>';
+  return nyChat.bubble('them', html);
 }
 function syncWaitHtml(line){
   const view = nyChat.syncWaitView(line);
@@ -5630,9 +5653,8 @@ function viewTplRun(){
   const formats = t.formats||[];
   const sizeChips = formats.length ? '<div class="hint">Размер картинки</div><div class="chips">'+formats.map(f=>'<button type="button" data-fmt="'+esc(f)+'" class="'+(pickedFormat===f?'on':'')+'">'+esc(f)+'</button>').join('')+'</div>' : '';
   const photo = (t.fields && t.fields.length) ? fieldForm(t) : (t.photo ? plainPhotoBox() : '');
-  const res = genJobActive()
-    ? (chatUiOn() ? '<div class="bubble them">'+genWaitBlock()+'</div>' : genWaitBlock())
-    : (last ? (chatUiOn() ? '<div class="bubble them">'+renderResult(last)+'</div>' : renderResult(last)) : '');
+  const inner = genJobActive() ? genWaitBlock() : (last ? renderResult(last) : '');
+  const res = inner && chatUiOn() ? nyChat.bubble('them', inner) : inner;
   const video = t.category === 'video';
   const themes = tplTopics(t).length ? '<div class="rules">'+tplTopics(t).map(c=>'<span>'+esc(c)+'</span>').join('')+'</div>' : '';
   const lead = t.desc || (video ? 'Ролик появится здесь. Обычно это несколько минут' : (t.photo ? 'Готовая картинка появится здесь, её можно сразу сохранить' : 'Результат появится здесь'));
@@ -7601,9 +7623,15 @@ function watchChatViewport(){
 }
 function pinChatBar(){
   const app = document.querySelector('.app');
-  if (!app) return;
-  const open = document.body.classList.contains('chat-open');
-  if (!open || !window.visualViewport) {
+  if (!app || !window.nyChat || !nyChat.keyboardFrame) return;
+  const open = document.body.classList.contains('chat-open') && !!window.visualViewport;
+  const frame = nyChat.keyboardFrame(open ? {
+    open: true,
+    vvHeight: window.visualViewport.height,
+    offsetTop: window.visualViewport.offsetTop,
+    innerHeight: window.innerHeight
+  } : { open: false });
+  if (!open || !frame.height) {
     if (!document.body.classList.contains('sup-open')) {
       app.style.height = '';
       app.style.transform = '';
@@ -7613,14 +7641,12 @@ function pinChatBar(){
     }
     return;
   }
-  const vv = window.visualViewport;
-  app.style.height = Math.round(vv.height) + 'px';
-  app.style.transform = vv.offsetTop ? ('translateY(' + Math.round(vv.offsetTop) + 'px)') : '';
+  app.style.height = frame.height;
+  app.style.transform = frame.transform;
   document.documentElement.style.overflow = 'hidden';
   document.documentElement.style.height = '100dvh';
-  const keyboard = window.innerHeight - vv.height - (vv.offsetTop || 0) > 80;
-  document.documentElement.style.setProperty('--chat-dock', keyboard ? '8px' : 'calc(56px + env(safe-area-inset-bottom))');
-  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+  document.documentElement.style.setProperty('--chat-dock', frame.dock);
+  if ((window.scrollX || window.scrollY) && frame.scrollTop === 0) window.scrollTo(0, 0);
 }
 function pinSupportBar(){
   const app = document.querySelector('.app');

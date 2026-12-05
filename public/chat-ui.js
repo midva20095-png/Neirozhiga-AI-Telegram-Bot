@@ -7,6 +7,7 @@
     var THUMB_EDGE = 256;
     var THUMB_QUALITY = 0.7;
     var PROMPT_ROWS = 6;
+    var COPY_MS = 2000;
     var WELCOME = 'Выберите модель и опишите, что создать. Файл придёт сюда и в «Мои работы»';
     var WAIT_REASON = 'Идёт генерация, подождите';
     var FOLD_HINT = 'Можно свернуть приложение, результат появится в «Мои работы».';
@@ -295,6 +296,61 @@
         return Promise.resolve(fallback());
     }
 
+    function classicOn(search, stored) {
+        var text = String(search || '');
+        if (/(?:^|[?&#])classic=1(?:&|$)/.test(text)) return true;
+        return String(stored || '') === '1';
+    }
+
+    function keyboardFrame(metrics) {
+        metrics = metrics || {};
+        var vvHeight = Number(metrics.vvHeight);
+        var offsetTop = Number(metrics.offsetTop) || 0;
+        var inner = Number(metrics.innerHeight) || 0;
+        var open = metrics.open !== false && Number.isFinite(vvHeight) && vvHeight > 0;
+        if (!open) return { height: '', transform: '', dock: '', keyboard: false, scrollTop: 0 };
+        var keyboard = inner - vvHeight - offsetTop > 80;
+        return {
+            height: Math.round(vvHeight) + 'px',
+            transform: offsetTop ? ('translateY(' + Math.round(offsetTop) + 'px)') : '',
+            dock: keyboard ? '8px' : 'calc(56px + env(safe-area-inset-bottom))',
+            keyboard: keyboard,
+            scrollTop: 0
+        };
+    }
+
+    function parkChat(state) {
+        state = state || {};
+        var away = !!state.away;
+        var session = (Array.isArray(state.session) ? state.session : []).map(function (row) {
+            if (!row || !away) return row;
+            var next = Object.assign({}, row);
+            var keepFull = row.status === 'wait' || row.status === 'error';
+            if (!keepFull) {
+                next.photos = [];
+                if (row.workId) {
+                    next.media = '';
+                    next.more = [];
+                }
+            } else {
+                next.photos = appendPhotos([], row.photos || []);
+            }
+            next.thumbs = appendPhotos([], row.thumbs || []);
+            return next;
+        });
+        return {
+            photos: appendPhotos([], state.photos || []),
+            thumbs: appendPhotos([], state.thumbs || []),
+            draft: state.draft || '',
+            scroll: Number(state.scroll) || 0,
+            session: session
+        };
+    }
+
+    function bubble(side, inner) {
+        return '<div class="bubble ' + (side === 'me' ? 'me' : 'them') + '">' + (inner || '') + '</div>';
+    }
+
     function chatReady(api) {
         return !!(api && typeof api.buildFeed === 'function' && typeof api.composerState === 'function' && typeof api.retryDraft === 'function' && typeof api.copyText === 'function');
     }
@@ -304,6 +360,7 @@
         THUMB_EDGE: THUMB_EDGE,
         THUMB_QUALITY: THUMB_QUALITY,
         PROMPT_ROWS: PROMPT_ROWS,
+        COPY_MS: COPY_MS,
         WELCOME: WELCOME,
         WAIT_REASON: WAIT_REASON,
         FOLD_HINT: FOLD_HINT,
@@ -324,6 +381,10 @@
         syncWaitView: syncWaitView,
         needsCopy: needsCopy,
         copyText: copyText,
+        classicOn: classicOn,
+        keyboardFrame: keyboardFrame,
+        parkChat: parkChat,
+        bubble: bubble,
         chatReady: chatReady
     };
 });
