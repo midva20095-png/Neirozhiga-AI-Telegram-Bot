@@ -30,10 +30,9 @@ test('лента: 10 работ по времени, пустой запрос �
     ];
     const feed = ny.buildFeed({ session: session, works: works, worksReady: true, limit: 10 });
     const ids = feed.filter(item => item.source === 'work').map(item => item.workId);
-    assert.deepEqual([...new Set(ids)], [3, 4, 5, 6, 7, 9, 10, 11, 12]);
+    assert.deepEqual([...new Set(ids)], [2, 3, 4, 5, 6, 7, 9, 10, 11, 12]);
     assert.equal(ids.includes(8), false);
     assert.equal(ids.includes(1), false);
-    assert.equal(ids.includes(2), false);
     const fileOnly = feed.filter(item => item.workId === 4);
     assert.equal(fileOnly.length, 1);
     assert.equal(fileOnly[0].kind, 'file');
@@ -111,6 +110,7 @@ test('отправка: задача, кредиты, фото, настройк
 
 test('подпись настроек и модели', () => {
     assert.equal(ny.sessionCaption('Wan', '20 кр'), 'Wan · 20 кр');
+    assert.equal(ny.sessionCaption('Wan', '20 кр', '16:9 · 5 сек'), 'Wan · 20 кр · 16:9 · 5 сек');
     assert.equal(ny.historyCaption('Wan'), 'Wan');
     assert.equal(ny.settingsLabel(videoModel, { aspect: '16:9', quality: 'pro', duration: 5 }), '16:9 · Выше · 5 сек');
     assert.equal(ny.settingsGap(videoModel, { aspect: '16:9', quality: '', duration: 5 }), 'Выберите качество');
@@ -196,6 +196,13 @@ test('клавиатура, память фото, копирование, ша�
     assert.equal(closed.transform, '');
     assert.match(closed.dock, /safe-area-inset-bottom/);
     assert.equal(closed.scrollTop, 0);
+    const measured = ny.keyboardFrame({ open: true, vvHeight: 800, offsetTop: 0, innerHeight: 800, barHeight: 88 });
+    assert.equal(measured.keyboard, false);
+    assert.equal(measured.dock, 'calc(88px + env(safe-area-inset-bottom))');
+    assert.equal(measured.bar, '88px');
+    const keyedBar = ny.keyboardFrame({ open: true, vvHeight: 420, offsetTop: 96, innerHeight: 800, barHeight: 88 });
+    assert.equal(keyedBar.keyboard, true);
+    assert.equal(keyedBar.dock, '8px');
     const lifted = ny.keyboardFrame({ open: true, vvHeight: 420, offsetTop: 96, innerHeight: 800 });
     assert.equal(lifted.keyboard, true);
     assert.equal(lifted.height, '420px');
@@ -249,6 +256,20 @@ test('клавиатура, память фото, копирование, ша�
     assert.match(page, /safe-area-inset-bottom/);
     assert.match(page, /interactive-widget=resizes-content/);
     assert.match(page, /nyChat\.keyboardFrame/);
+    assert.match(page, /offsetHeight/);
+    assert.match(page, /--tab-h/);
+    assert.match(page, /clearedComposer/);
+    assert.match(page, /restoreComposer/);
+    assert.match(page, /sentBox\.value = ''/);
+    assert.match(page, /chatearlier/);
+    assert.match(page, /Выбрать модель/);
+    assert.match(page, /nyChat\.MODEL_HINT/);
+    assert.match(page, /max-height:40vh/);
+    assert.match(page, /preload="metadata"/);
+    const feedCss = page.slice(page.indexOf('.chatfeed .tile'), page.indexOf('.chatclip'));
+    assert.match(feedCss, /data-save/);
+    assert.match(feedCss, /var\(--grad\)/);
+    assert.equal(page.slice(page.indexOf('function viewWorks()'), page.indexOf('function viewHist()')).includes('chatfeed'), false);
     const copy = page.slice(page.indexOf("document.querySelectorAll('[data-chatcopy]')"), page.indexOf('const promptBox = document.getElementById(\'prompt\')'));
     assert.match(copy, /navigator\.clipboard/);
     assert.match(copy, /nyChat\.copyText/);
@@ -275,6 +296,83 @@ test('клавиатура, память фото, копирование, ша�
     assert.match(page, /nyClassicChat/);
     assert.match(page, /classicOn/);
     assert.match(page, /if \(!chatUiOn\(\)\) return viewGenForm\(\)/);
+});
+
+test('после отправки поле пустое, ошибка возвращает запрос только в пустое поле', () => {
+    const cleared = ny.clearedComposer();
+    assert.equal(cleared.prompt, '');
+    assert.deepEqual(cleared.photos, []);
+    assert.deepEqual(cleared.thumbs, []);
+    assert.equal(cleared.voice, null);
+    const pack = {
+        prompt: 'Привет',
+        photos: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'],
+        thumbs: ['t'],
+        voice: 'voice',
+        voiceSeconds: 3,
+        quality: 'std',
+        duration: 5,
+        aspect: '16:9'
+    };
+    const back = ny.restoreComposer({ prompt: '', photos: [] }, pack);
+    assert.equal(back.kept, false);
+    assert.equal(back.prompt, 'Привет');
+    assert.equal(back.photos.length, 6);
+    assert.deepEqual(back.thumbs, ['t']);
+    assert.equal(back.aspect, '16:9');
+    assert.equal(back.voice, 'voice');
+    const typed = ny.restoreComposer({ prompt: 'уже пишу', photos: [] }, pack);
+    assert.equal(typed.kept, true);
+    assert.equal(typed.prompt, 'уже пишу');
+    assert.deepEqual(typed.photos, []);
+    const shots = ny.restoreComposer({ prompt: '  ', photos: ['новое'] }, pack);
+    assert.equal(shots.kept, true);
+    assert.deepEqual(shots.photos, ['новое']);
+    assert.equal(shots.prompt, '  ');
+});
+
+test('история по 5, «Показать ранее» и запрос старых работ до 80 символов', () => {
+    const works = [];
+    for (let id = 12; id >= 1; id--) {
+        works.push({ id: id, prompt: 'запрос ' + id + ' ' + 'я'.repeat(90), model: 'Nano', kind: 'image' });
+    }
+    const first = ny.buildFeed({ session: [], works: works, worksReady: true });
+    const files = first.filter(item => item.kind === 'file');
+    assert.equal(ny.HISTORY_PAGE, 5);
+    assert.equal(files.length, 5);
+    assert.deepEqual(files.map(item => item.workId), [8, 9, 10, 11, 12]);
+    assert.equal(first[0].kind, 'earlier');
+    assert.equal(first[0].text, 'Показать ранее');
+    const old = first.find(item => item.kind === 'user');
+    assert.equal(old.text.length, ny.PROMPT_CLIP + 1);
+    assert.equal(old.text.endsWith('…'), true);
+    assert.equal(ny.clipPrompt('коротко'), 'коротко');
+    const next = ny.buildFeed({ session: [], works: works, worksReady: true, limit: 10 });
+    assert.equal(next.filter(item => item.kind === 'file').length, 10);
+    assert.equal(next[0].kind, 'earlier');
+    const all = ny.buildFeed({ session: [], works: works, worksReady: true, limit: 12 });
+    assert.equal(all.some(item => item.kind === 'earlier'), false);
+    assert.equal(all.filter(item => item.kind === 'file').length, 12);
+    assert.equal(all.find(item => item.kind === 'file').workId, 1);
+    const session = [{ id: 'a', role: 'assistant', status: 'done', workId: 12, type: 'image', prompt: 'запрос', modelName: 'Nano' }];
+    const skipped = ny.buildFeed({ session: session, works: works, worksReady: true });
+    const shown = skipped.filter(item => item.kind === 'file' && item.source === 'work').map(item => item.workId);
+    assert.deepEqual(shown, [7, 8, 9, 10, 11]);
+    assert.equal(shown.includes(12), false);
+    const welcome = ny.buildFeed({ session: [], works: [], worksReady: true });
+    assert.equal(welcome[0].kind, 'welcome');
+    assert.deepEqual(welcome[0].steps, ny.WELCOME_STEPS);
+    assert.equal(welcome[0].steps[0], 'Выберите модель.');
+    assert.equal(welcome[0].steps[2], 'Файл придёт сюда и в «Мои работы».');
+    assert.equal(ny.modelHintOn(''), true);
+    assert.equal(ny.modelHintOn('1'), false);
+    assert.equal(ny.MODEL_HINT, 'Нажмите, чтобы выбрать другую модель');
+    const withSettings = ny.buildFeed({
+        session: [{ id: 'u', role: 'user', prompt: 'ролик', modelName: 'Wan', priceLabel: '20 кр', settings: '16:9 · 5 сек', thumbs: ['data:image/jpeg;base64,a'] }],
+        worksReady: true,
+        works: []
+    });
+    assert.equal(withSettings.find(item => item.kind === 'user').caption, 'Wan · 20 кр · 16:9 · 5 сек');
 });
 
 test('без nyChat экран чата остаётся прежней формой', () => {
