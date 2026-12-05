@@ -861,6 +861,78 @@
         };
     }
 
+    var TG_KEYBOARD_MIN = 80;
+
+    function positive(value) {
+        var n = Number(value);
+        return Number.isFinite(n) && n > 0 ? n : 0;
+    }
+
+    function isTgOnly(env) {
+        env = env || {};
+        return !!env.tg && String(env.initData || '') !== '' && !env.vk;
+    }
+
+    // Клавиатура всегда уменьшает окно или visualViewport; viewportHeight Telegram может отставать,
+    // поэтому он берётся, только когда страница своих размеров не сообщает.
+    function tgVisibleHeight(metrics) {
+        metrics = metrics || {};
+        var list = [positive(metrics.vvHeight), positive(metrics.innerHeight)].filter(Boolean);
+        if (!list.length) list = [positive(metrics.tgHeight)].filter(Boolean);
+        return list.length ? Math.round(Math.min.apply(null, list)) : 0;
+    }
+
+    // Высота без клавиатуры: viewportStableHeight, а если живая высота Telegram больше (стабильная ещё не обновилась),
+    // то живая. Окно и visualViewport ограничивают сверху. Без данных Telegram берётся visualViewport, иначе 100dvh.
+    function tgClosedHeight(metrics) {
+        metrics = metrics || {};
+        var best = Math.max(positive(metrics.tgStable), positive(metrics.tgHeight));
+        var vv = positive(metrics.vvHeight);
+        var inner = positive(metrics.innerHeight);
+        var height = best || vv || 0;
+        if (height && inner) height = Math.min(height, inner);
+        if (height && vv) height = Math.min(height, vv);
+        return Math.round(height);
+    }
+
+    function tgKeyboardOpen(metrics) {
+        metrics = metrics || {};
+        if (!metrics.focused) return false;
+        var base = positive(metrics.baseline) || Math.max(positive(metrics.innerHeight), positive(metrics.tgStable));
+        var visible = tgVisibleHeight(metrics);
+        if (!base || !visible) return false;
+        return base - visible >= TG_KEYBOARD_MIN;
+    }
+
+    function tgFrame(metrics) {
+        metrics = metrics || {};
+        var envSafe = positive(metrics.envSafe);
+        var inset = Math.round(Math.max(envSafe, positive(metrics.safeBottom)) + positive(metrics.contentSafeBottom));
+        var closed = tgClosedHeight(metrics);
+        var keyboard = tgKeyboardOpen(metrics);
+        var height = keyboard ? tgVisibleHeight(metrics) : closed;
+        var inner = positive(metrics.innerHeight);
+        var vv = positive(metrics.vvHeight);
+        var top = keyboard && vv && inner && vv < inner ? Math.max(0, Math.round(Number(metrics.offsetTop) || 0)) : 0;
+        var bar = Math.round(positive(metrics.barHeight));
+        return {
+            keyboard: keyboard,
+            height: height ? (height + 'px') : '',
+            top: top,
+            tabs: keyboard ? 'hide' : 'show',
+            tabBottom: !keyboard && height && inner ? Math.max(0, Math.round(inner - height)) : 0,
+            tabPad: 8 + inset,
+            inset: inset,
+            space: keyboard ? '8px' : (bar ? (bar + 'px') : ''),
+            baseline: metrics.focused ? (positive(metrics.baseline) || closed) : closed
+        };
+    }
+
+    function chatFrame(metrics) {
+        metrics = metrics || {};
+        return metrics.tgOnly ? tgFrame(metrics) : columnFrame(metrics);
+    }
+
     return {
         PHOTO_CAP: PHOTO_CAP,
         THUMB_EDGE: THUMB_EDGE,
@@ -934,6 +1006,13 @@
         photoLimit: photoLimit,
         statusLine: statusLine,
         hintOnce: hintOnce,
-        columnFrame: columnFrame
+        columnFrame: columnFrame,
+        TG_KEYBOARD_MIN: TG_KEYBOARD_MIN,
+        isTgOnly: isTgOnly,
+        tgVisibleHeight: tgVisibleHeight,
+        tgClosedHeight: tgClosedHeight,
+        tgKeyboardOpen: tgKeyboardOpen,
+        tgFrame: tgFrame,
+        chatFrame: chatFrame
     };
 });

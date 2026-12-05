@@ -630,6 +630,19 @@ body.sup-open .app{height:100dvh;max-height:100dvh;display:flex;flex-direction:c
 body.sup-open .cover,body.sup-open .bots{display:none}
 body.sup-open #view{flex:1;min-height:0;display:flex;flex-direction:column}
 body.sup-open .supscreen{flex:1}
+html.tg-app,html.tg-app body{overscroll-behavior:none}
+html.tg-app .tabbar{bottom:var(--tg-tab-bottom,0px)}
+html.tg-app .tabbar button{flex:1 1 0;min-width:0}
+html.tg-app.tg-keys .tabbar{display:none}
+html.tg-app.tg-lock{height:var(--tg-h,100dvh);overflow:hidden}
+html.tg-app body.chat-open,html.tg-app body.sup-open{height:var(--tg-h,100dvh);overflow:hidden}
+html.tg-app body.chat-open .app,html.tg-app body.sup-open .app{position:fixed;left:0;right:0;top:var(--tg-top,0px);height:var(--tg-h,100dvh);max-height:none;transform:none}
+html.tg-app body.chat-open .chatdock{padding-bottom:var(--tg-tab-space,var(--tab-h,56px))}
+html.tg-app body.sup-open .app{padding-bottom:var(--tg-tab-space,calc(62px + env(safe-area-inset-bottom)))}
+html.tg-app body:not(.chat-open):not(.sup-open) .app{padding-bottom:calc(var(--tg-tab-space,72px) + 12px)}
+html.tg-app body.sheet-open .app{z-index:41}
+html.tg-app .chatfeed{overscroll-behavior:contain}
+html.tg-app .sheet{padding-bottom:var(--tg-safe-b,env(safe-area-inset-bottom))}
 </style>
 </head>
 <body style="background:#0b0614;margin:0">
@@ -1292,7 +1305,11 @@ function viewportDebug(){
     'tab: ' + (tabs ? tabs.offsetHeight : '—'),
     '--tab-h: ' + (tabH || '—'),
     'platform: ' + chatPlatform()
-  ].join('\n');
+  ].concat(tgOnly() ? [
+    'tg-keys: ' + (document.documentElement.classList.contains('tg-keys') ? 'да' : 'нет'),
+    '--tg-h: ' + (document.documentElement.style.getPropertyValue('--tg-h') || '—'),
+    'baseline: ' + tgState.baseline
+  ] : []).join('\n');
 }
 function syncComposer(eventName){
   if (!window.nyChat || !nyChat.composerDebug || !chatUiOn() || tab !== 'gen') return null;
@@ -8208,7 +8225,123 @@ function watchChatViewport(){
     try { tgApp.onEvent('viewportChanged', pinChatBar); } catch (e) {}
   }
 }
+function tgOnly(){
+  const w = tg();
+  return !!(window.nyChat && nyChat.isTgOnly && nyChat.isTgOnly({ tg: !!w, initData: w && w.initData, vk: isVk() || inVkApp() }));
+}
+const tgState = { baseline: 0, bar: 0, timer: 0, height: '', envProbe: null };
+function tgFocused(){
+  const el = document.activeElement;
+  if (!el || el === document.body) return false;
+  if (el.isContentEditable) return true;
+  if (el.tagName === 'TEXTAREA') return true;
+  if (el.tagName === 'INPUT') return !/^(checkbox|radio|file|button|submit|reset|range|color|image|hidden)$/i.test(el.type || '');
+  return false;
+}
+function tgEnvSafe(){
+  if (!tgState.envProbe) {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom)';
+    document.body.appendChild(probe);
+    tgState.envProbe = probe;
+  }
+  return parseFloat(getComputedStyle(tgState.envProbe).paddingBottom) || 0;
+}
+function pinTgFrame(){
+  const root = document.documentElement;
+  const body = document.body;
+  const app = document.querySelector('.app');
+  if (!app || !nyChat.chatFrame) return;
+  root.classList.add('tg-app');
+  const tabs = document.getElementById('tabs');
+  const tgApp = tg();
+  const vv = window.visualViewport;
+  const focused = tgFocused();
+  const metrics = {
+    tgOnly: true,
+    focused: focused,
+    baseline: tgState.baseline,
+    tgStable: tgApp.viewportStableHeight,
+    tgHeight: tgApp.viewportHeight,
+    vvHeight: vv && vv.height,
+    offsetTop: vv && vv.offsetTop,
+    innerHeight: window.innerHeight,
+    envSafe: tgEnvSafe(),
+    safeBottom: tgApp.safeAreaInset && tgApp.safeAreaInset.bottom,
+    contentSafeBottom: tgApp.contentSafeAreaInset && tgApp.contentSafeAreaInset.bottom,
+    barHeight: tgState.bar
+  };
+  let frame = nyChat.chatFrame(metrics);
+  tgState.baseline = frame.baseline;
+  root.classList.toggle('tg-keys', frame.keyboard);
+  if (tabs) {
+    tabs.style.paddingBottom = frame.tabPad + 'px';
+    if (!frame.keyboard && tabs.offsetHeight) tgState.bar = tabs.offsetHeight;
+  }
+  if (tgState.bar) {
+    root.style.setProperty('--tab-h', tgState.bar + 'px');
+    frame = nyChat.chatFrame(Object.assign({}, metrics, { barHeight: tgState.bar }));
+  }
+  const locked = body.classList.contains('chat-open') || body.classList.contains('sup-open');
+  root.classList.toggle('tg-lock', locked);
+  app.style.height = '';
+  app.style.transform = '';
+  body.style.height = '';
+  body.style.overflow = '';
+  root.style.height = '';
+  root.style.overflow = '';
+  root.style.removeProperty('--chat-dock');
+  body.classList.remove('chat-keys');
+  if (frame.height) root.style.setProperty('--tg-h', frame.height); else root.style.removeProperty('--tg-h');
+  root.style.setProperty('--tg-top', frame.top + 'px');
+  root.style.setProperty('--tg-tab-bottom', frame.tabBottom + 'px');
+  root.style.setProperty('--tg-safe-b', frame.inset + 'px');
+  if (frame.space) root.style.setProperty('--tg-tab-space', frame.space); else root.style.removeProperty('--tg-tab-space');
+  const sheetBox = document.getElementById('modelsheet');
+  if (sheetBox && nyChat.sheetFrame && parseFloat(frame.height)) sheetBox.style.maxHeight = nyChat.sheetFrame({ vvHeight: parseFloat(frame.height) }).maxHeight;
+  const feed = document.getElementById('chatfeed');
+  if (feed && chatStick && frame.height !== tgState.height) feed.scrollTop = feed.scrollHeight;
+  tgState.height = frame.height;
+  if (locked && !frame.keyboard && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+  if (focused && !tgState.timer) {
+    tgState.timer = setInterval(function(){
+      if (tgFocused() && tgOnly()) { pinTgFrame(); return; }
+      clearInterval(tgState.timer);
+      tgState.timer = 0;
+      if (tgOnly()) pinTgFrame();
+    }, 500);
+  }
+}
+function tgSwipeGuard(){
+  document.addEventListener('touchstart', function(event){
+    const feed = event.target && event.target.closest ? event.target.closest('.chatfeed,.suplog,.sheetlist') : null;
+    if (feed && feed.scrollTop <= 0 && feed.scrollHeight > feed.clientHeight + 1) feed.scrollTop = 1;
+  }, { passive: true });
+}
+function tgBoot(){
+  if (window.__tgBoot || !tgOnly()) return;
+  window.__tgBoot = true;
+  const w = tg();
+  try { w.ready(); } catch (e) {}
+  try { w.expand(); } catch (e) {}
+  try {
+    if (typeof w.disableVerticalSwipes === 'function' && w.isVersionAtLeast && w.isVersionAtLeast('7.7')) w.disableVerticalSwipes();
+    else tgSwipeGuard();
+  } catch (e) { tgSwipeGuard(); }
+  ['viewportChanged', 'safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'themeChanged'].forEach(function(name){
+    try { w.onEvent(name, pinChatBar); } catch (e) {}
+  });
+  window.addEventListener('resize', pinChatBar);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', pinChatBar);
+    window.visualViewport.addEventListener('scroll', pinChatBar);
+  }
+  document.addEventListener('focusin', function(){ pinChatBar(); });
+  document.addEventListener('focusout', function(){ setTimeout(pinChatBar, 60); });
+  pinChatBar();
+}
 function pinChatBar(){
+  if (tgOnly()) { pinTgFrame(); return; }
   const app = document.querySelector('.app');
   if (!app || !window.nyChat || !nyChat.columnFrame) return;
   const tabs = document.getElementById('tabs');
@@ -8265,6 +8398,7 @@ function pinChatBar(){
   if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
 }
 function pinSupportBar(){
+  if (tgOnly()) { pinTgFrame(); return; }
   const app = document.querySelector('.app');
   if (!app) return;
   if (!document.body.classList.contains('sup-open') || !window.visualViewport) {
@@ -8690,6 +8824,8 @@ document.getElementById('tabs').onclick = function(e){
   if ((tab === 'gen' || tab === 'models' || tab === 'top') && !cfgReady) loadConfig().then(function(){ if (tab===b.dataset.t) draw(); });
 };
 const w = tg(); if (w){ try{ w.ready(); w.expand(); }catch(e){} }
+document.addEventListener('DOMContentLoaded', tgBoot);
+window.addEventListener('load', tgBoot);
 detectAuth();
 (async function boot(){ draw(); await load(); })();
 setTimeout(function(){
