@@ -685,3 +685,87 @@ test('чипы, строка статуса, подсказка и высота 
     assert.equal(user.modelName, 'Wan');
     assert.match(page, /item\.modelName \|\| item\.caption/);
 });
+
+test('сбой загрузки истории не маскируется приветствием и даёт повтор', () => {
+    const failed = ny.buildFeed({ session: [], works: [], worksReady: true, worksFailed: true });
+    assert.equal(failed[0].kind, 'histfail');
+    assert.equal(failed[0].text, ny.HISTORY_FAIL);
+    assert.equal(failed.some(item => item.kind === 'welcome'), false);
+    const stale = ny.buildFeed({
+        session: [],
+        works: [{ id: 3, prompt: 'старое', model: 'Nano', kind: 'image' }],
+        worksReady: true,
+        worksFailed: true
+    });
+    assert.equal(stale.some(item => item.kind === 'histfail'), false);
+    assert.equal(stale.some(item => item.kind === 'file'), true);
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
+    assert.match(chat, /worksFailed: !!worksFailed,/);
+    assert.match(chat, /item\.kind === 'histfail'/);
+    assert.match(page, /id="chathistretry"/);
+    assert.match(page, /histRetry\.onclick = function\(\)\{ ensureWorks\(true\)/);
+});
+
+test('новая генерация не стирает загруженную историю и не теряет перезапрос', () => {
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const chatGen = page.slice(page.indexOf('async function generateChat()'), page.indexOf('async function sendTransfer()'));
+    assert.equal(chatGen.includes('works = null'), false);
+    assert.match(chatGen, /ensureWorks\(true\)/);
+    const done = page.slice(page.indexOf('function showGenDone('), page.indexOf('function takeGenPayload('));
+    assert.equal(done.includes('works = null'), false);
+    assert.match(done, /ensureWorks\(true\)/);
+    const works = page.slice(page.indexOf('function ensureWorks('), page.indexOf('function workCard('));
+    assert.match(works, /if \(force\) worksAgain = true/);
+    assert.match(works, /if \(worksAgain\)/);
+    const reloading = ny.buildFeed({
+        session: [],
+        works: [{ id: 5, prompt: 'был', model: 'Nano', kind: 'image' }],
+        worksReady: true
+    });
+    assert.equal(reloading.some(item => item.text === 'Загружаю историю…'), false);
+    assert.equal(reloading.some(item => item.kind === 'file'), true);
+    assert.match(chat(page), /worksReady: works != null && \(!worksLoading \|\| works\.length > 0\)/);
+});
+
+function chat(page) {
+    return page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
+}
+
+test('результат и ошибка задачи после перезагрузки попадают в ленту', () => {
+    const rows = ny.lateResultRows({ type: 'video', text: 'Видео готово', workId: 77, cost: 20, balance: 5, modelName: 'Wan', jobPrompt: 'кот на крыше' }, 4);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].role, 'user');
+    assert.equal(rows[0].prompt, 'кот на крыше');
+    assert.equal(rows[0].workId, 77);
+    assert.equal(rows[1].status, 'done');
+    assert.equal(rows[1].pair, 'c4');
+    const withoutPrompt = ny.lateResultRows({ type: 'image', workId: 8, _prompt: 'чужой черновик', prompt: 'чужой черновик' }, 5);
+    assert.equal(withoutPrompt.length, 1);
+    assert.equal(withoutPrompt[0].prompt, '');
+
+    const feed = ny.buildFeed({
+        session: rows,
+        works: [{ id: 77, prompt: 'кот на крыше', model: 'Wan', kind: 'video' }, { id: 70, prompt: 'раньше', model: 'Nano', kind: 'image' }],
+        worksReady: true
+    });
+    assert.equal(feed.filter(item => item.workId === 77 && item.kind === 'file').length, 0);
+    assert.equal(feed.filter(item => item.kind === 'user' && item.text === 'кот на крыше').length, 1);
+    assert.equal(feed.filter(item => item.kind === 'result').length, 1);
+    assert.equal(feed.some(item => item.workId === 70 && item.kind === 'file'), true);
+
+    const fail = ny.lateErrorRow('Сервер перезапущен', 6);
+    const errorFeed = ny.buildFeed({ session: [fail], works: [], worksReady: true });
+    const error = errorFeed.find(item => item.kind === 'error');
+    assert.equal(error.text, 'Сервер перезапущен');
+    assert.equal(error.retry, false);
+    const normal = ny.buildFeed({ session: [{ id: 'x', role: 'assistant', status: 'error', error: 'Ошибка' }], works: [], worksReady: true });
+    assert.equal(normal.find(item => item.kind === 'error').retry, true);
+
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const doneFn = page.slice(page.indexOf('function showGenDone('), page.indexOf('function takeGenPayload('));
+    assert.match(doneFn, /jobPrompt: job\.prompt \|\| ''/);
+    const errFn = page.slice(page.indexOf('function showGenError('), page.indexOf('function showGenDone('));
+    assert.match(errFn, /chatLateError\(message\)/);
+    assert.match(page, /item\.retry === false \? ''/);
+});
