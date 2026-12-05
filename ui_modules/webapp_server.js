@@ -214,12 +214,24 @@ function fillWorkRange(res, bytes, header) {
 }
 
 const workSendJobs = new Map();
+const WORK_SEND_KEEP_MS = 30 * 60 * 1000;
+const WORK_SEND_MAX = 500;
+const VK_FILE_REJECTED = 'ВК не принял файл. Попробуйте через минуту или нажмите «Сохранить»';
+
+function vkAutoSendOn() {
+    return process.env.VK_AUTO_SEND !== 'off';
+}
 
 function clearWorkSends(now) {
     const at = Number(now) || Date.now();
     for (const [key, job] of workSendJobs) {
         if (job && job.promise) continue;
-        if (!job || !job.okAt || at - job.okAt >= 60000) workSendJobs.delete(key);
+        if (!job || !job.okAt || at - job.okAt >= WORK_SEND_KEEP_MS) workSendJobs.delete(key);
+    }
+    while (workSendJobs.size > WORK_SEND_MAX) {
+        const oldest = workSendJobs.keys().next().value;
+        if (oldest == null) break;
+        workSendJobs.delete(oldest);
     }
 }
 
@@ -234,9 +246,14 @@ async function sendWorkOnce(userId, workId, runner, now) {
     const key = String(userId) + ':' + String(workId);
     const job = workSendJobs.get(key);
     if (job && job.promise) return job.promise;
-    if (job && job.okAt && at - job.okAt < 60000) return { ok: true, already: true };
+    if (job && job.okAt && at - job.okAt < WORK_SEND_KEEP_MS) return { ok: true, already: true };
     let promise;
     promise = Promise.resolve().then(() => runner()).then((result) => {
+        if (result && result.ok === false) {
+            const current = workSendJobs.get(key);
+            if (current && current.promise === promise) workSendJobs.delete(key);
+            return result;
+        }
         workSendJobs.set(key, { okAt: clock() });
         return result && result.ok ? result : { ok: true };
     }).catch((error) => {
@@ -252,18 +269,45 @@ async function takeWorkSend(userId, workId, loader, runner, now) {
     const row = await loader(userId, workId);
     if (!row || !row.bytes) return { status: 404, body: { error: 'Файл не найден' } };
     const body = await sendWorkOnce(userId, workId, () => runner(row), now);
+    if (body && body.ok === false) return { status: 502, body };
     return { status: 200, body };
 }
 
-async function deliverSavedWork(req, row, bot) {
+function autoSendOnDone(send, userId, result, extra) {
+    const done = result || {};
+    const pack = extra || {};
+    send(userId, done.workId, {
+        kind: done.type,
+        group: pack.group,
+        budgetMs: pack.budgetMs == null ? 10 * 60 * 1000 : pack.budgetMs
+    }).catch((error) => {
+        console.error('ВК автоотправка работы ' + (done.workId || '') + ': не ушла: ' + (error && error.message ? error.message : 'ошибка'));
+    });
+}
+
+async function sendWorkToChatOnce(userId, workId, opts) {
+    if (!vkAutoSendOn()) return { ok: false, skipped: true };
+    const id = Number(userId);
+    if (!Number.isInteger(id) || id >= 0) return { ok: false, skipped: true };
+    const options = opts || {};
+    const kind = String(options.kind || '');
+    if (kind !== 'video' && kind !== 'audio') return { ok: false, skipped: true };
+    const outcome = await takeWorkSend(
+        userId,
+        workId,
+        (owner, target) => db.getWork(owner, target),
+        (row) => deliverSavedWork({ userId, body: { group: options.group } }, row, null, options.budgetMs),
+        options.now
+    );
+    if (outcome.status !== 200) return { ok: false, code: outcome.body && outcome.body.code, error: outcome.body && outcome.body.error };
+    return outcome.body;
+}
+
+async function deliverSavedWork(req, row, bot, budgetMs) {
     const mime = row.mime || 'image/png';
     if (String(req.userId).startsWith('-')) {
-        const sent = await vk.sendToUser(req.userId, row.bytes, mime, 'Файл из кабинета.', req.body && req.body.group);
-        if (!sent) {
-            const error = new Error('Не удалось отправить файл в чат ВК. Сохраните его из кабинета.');
-            error.status = 503;
-            throw error;
-        }
+        const sent = await vk.sendToUser(req.userId, row.bytes, mime, 'Файл из кабинета.', req.body && req.body.group, budgetMs);
+        if (!sent) return { ok: false, code: 'vk_file_rejected', error: VK_FILE_REJECTED };
         return { ok: true };
     }
     if (!bot) {
@@ -1506,8 +1550,9 @@ function startWebApp() {
                     }, {
                         fail: (error) => genJobs.taskError(error, gen.userMessage(error)).text,
                         onSeconds: (seconds) => { db.recordGenDuration(modelKey, seconds).catch(() => {}); },
-                        onDone: () => {
+                        onDone: (result) => {
                             if (templateTitle) db.note('tpl', `готово «${templateTitle}» · ${modelKey}`).catch(() => {});
+                            autoSendOnDone(sendWorkToChatOnce, req.userId, result, { group: fields.groupId });
                         },
                         onError: (error) => {
                             const shown = gen.userMessage(error);
@@ -2582,4 +2627,4 @@ function startWebApp() {
     return app;
 }
 
-module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork };
+module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, autoSendOnDone, vkAutoSendOn, VK_FILE_REJECTED };

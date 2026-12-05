@@ -108,3 +108,18 @@ test('подпись и подсказка сохранения зависят �
     assert.equal(save.syncHeld(replaced.held, 'a'), null);
     assert.equal(save.syncHeld(null, 'a'), null);
 });
+
+test('отказ ВК показывает свой текст и возвращает кнопку через 3 секунды', () => {
+    const api = require('./save-work');
+    const step = api.afterChat('vk_file_rejected');
+    assert.equal(step.status, 'ВК не принял файл. Попробуйте через минуту или нажмите «Сохранить»');
+    assert.equal(step.state, 'rejected');
+    assert.equal(step.retryMs, 3000);
+    assert.equal(api.afterChat('other'), null);
+    const page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
+    const fn = page.slice(page.indexOf('async function sendWorkOut('), page.indexOf('function showWorkFull('));
+    assert.match(fn, /nySave\.afterChat\(e && e\.code\)/);
+    assert.match(fn, /setTimeout\(function\(\)\{[\s\S]*?data-savestate'\) === step\.state[\s\S]*?state: 'idle'[\s\S]*?\}, step\.retryMs\)/);
+    const ask = page.slice(page.indexOf('async function sendWorkToChat('), page.indexOf('function workUrl('));
+    assert.match(ask, /error\.code = d\.code/);
+});

@@ -1,3 +1,5 @@
+const db = require('../core/db');
+const vk = require('../core/vk');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const works = require('./webapp_server');
@@ -33,14 +35,14 @@ test('повторная отправка работы не уходит вто�
         laterCalls += 1;
         return { ok: true };
     }, clock);
-    now = 10000 + 59000;
+    now = 10000 + 29 * 60 * 1000;
     const again = await works.takeWorkSend('user', 8, loader, () => {
         laterCalls += 1;
         return { ok: true };
     }, clock);
     assert.equal(again.body.already, true);
     assert.equal(laterCalls, 1);
-    now = 10000 + 60001;
+    now = 10000 + 30 * 60 * 1000 + 1;
     const later = await works.takeWorkSend('user', 8, loader, () => {
         laterCalls += 1;
         return { ok: true };
@@ -69,4 +71,182 @@ test('чужая работа не отправляется', async () => {
     assert.equal(own.body.ok, true);
     assert.equal(calls, 1);
     works.clearWorkSendJobs();
+});
+
+test('автоотправка уходит один раз и не повторяется после кнопки', async () => {
+    works.clearWorkSendJobs();
+    const calls = [];
+    const realGet = db.getWork;
+    const realSend = vk.sendToUser;
+    db.getWork = async (userId, id) => {
+        if (String(userId) !== '-230706467' || String(id) !== '9') return null;
+        return { bytes: Buffer.from('video'), mime: 'video/mp4' };
+    };
+    vk.sendToUser = async (userId, buffer, mime, caption, group, budget) => {
+        calls.push({ userId: String(userId), mime, group, budget });
+        return true;
+    };
+    try {
+        const first = await works.sendWorkToChatOnce('-230706467', 9, { kind: 'video', group: '214554778', budgetMs: 600000 });
+        const second = await works.sendWorkToChatOnce('-230706467', 9, { kind: 'video', group: '214554778', budgetMs: 600000 });
+        assert.equal(first.ok, true);
+        assert.equal(second.already, true);
+        const pressed = await works.takeWorkSend('-230706467', 9, async () => ({ bytes: Buffer.from('video'), mime: 'video/mp4' }), async () => {
+            calls.push({ userId: 'pressed' });
+            return { ok: true };
+        });
+        assert.equal(pressed.body.already, true);
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].group, '214554778');
+        assert.equal(calls[0].budget, 600000);
+        assert.equal(calls[0].mime, 'video/mp4');
+    } finally {
+        db.getWork = realGet;
+        vk.sendToUser = realSend;
+        works.clearWorkSendJobs();
+    }
+});
+
+test('автоотправка не уходит в Telegram и для картинок', async () => {
+    works.clearWorkSendJobs();
+    let calls = 0;
+    const realGet = db.getWork;
+    db.getWork = async () => { calls += 1; return { bytes: Buffer.from('x'), mime: 'image/png' }; };
+    try {
+        const telegram = await works.sendWorkToChatOnce('12345', 4, { kind: 'video' });
+        const image = await works.sendWorkToChatOnce('-230706467', 4, { kind: 'image' });
+        const text = await works.sendWorkToChatOnce('-230706467', 4, { kind: '' });
+        assert.equal(telegram.skipped, true);
+        assert.equal(image.skipped, true);
+        assert.equal(text.skipped, true);
+        assert.equal(calls, 0);
+    } finally {
+        db.getWork = realGet;
+        works.clearWorkSendJobs();
+    }
+});
+
+test('неудачная автоотправка не пишется как успех и не мешает кнопке', async () => {
+    works.clearWorkSendJobs();
+    let calls = 0;
+    const realGet = db.getWork;
+    const realSend = vk.sendToUser;
+    db.getWork = async () => ({ bytes: Buffer.from('video'), mime: 'video/mp4' });
+    vk.sendToUser = async () => { calls += 1; return false; };
+    try {
+        const failed = await works.sendWorkToChatOnce('-230706467', 11, { kind: 'video', group: '214554778' });
+        assert.equal(failed.ok, false);
+        assert.equal(failed.code, 'vk_file_rejected');
+        assert.equal(calls, 1);
+        const again = await works.sendWorkToChatOnce('-230706467', 11, { kind: 'video', group: '214554778' });
+        assert.equal(again.ok, false);
+        assert.equal(again.code, 'vk_file_rejected');
+        assert.equal(calls, 2);
+        const pressed = await works.takeWorkSend('-230706467', 11, async () => ({ bytes: Buffer.from('video'), mime: 'video/mp4' }), async () => ({ ok: false, code: 'vk_file_rejected', error: works.VK_FILE_REJECTED }));
+        assert.equal(pressed.status, 502);
+        assert.equal(pressed.body.code, 'vk_file_rejected');
+        assert.equal(calls, 2);
+        const retry = await works.takeWorkSend('-230706467', 11, async () => ({ bytes: Buffer.from('video'), mime: 'video/mp4' }), async () => { calls += 1; return { ok: true }; });
+        assert.equal(retry.status, 200);
+        assert.equal(retry.body.ok, true);
+        assert.equal(calls, 3);
+    } finally {
+        db.getWork = realGet;
+        vk.sendToUser = realSend;
+        works.clearWorkSendJobs();
+    }
+});
+
+test('переменная VK_AUTO_SEND со значением off отключает автоотправку', async () => {
+    works.clearWorkSendJobs();
+    let calls = 0;
+    const realGet = db.getWork;
+    db.getWork = async () => { calls += 1; return { bytes: Buffer.from('video'), mime: 'video/mp4' }; };
+    const saved = process.env.VK_AUTO_SEND;
+    process.env.VK_AUTO_SEND = 'off';
+    try {
+        assert.equal(works.vkAutoSendOn(), false);
+        const skipped = await works.sendWorkToChatOnce('-230706467', 12, { kind: 'video' });
+        assert.equal(skipped.skipped, true);
+        assert.equal(calls, 0);
+    } finally {
+        if (saved == null) delete process.env.VK_AUTO_SEND;
+        else process.env.VK_AUTO_SEND = saved;
+        db.getWork = realGet;
+        works.clearWorkSendJobs();
+    }
+});
+
+test('реестр помнит успех 30 минут и не держит больше 500 записей', async () => {
+    works.clearWorkSendJobs();
+    let now = 1000;
+    const clock = () => now;
+    const loader = async () => ({ bytes: Buffer.from('file'), mime: 'image/png' });
+    for (let i = 0; i < 501; i += 1) {
+        await works.takeWorkSend('user', i, loader, () => ({ ok: true }), clock);
+        now += 1;
+    }
+    const kept = await works.takeWorkSend('user', 0, loader, () => ({ ok: true }), clock);
+    assert.equal(kept.body.already, undefined);
+    const recent = await works.takeWorkSend('user', 500, loader, () => ({ ok: true }), clock);
+    assert.equal(recent.body.already, true);
+    now += 30 * 60 * 1000;
+    const expired = await works.takeWorkSend('user', 500, loader, () => ({ ok: true }), clock);
+    assert.equal(expired.body.already, undefined);
+    works.clearWorkSendJobs();
+});
+
+test('автоотправка из onDone не роняет задачу и не оставляет отказ', async () => {
+    const jobs = require('../core/gen-jobs');
+    jobs.resetJobs();
+    works.clearWorkSendJobs();
+    const rejections = [];
+    function onReject(error) { rejections.push(error); }
+    process.on('unhandledRejection', onReject);
+    const realGet = db.getWork;
+    const logs = [];
+    const originalError = console.error;
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    try {
+        db.getWork = async () => { throw new Error('сеть'); };
+        const rejected = jobs.openJob('auto-reject', { modelKey: 'wan', kind: 'video', expectedMs: 1000 }, 1);
+        jobs.launchJob(rejected.job, async () => ({ workId: 77, type: 'video', cost: 4, balance: 10 }), {
+            onDone: (result) => {
+                works.autoSendOnDone(works.sendWorkToChatOnce, '-230706467', result, { group: '214554778' });
+            }
+        });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        const rejectedView = jobs.viewJob(rejected.job);
+        assert.equal(rejectedView.status, 'done');
+        assert.equal(rejectedView.workId, 77);
+        assert.equal(rejections.length, 0);
+        assert.equal(logs.some((line) => line.includes('77') && line.includes('не ушла')), true);
+
+        const thrown = jobs.openJob('auto-throw', { modelKey: 'wan', kind: 'video', expectedMs: 1000 }, 2);
+        jobs.launchJob(thrown.job, async () => ({ workId: 78, type: 'video', cost: 4, balance: 9 }), {
+            onDone: (result) => {
+                works.autoSendOnDone(() => { throw new Error('сразу'); }, '-230706467', result, { group: '214554778' });
+            }
+        });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        assert.equal(jobs.viewJob(thrown.job).status, 'done');
+        assert.equal(jobs.viewJob(thrown.job).workId, 78);
+        assert.equal(rejections.length, 0);
+
+        let calls = 0;
+        const pressed = await works.takeWorkSend('-230706467', 77, async () => ({ bytes: Buffer.from('video'), mime: 'video/mp4' }), async () => {
+            calls += 1;
+            return { ok: true };
+        });
+        assert.equal(pressed.status, 200);
+        assert.equal(pressed.body.ok, true);
+        assert.equal(pressed.body.already, undefined);
+        assert.equal(calls, 1);
+    } finally {
+        process.removeListener('unhandledRejection', onReject);
+        console.error = originalError;
+        db.getWork = realGet;
+        works.clearWorkSendJobs();
+        jobs.resetJobs();
+    }
 });
