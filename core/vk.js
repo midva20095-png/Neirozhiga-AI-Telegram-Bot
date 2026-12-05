@@ -1206,30 +1206,6 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function transientVk(error) {
-    const status = Number(error && error.response && error.response.status) || 0;
-    if (status === 502 || status === 503 || status === 504) return true;
-    const message = String(error && error.message || '');
-    if (/status code 50[234]/.test(message) || /upload HTTP 50[234]/.test(message)) return true;
-    const code = String(error && error.code || '');
-    return code === 'ECONNABORTED' || code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'EAI_AGAIN';
-}
-
-async function withTransientRetry(work, tries) {
-    const limit = tries || 3;
-    let last = null;
-    for (let attempt = 1; attempt <= limit; attempt++) {
-        try {
-            return await work();
-        } catch (error) {
-            last = error;
-            if (attempt >= limit || !transientVk(error)) throw error;
-            await sleep(attempt * 1000);
-        }
-    }
-    throw last;
-}
-
 async function postUpload(url, field, file) {
     const form = new FormData();
     form.append(field, file.buffer, { filename: file.filename, contentType: file.type });
@@ -1351,55 +1327,42 @@ async function uploadMessageVideo(token, file) {
     if (group && group.id) params.group_id = String(group.id);
     const saved = await call(token, 'video.save', params);
     if (!saved || !saved.upload_url || saved.video_id == null || saved.owner_id == null) throw new Error('vk video');
-    await withTransientRetry(() => postFile(saved.upload_url, 'video_file', file, 180000), 3);
+    await postFile(saved.upload_url, 'video_file', file, 180000);
     const key = saved.access_key ? `_${saved.access_key}` : '';
     return `video${saved.owner_id}_${saved.video_id}${key}`;
 }
 
-function noteFileMiss(token, error) {
-    const code = error && error.code != null && error.code !== '' ? error.code : '';
-    const message = error && error.message ? error.message : '';
-    const group = (typeof communityList === 'function' ? communityList() : []).find(item => item && item.token === token);
-    const who = group && group.id ? ` ${group.id}` : '';
-    console.error(`ВК${who}: файл в чат не ушёл: [${code}] ${message}`);
-}
-
 async function sendDoc(token, peerId, file, caption, title) {
     try {
-        await withTransientRetry(async () => {
-            const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' });
-            const wait = String(file && file.type || '').startsWith('video/') ? 180000 : 60000;
-            const uploaded = await postFile(server.upload_url, 'file', file, wait);
-            const saved = await call(token, 'docs.save', { file: uploaded.file, title: title || file.title || 'Картинка' });
-            const doc = saved && (saved.doc || saved);
-            if (!doc || doc.id == null || doc.owner_id == null) throw new Error('vk doc');
-            await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`);
-        }, 3);
+        const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' });
+        const wait = String(file && file.type || '').startsWith('video/') ? 180000 : 60000;
+        const uploaded = await postFile(server.upload_url, 'file', file, wait);
+        const saved = await call(token, 'docs.save', { file: uploaded.file, title: title || file.title || 'Картинка' });
+        const doc = saved && (saved.doc || saved);
+        if (!doc || doc.id == null || doc.owner_id == null) throw new Error('vk doc');
+        await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`);
     } catch (error) {
-        noteFileMiss(token, error);
+        const code = error && error.code != null && error.code !== '' ? error.code : '';
+        const message = error && error.message ? error.message : '';
+        const group = (typeof communityList === 'function' ? communityList() : []).find(item => item && item.token === token);
+        const who = group && group.id ? ` ${group.id}` : '';
+        console.error(`ВК${who}: файл в чат не ушёл: [${code}] ${message}`);
         throw error;
     }
 }
 
 let videoSaveRefusedNoted = false;
-let videoSaveBlocked = false;
-
-function videoSaveDenied(error) {
-    const code = Number(error && error.code);
-    return code === 5 || code === 15 || code === 27 || code === 28;
-}
 
 async function sendMedia(token, peerId, buffer, kind, caption) {
     const file = mediaFile(kind, buffer);
     if (!file) throw new Error('vk file');
-    if (kind === 'video' && !videoSaveBlocked) {
+    if (kind === 'video') {
         try {
             const attachment = await uploadMessageVideo(token, file);
             await deliverFile(token, peerId, caption, attachment);
             console.log('ВК: в чат ушло видео этой генерации.');
             return;
         } catch (error) {
-            if (videoSaveDenied(error)) videoSaveBlocked = true;
             if (!videoSaveRefusedNoted) {
                 videoSaveRefusedNoted = true;
                 const code = error && error.code != null && error.code !== '' ? error.code : '';
