@@ -933,7 +933,7 @@ test('страница: скачивание и просмотр работ в T
     assert.match(page, /async function downloadWork\(id, kind\)\{\n  if \(tgOnly\(\)\) \{ tgDownload\(id, kind\); return; \}/);
     assert.match(page, /async function sendWorkOut\(id, tile\)\{\n  if \(tgOnly\(\)\) \{ tgSendChat\(id\); return; \}/);
     assert.match(page, /function openWork\(id, kind\)\{\n  if \(tgOnly\(\)\) \{ tgViewWork\(id, kind\); return; \}/);
-    assert.match(page, /\n  if \(tgOnly\(\)\) tgBindWorks\(\);\n/);
+    assert.match(page, /\n  if \(tgOnly\(\)\) \{ tgBindWorks\(\); tgBindVideos\(\); \}\n/);
     assert.match(page, /: tgOnly\(\)\n      \? '<button type="button" class="dl" data-dl=/);
     assert.match(page, /data-tgw="back">← Назад/);
     assert.match(page, /BackButton/);
@@ -941,4 +941,26 @@ test('страница: скачивание и просмотр работ в T
     const rules = css.split('\n').filter(line => /tgw/.test(line));
     assert.ok(rules.length >= 8);
     for (const line of rules) assert.match(line, /^html\.tg-app/);
+});
+
+test('Telegram: превью видео запрашивает ссылку, когда плитка видна, и обновляет её по сроку', () => {
+    assert.deepEqual(ny.tgVideoAction({ visible: false, link: '' }), { fetch: false, fallback: false });
+    assert.deepEqual(ny.tgVideoAction({ visible: true, link: '' }), { fetch: true, fallback: false, refresh: false });
+    const live = ny.tgVideoAction({ visible: true, link: 'https://app/file?ft=1', expiresIn: 30 * 60 * 1000 });
+    assert.equal(live.fetch, false);
+    assert.equal(live.fallback, false);
+    assert.equal(live.src, 'https://app/file?ft=1');
+    assert.equal(live.refreshIn, 30 * 60 * 1000);
+    assert.deepEqual(ny.tgVideoAction({ visible: true, link: 'https://app/file?ft=1', expiresIn: 0 }), { fetch: true, fallback: false, refresh: true });
+    assert.deepEqual(ny.tgVideoAction({ visible: true, error: true, link: '' }), { fetch: false, fallback: true });
+    assert.equal(ny.tgVideoAction().fetch, false);
+});
+
+test('страница: превью видео в Telegram без пустого tk, запасные кнопки внутри tgOnly()', () => {
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /tgOnly\(\)\s*\?\s*'<video data-watch="'\+w\.id\+'" data-tgvideo="1" preload="metadata" playsinline controls><\/video>'\s*:\s*'<video data-watch="'\+w\.id\+'" src="'\+esc\(workWatchUrl\(w\.id\)\)\+'" preload="metadata" playsinline controls><\/video>'/);
+    assert.match(page, /function tgBindVideos\(\)\{/);
+    assert.match(page, /box\.innerHTML = '<button type="button" class="dl">Открыть<\/button><button type="button" class="tochat">Прислать в чат<\/button>'/);
+    assert.match(page, /await tgWorkLink\(id\)/);
+    assert.equal(page.split('data-tgvideo').length - 1, 2);
 });

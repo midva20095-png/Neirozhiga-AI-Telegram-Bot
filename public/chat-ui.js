@@ -886,6 +886,15 @@
 
     // initData пуст при запуске с кнопки клавиатуры. Обычный браузер со скриптом Telegram
     // отдаёт platform «unknown». Токен ВК начинается с «-», параметры запуска ВК — vk_*.
+    function tgVideoAction(state) {
+        state = state || {};
+        if (state.error) return { fetch: false, fallback: true };
+        if (!state.visible) return { fetch: false, fallback: false };
+        var left = Number(state.expiresIn);
+        if (!state.link || (Number.isFinite(left) && left <= 0)) return { fetch: true, fallback: false, refresh: !!state.link };
+        return { fetch: false, fallback: false, src: state.link, refreshIn: left };
+    }
+
     function isTgOnly(env) {
         env = env || {};
         if (!env.tg || tgLaunchDenied(env)) return false;
@@ -1065,6 +1074,7 @@
         columnFrame: columnFrame,
         TG_KEYBOARD_MIN: TG_KEYBOARD_MIN,
         isTgOnly: isTgOnly,
+        tgVideoAction: tgVideoAction,
         tgVisibleHeight: tgVisibleHeight,
         tgClosedHeight: tgClosedHeight,
         tgKeyboardOpen: tgKeyboardOpen,
