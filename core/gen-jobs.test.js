@@ -160,7 +160,7 @@ test('маршруты генерации требуют пользовател�
     assert.equal(server.includes('listWorks(req.userId, 10)'), false);
     const generate = fs.readFileSync(path.join(__dirname, 'generate.js'), 'utf8');
     assert.match(generate, /workId = await db\.saveWork/);
-    assert.match(generate, /creditsSafe = true/);
+    assert.equal(generate.includes('creditsSafe'), false);
     const db = fs.readFileSync(path.join(__dirname, 'db.js'), 'utf8');
     assert.match(db, /CREATE TABLE IF NOT EXISTS gen_durations/);
     assert.match(db, /gen_durations_model_idx/);
@@ -238,15 +238,15 @@ test('реестр не хранит base64, фраза про кредиты т
     assert.equal(opened.job.buffer, undefined);
 
     const quiet = jobs.taskError({ code: 'user' }, 'Не получилось. Кредиты не списаны. Попробуйте ещё раз.');
+    assert.equal(quiet.text, 'Не получилось. Кредиты не списаны. Попробуйте ещё раз.');
     assert.equal(quiet.creditsSafe, true);
-    assert.equal(quiet.text.includes('Кредиты не списаны. Кредиты'), false);
     const refunded = jobs.taskError({ creditsSafe: true, code: 'image' }, 'Фото не подошло');
-    assert.match(refunded.text, /Кредиты не списаны\.$/);
+    assert.equal(refunded.text, 'Фото не подошло');
     const early = jobs.taskError({ code: 'no_credits' }, 'Не хватает кредитов');
-    assert.match(early.text, /Кредиты не списаны\.$/);
+    assert.equal(early.text, 'Не хватает кредитов');
     const unsure = jobs.taskError({ code: 'user' }, 'Сервис занят');
+    assert.equal(unsure.text, 'Сервис занят');
     assert.equal(unsure.creditsSafe, false);
-    assert.equal(unsure.text.includes('не списаны'), false);
 });
 
 test('журнал клиента не чаще пяти раз в минуту и не длиннее 300 символов', () => {
@@ -388,6 +388,79 @@ test('без nyGen генерация остаётся синхронной и �
     const render = page.slice(page.indexOf('function renderResult('), page.indexOf('async function subscribeMail('));
     assert.match(render, /genAsyncOn\(\) \? nyGen\.resultChrome/);
     assert.match(render, /r\.media && r\.type==='image'/);
+});
+
+test('run возвращает деньги один раз и не делает возврат до списания', async () => {
+    const db = require('./db');
+    const gen = require('./generate');
+    const prev = {
+        debitBalance: db.debitBalance,
+        updateBalance: db.updateBalance,
+        recordGeneration: db.recordGeneration,
+        setCurrentModel: db.setCurrentModel,
+        saveWork: db.saveWork
+    };
+    const calls = [];
+    db.recordGeneration = async () => {};
+    db.setCurrentModel = async () => {};
+    db.saveWork = async () => 1;
+    db.updateBalance = async (id, cost, why) => {
+        calls.push(['update', String(id), cost, why]);
+        return 10;
+    };
+    const model = { key: 'm', name: 'Модель', provider: 'other' };
+    try {
+        calls.length = 0;
+        db.debitBalance = async (id, cost, why) => {
+            calls.push(['debit', String(id), cost, why]);
+            return { ok: true, balance: 70 };
+        };
+        await assert.rejects(() => gen.run({
+            userId: 'pay-after',
+            prompt: 'ролик',
+            model,
+            plugin: { processRequest: async () => { throw new Error('сеть'); } },
+            charge: 30,
+            keepModel: true
+        }));
+        const debits = calls.filter(row => row[0] === 'debit');
+        const refunds = calls.filter(row => row[0] === 'update' && row[3] === 'Возврат · генерация не вышла');
+        assert.equal(debits.length, 1);
+        assert.equal(debits[0][2], 30);
+        assert.equal(refunds.length, 1);
+        assert.equal(refunds[0][1], 'pay-after');
+        assert.equal(refunds[0][2], 30);
+
+        calls.length = 0;
+        await assert.rejects(() => gen.run({
+            userId: 'pay-zero',
+            prompt: 'ролик',
+            model,
+            plugin: { processRequest: async () => { throw new Error('сеть'); } },
+            charge: 0,
+            keepModel: true
+        }));
+        assert.equal(calls.filter(row => row[0] === 'debit').length, 0);
+        assert.equal(calls.filter(row => row[0] === 'update').length, 0);
+
+        calls.length = 0;
+        db.debitBalance = async (id, cost, why) => {
+            calls.push(['debit', String(id), cost, why]);
+            return { ok: false };
+        };
+        await assert.rejects(() => gen.run({
+            userId: 'pay-before',
+            prompt: 'ролик',
+            model,
+            plugin: { processRequest: async () => { throw new Error('сюда нельзя'); } },
+            charge: 30,
+            keepModel: true
+        }));
+        assert.equal(calls.filter(row => row[0] === 'debit').length, 1);
+        assert.equal(calls.filter(row => row[0] === 'update').length, 0);
+    } finally {
+        Object.assign(db, prev);
+    }
 });
 
 test('workId возвращается для всех типов, если saveWork дал id', async () => {

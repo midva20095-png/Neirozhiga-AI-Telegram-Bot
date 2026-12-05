@@ -114,12 +114,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             });
         } catch (error) {
             if (cost > 0) {
-                try {
-                    const back = await db.updateBalance(id, cost, 'Возврат · генерация не вышла');
-                    if (back != null) error.creditsSafe = true;
-                } catch (err) {}
-            } else if (error) {
-                error.creditsSafe = true;
+                try { await db.updateBalance(id, cost, 'Возврат · генерация не вышла'); } catch (err) {}
             }
             throw error;
         }

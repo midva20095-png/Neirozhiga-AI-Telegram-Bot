@@ -10,10 +10,6 @@ const MIN_SAMPLES = 3;
 const RESTART_MISSED = 'Сервер перезапустился, и результат не получен. Проверьте «Мои работы» и баланс. Если кредиты списаны, а видео нет, напишите в поддержку.';
 const LONG_KINDS = ['video'];
 const LONG_KEYS = ['suno'];
-const PRE_DEBIT = new Set([
-    'blocked', 'no_model', 'no_plugin', 'need_image', 'no_image', 'need_audio',
-    'need_text', 'limit', 'no_credits', 'busy'
-]);
 
 const jobs = new Map();
 const activeByUser = new Map();
@@ -256,11 +252,7 @@ function resolveLost(startedAt, works, want, now) {
 
 function taskError(error, userText) {
     const text = String(userText || (error && error.message) || 'Ошибка');
-    const said = /не списаны/.test(text);
-    const safe = !!(error && (error.creditsSafe || PRE_DEBIT.has(error.code)));
-    if (said) return { text: text, creditsSafe: true };
-    if (safe) return { text: text + ' Кредиты не списаны.', creditsSafe: true };
-    return { text: text, creditsSafe: false };
+    return { text: text, creditsSafe: /не списаны/.test(text) };
 }
 
 function clipClientLog(message) {
