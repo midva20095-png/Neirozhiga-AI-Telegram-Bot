@@ -579,7 +579,7 @@ test('повтор загрузки файла только после HTTP 502,
     console.error = (...args) => { logs.push(args.join(' ')); };
     const file = { buffer: Buffer.from('same-video-bytes'), filename: 'neuroyaga.mp4', type: 'video/mp4', title: 'Видео.mp4' };
     try {
-        const statuses = [502, 503];
+        const statuses = [502, 504];
         const bodies = [];
         const calls = [];
         axios.post = async (url, body) => {
@@ -605,7 +605,7 @@ test('повтор загрузки файла только после HTTP 502,
         assert.equal(calls.filter(url => url.includes('docs.save')).length, 1);
         assert.equal(calls.filter(url => url.includes('messages.send')).length, 1);
 
-        const again = [504];
+        const again = [503];
         const second = [];
         axios.post = async (url, body) => {
             const href = String(url);
@@ -741,7 +741,7 @@ test('три ответа 503 оставляют одну строку и ту �
         assert.equal(boom.response.status, 503);
         assert.equal(boom.message.includes('logged'), false);
         assert.equal(boom.logged, true);
-        assert.equal(boom.uploadsExhausted, true);
+        assert.equal(boom.uploadsExhausted, undefined);
     } finally {
         axios.post = originalPost;
         console.error = originalError;
@@ -783,8 +783,114 @@ test('видео вызывает video.save один раз и не начин�
         assert.equal(uploads, 3);
         assert.equal(docs, 0);
         assert.equal(boom.uploadsExhausted, true);
+        assert.equal(boom.logged, true);
+        assert.equal(boom.message.includes('logged'), false);
         assert.equal(logs.length, 1);
         assert.match(logs[0], /шаг postFile, HTTP 503/);
+        assert.equal(logs[0].includes('ERR_BAD_RESPONSE'), false);
+
+        const saved = {
+            VK_GROUP_ID: process.env.VK_GROUP_ID,
+            VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN,
+            VK_GROUP_ID_2: process.env.VK_GROUP_ID_2,
+            VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2
+        };
+        process.env.VK_GROUP_ID = '214554778';
+        process.env.VK_GROUP_TOKEN = 'token-video-exhaust';
+        delete process.env.VK_GROUP_ID_2;
+        delete process.env.VK_GROUP_TOKEN_2;
+        try {
+        const chat = httpFail(503);
+        const chatMessage = chat.message;
+        let chatUploads = 0;
+        let chatDocs = 0;
+        let chatSaves = 0;
+        axios.post = async (url) => {
+            const href = String(url);
+            if (href.includes('video.save')) {
+                chatSaves += 1;
+                return { data: { response: { upload_url: 'https://upload.example/video', video_id: 6, owner_id: -8 } } };
+            }
+            if (href.includes('docs.getMessagesUploadServer')) {
+                chatDocs += 1;
+                return { data: { response: { upload_url: 'https://upload.example/doc' } } };
+            }
+            if (href.includes('upload.example')) {
+                chatUploads += 1;
+                throw chat;
+            }
+            throw new Error('unexpected ' + href);
+        };
+        const before = logs.length;
+        assert.equal(await vk.sendToUser(-230706467, Buffer.from('mp4'), 'video/mp4', 'ролик', '214554778'), false);
+        const written = logs.slice(before);
+        assert.equal(chatSaves, 1);
+        assert.equal(chatUploads, 3);
+        assert.equal(chatDocs, 0);
+        assert.equal(written.length, 1);
+        assert.match(written[0], /шаг postFile, HTTP 503/);
+        assert.equal(written[0].includes('ERR_BAD_RESPONSE'), false);
+        assert.equal(chat.logged, true);
+        assert.equal(chat.uploadsExhausted, true);
+        assert.equal(chat.message, chatMessage);
+        assert.equal(chat.response.status, 503);
+        assert.equal(chat.message.includes('logged'), false);
+        } finally {
+            for (const key of Object.keys(saved)) {
+                if (saved[key] == null) delete process.env[key];
+                else process.env[key] = saved[key];
+            }
+        }
+    } finally {
+        axios.post = originalPost;
+        console.error = originalError;
+    }
+});
+
+test('sendDoc не ставит uploadsExhausted документу и картинке', async () => {
+    const axios = require('axios');
+    const originalPost = axios.post;
+    const logs = [];
+    const originalError = console.error;
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    const files = [
+        { buffer: Buffer.from('pdf'), filename: 'file.pdf', type: 'application/pdf', title: 'Файл.pdf' },
+        { buffer: Buffer.from('jpeg'), filename: 'photo.jpg', type: 'image/jpeg', title: 'Картинка.jpg' }
+    ];
+    try {
+        for (const file of files) {
+            const boom = httpFail(503);
+            const message = boom.message;
+            let uploads = 0;
+            let saves = 0;
+            let sends = 0;
+            axios.post = async (url) => {
+                const href = String(url);
+                if (href.includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc' } } };
+                if (href.includes('upload.example')) {
+                    uploads += 1;
+                    throw boom;
+                }
+                if (href.includes('docs.save')) {
+                    saves += 1;
+                    return { data: { response: { doc: { id: 1, owner_id: -5 } } } };
+                }
+                if (href.includes('messages.send')) {
+                    sends += 1;
+                    return { data: { response: 1 } };
+                }
+                throw new Error('unexpected ' + href);
+            };
+            await assert.rejects(() => vk.sendDoc('token', 20, file, 'Файл', file.title), (error) => error === boom);
+            assert.equal(uploads, 3);
+            assert.equal(saves, 0);
+            assert.equal(sends, 0);
+            assert.equal(boom.uploadsExhausted, undefined);
+            assert.equal(boom.message, message);
+            assert.equal(boom.response.status, 503);
+            assert.equal(boom.logged, true);
+        }
+        assert.equal(logs.length, 2);
     } finally {
         axios.post = originalPost;
         console.error = originalError;

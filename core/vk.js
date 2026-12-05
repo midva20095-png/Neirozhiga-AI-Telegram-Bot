@@ -1264,7 +1264,7 @@ function noteVideoRefuse(token, peerId, error) {
     if (error && typeof error === 'object') error.logged = true;
 }
 
-async function postFileAttempts(url, field, file, timeoutMs, deadline) {
+async function postFileAttempts(url, field, file, timeoutMs, deadline, markExhausted) {
     const own = Number(timeoutMs) > 0 ? Number(timeoutMs) : 60000;
     let last = null;
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -1280,7 +1280,7 @@ async function postFileAttempts(url, field, file, timeoutMs, deadline) {
         } catch (error) {
             last = error;
             if (attempt >= 3 || !retryUpload(error)) {
-                if (attempt >= 3 && error && typeof error === 'object') error.uploadsExhausted = true;
+                if (markExhausted && attempt >= 3 && error && typeof error === 'object') error.uploadsExhausted = true;
                 throw error;
             }
             const pause = attempt * 1000;
@@ -1416,7 +1416,7 @@ async function uploadMessageVideo(token, file, deadline) {
     if (group && group.id) params.group_id = String(group.id);
     const saved = await call(token, 'video.save', params);
     if (!saved || !saved.upload_url || saved.video_id == null || saved.owner_id == null) throw new Error('vk video');
-    await postFileAttempts(saved.upload_url, 'video_file', file, 180000, deadline);
+    await postFileAttempts(saved.upload_url, 'video_file', file, 180000, deadline, true);
     const key = saved.access_key ? `_${saved.access_key}` : '';
     return `video${saved.owner_id}_${saved.video_id}${key}`;
 }
