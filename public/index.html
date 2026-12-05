@@ -6136,7 +6136,9 @@ function workCard(w, mode){
   const mobile = vkMobileHere();
   const ios = mobile && window.nySave && nySave.isIosClient(currentVkPlatform(), navigator.userAgent);
   const media = kind==='video'
-    ? '<video data-watch="'+w.id+'" src="'+esc(workWatchUrl(w.id))+'" preload="metadata" playsinline controls></video>'
+    ? (tgOnly()
+      ? '<video data-watch="'+w.id+'" data-tgvideo="1" preload="metadata" playsinline controls></video>'
+      : '<video data-watch="'+w.id+'" src="'+esc(workWatchUrl(w.id))+'" preload="metadata" playsinline controls></video>')
     : kind==='audio'
       ? '<audio data-work="'+w.id+'" controls></audio>'
       : '<img data-work="'+w.id+'" alt="">';
@@ -6811,7 +6813,7 @@ function bind(){
     }).catch(function(){});
   });
   if (chatUiOn()) applyChatScroll();
-  if (tgOnly()) tgBindWorks();
+  if (tgOnly()) { tgBindWorks(); tgBindVideos(); }
   document.querySelectorAll('video[data-watch]').forEach(function(el){
     el.addEventListener('error', function(){
       const tile = el.closest('.tile');
@@ -8430,6 +8432,65 @@ function tgBindWorks(){
     const tile = img.closest('.tile');
     img.onclick = function(){ tgViewWork(tile.getAttribute('data-workid'), 'image'); };
   });
+}
+let tgVideoObserver = null;
+function tgVideoFallback(el){
+  const id = el.getAttribute('data-watch');
+  const tile = el.closest('.tile');
+  el.remove();
+  if (!tile || tile.querySelector('[data-tgvfail]')) return;
+  const box = document.createElement('div');
+  box.className = 'vfail';
+  box.setAttribute('data-tgvfail', '1');
+  box.innerHTML = '<button type="button" class="dl">Открыть</button><button type="button" class="tochat">Прислать в чат</button>';
+  const cap = tile.querySelector('.cap');
+  if (cap) tile.insertBefore(box, cap);
+  else tile.prepend(box);
+  box.querySelector('.dl').onclick = function(){ openWork(id, 'video'); };
+  box.querySelector('.tochat').onclick = function(){ sendWorkOut(id, tile); };
+}
+async function tgLoadVideo(el){
+  if (!el || !el.isConnected || !window.nyChat || !nyChat.tgVideoAction) return;
+  const id = el.getAttribute('data-watch');
+  const hit = tgWorkLinks[id];
+  const expiresIn = hit ? hit.until - Date.now() : 0;
+  const plan = nyChat.tgVideoAction({
+    visible: true,
+    link: hit && expiresIn > 0 ? hit.url : '',
+    expiresIn: hit ? expiresIn : 0,
+    error: false
+  });
+  if (plan.fallback) { tgVideoFallback(el); return; }
+  if (!plan.fetch) {
+    if (plan.src && el.getAttribute('src') !== plan.src) el.src = plan.src;
+    return;
+  }
+  if (el.getAttribute('data-tgbusy') === '1') return;
+  el.setAttribute('data-tgbusy', '1');
+  try {
+    const url = await tgWorkLink(id);
+    if (!el.isConnected) return;
+    el.src = url;
+    const wait = Math.max(1000, (tgWorkLinks[id] && tgWorkLinks[id].until || 0) - Date.now());
+    setTimeout(function(){ if (el.isConnected) tgLoadVideo(el); }, wait);
+  } catch (e) {
+    if (el.isConnected) tgVideoFallback(el);
+  }
+  if (el.isConnected) el.removeAttribute('data-tgbusy');
+}
+function tgBindVideos(){
+  if (tgVideoObserver) { tgVideoObserver.disconnect(); tgVideoObserver = null; }
+  const nodes = Array.prototype.slice.call(document.querySelectorAll('video[data-tgvideo]'));
+  if (!nodes.length) return;
+  const load = function(el){ tgLoadVideo(el); };
+  if (typeof IntersectionObserver !== 'function') { nodes.forEach(load); return; }
+  tgVideoObserver = new IntersectionObserver(function(entries){
+    entries.forEach(function(entry){
+      const plan = nyChat.tgVideoAction({ visible: entry.isIntersecting, link: '', error: false });
+      if (plan.fetch) load(entry.target);
+    });
+  }, { rootMargin: '200px' });
+  nodes.forEach(function(el){ tgVideoObserver.observe(el); });
 }
 function tgSwipeGuard(){
   document.addEventListener('touchstart', function(event){
