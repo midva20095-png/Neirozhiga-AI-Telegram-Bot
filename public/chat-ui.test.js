@@ -769,3 +769,9 @@ test('результат и ошибка задачи после перезаг�
     assert.match(errFn, /chatLateError\(message\)/);
     assert.match(page, /item\.retry === false \? ''/);
 });
+
+test('карточки результата в ленте не сжимаются до нуля при длинной истории', () => {
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /\.chatfeed > \*\{flex-shrink:0\}/);
+    assert.match(page, /\.chatfeed\{[^}]*overflow:auto;display:flex;flex-direction:column/);
+});

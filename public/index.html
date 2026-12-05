@@ -547,6 +547,7 @@ body.chat-open #view{flex:1;min-height:0;display:flex;flex-direction:column;over
 .chatcol{flex:1;min-height:0;display:flex;flex-direction:column}
 .chatfeedwrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .chatfeed{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px 8px;-webkit-overflow-scrolling:touch}
+.chatfeed > *{flex-shrink:0}
 .chatfeed .bubble,.card .bubble.them{padding:10px 12px;border-radius:16px;white-space:pre-wrap;word-break:break-word}
 .chatfeed .bubble.me{max-width:86%;margin-left:auto;background:var(--grad);color:#fff;border-bottom-right-radius:6px}
 .chatfeed .bubble.them,.card .bubble.them{max-width:100%;margin-right:auto;background:#1c1233;border:1px solid var(--line);border-bottom-left-radius:6px}
