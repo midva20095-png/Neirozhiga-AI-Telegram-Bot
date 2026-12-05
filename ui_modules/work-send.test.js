@@ -195,3 +195,58 @@ test('реестр помнит успех 30 минут и не держит б
     assert.equal(expired.body.already, undefined);
     works.clearWorkSendJobs();
 });
+
+test('автоотправка из onDone не роняет задачу и не оставляет отказ', async () => {
+    const jobs = require('../core/gen-jobs');
+    jobs.resetJobs();
+    works.clearWorkSendJobs();
+    const rejections = [];
+    function onReject(error) { rejections.push(error); }
+    process.on('unhandledRejection', onReject);
+    const realGet = db.getWork;
+    const logs = [];
+    const originalError = console.error;
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    try {
+        db.getWork = async () => { throw new Error('сеть'); };
+        const rejected = jobs.openJob('auto-reject', { modelKey: 'wan', kind: 'video', expectedMs: 1000 }, 1);
+        jobs.launchJob(rejected.job, async () => ({ workId: 77, type: 'video', cost: 4, balance: 10 }), {
+            onDone: (result) => {
+                works.autoSendOnDone(works.sendWorkToChatOnce, '-230706467', result, { group: '214554778' });
+            }
+        });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        const rejectedView = jobs.viewJob(rejected.job);
+        assert.equal(rejectedView.status, 'done');
+        assert.equal(rejectedView.workId, 77);
+        assert.equal(rejections.length, 0);
+        assert.equal(logs.some((line) => line.includes('77') && line.includes('не ушла')), true);
+
+        const thrown = jobs.openJob('auto-throw', { modelKey: 'wan', kind: 'video', expectedMs: 1000 }, 2);
+        jobs.launchJob(thrown.job, async () => ({ workId: 78, type: 'video', cost: 4, balance: 9 }), {
+            onDone: (result) => {
+                works.autoSendOnDone(() => { throw new Error('сразу'); }, '-230706467', result, { group: '214554778' });
+            }
+        });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        assert.equal(jobs.viewJob(thrown.job).status, 'done');
+        assert.equal(jobs.viewJob(thrown.job).workId, 78);
+        assert.equal(rejections.length, 0);
+
+        let calls = 0;
+        const pressed = await works.takeWorkSend('-230706467', 77, async () => ({ bytes: Buffer.from('video'), mime: 'video/mp4' }), async () => {
+            calls += 1;
+            return { ok: true };
+        });
+        assert.equal(pressed.status, 200);
+        assert.equal(pressed.body.ok, true);
+        assert.equal(pressed.body.already, undefined);
+        assert.equal(calls, 1);
+    } finally {
+        process.removeListener('unhandledRejection', onReject);
+        console.error = originalError;
+        db.getWork = realGet;
+        works.clearWorkSendJobs();
+        jobs.resetJobs();
+    }
+});

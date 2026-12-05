@@ -273,6 +273,18 @@ async function takeWorkSend(userId, workId, loader, runner, now) {
     return { status: 200, body };
 }
 
+function autoSendOnDone(send, userId, result, extra) {
+    const done = result || {};
+    const pack = extra || {};
+    send(userId, done.workId, {
+        kind: done.type,
+        group: pack.group,
+        budgetMs: pack.budgetMs == null ? 10 * 60 * 1000 : pack.budgetMs
+    }).catch((error) => {
+        console.error('ВК автоотправка работы ' + (done.workId || '') + ': не ушла: ' + (error && error.message ? error.message : 'ошибка'));
+    });
+}
+
 async function sendWorkToChatOnce(userId, workId, opts) {
     if (!vkAutoSendOn()) return { ok: false, skipped: true };
     const id = Number(userId);
@@ -1540,14 +1552,7 @@ function startWebApp() {
                         onSeconds: (seconds) => { db.recordGenDuration(modelKey, seconds).catch(() => {}); },
                         onDone: (result) => {
                             if (templateTitle) db.note('tpl', `готово «${templateTitle}» · ${modelKey}`).catch(() => {});
-                            const done = result || {};
-                            sendWorkToChatOnce(req.userId, done.workId, {
-                                kind: done.type,
-                                group: fields.groupId,
-                                budgetMs: 10 * 60 * 1000
-                            }).catch((error) => {
-                                console.error('ВК автоотправка работы ' + (done.workId || '') + ': не ушла: ' + (error && error.message ? error.message : 'ошибка'));
-                            });
+                            autoSendOnDone(sendWorkToChatOnce, req.userId, result, { group: fields.groupId });
                         },
                         onError: (error) => {
                             const shown = gen.userMessage(error);
@@ -2622,4 +2627,4 @@ function startWebApp() {
     return app;
 }
 
-module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, vkAutoSendOn, VK_FILE_REJECTED };
+module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, autoSendOnDone, vkAutoSendOn, VK_FILE_REJECTED };
