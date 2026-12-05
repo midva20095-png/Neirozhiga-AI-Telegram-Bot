@@ -587,7 +587,9 @@ body.chat-open #view{flex:1;min-height:0;display:flex;flex-direction:column;over
 .chatbar textarea{min-height:44px;max-height:132px;margin:0;flex:1;resize:none;font-size:16px;line-height:22px}
 .chatclip,.chatsend{position:relative;flex:0 0 auto;width:44px;height:44px;border-radius:14px;border:1px solid var(--line);background:#1c1233;color:#fff;font-weight:800;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .chatsend{background:var(--grad);border:0}
-.chatsend:disabled,.chatclip.off{opacity:.45}
+.chatsend.off,.chatsend:disabled,.chatclip.off{opacity:.45}
+#composerdbg{margin:0 16px 8px;padding:8px 10px;border-radius:12px;background:#140c24;color:#d7c7ea;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap}
+#composerdbg[hidden]{display:none}
 .chatclip input{position:absolute;inset:0;opacity:0}
 .chatpre{display:flex;gap:6px;overflow-x:auto;margin-top:8px}
 .chatpre figure{position:relative;margin:0;flex:0 0 auto}
@@ -607,6 +609,7 @@ body.sup-open .supscreen{flex:1}
     <div class="bal" id="bal">—</div>
     <a class="site" id="site" href="#" target="_blank">Сайт</a>
   </div>
+  <pre id="composerdbg" hidden></pre>
   <div class="bots">
     <div class="lbl">Ещё боты</div>
     <div class="row">
@@ -638,7 +641,7 @@ let tab='gen', me=null, cfg=null, templates=[], works=null, worksLoading=false, 
 let cfgReady=false, cfgFailed=false, templatesReady=false, templatesFailed=false, worksFailed=false;
 let cfgJob=null, templatesJob=null;
 let openTpl=null, photoData=null, pickedFormat=null, genPhoto=null, genPhotos=[], genThumbs=[], genVoice=null, genVoiceSeconds=0, draft='', pendingTpl='', pendingPkg='';
-let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatHistShown=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false;
+let chatItems=[], chatSeq=0, chatPending=null, chatScroll=0, chatStick=true, chatUnseen=false, chatFeedCount=0, chatHistShown=0, chatModelOpen=false, chatOptsOpen=false, chatPromptFocus=false, chatCaret=0, chatWasGen=false, composerCause='';
 let tplKind='', tplTopic='', tplQuery='';
 const TCAT = {image:'Картинки', fix:'Улучшение', chat:'Текст', video:'Видео', audio:'Голос'};
 const TMARK = {image:'🪄', fix:'✨', chat:'✍️', video:'🎬', audio:'🎙'};
@@ -1137,6 +1140,7 @@ function applyRetry(back){
     fetch('/api/set-model', { method:'POST', headers: authHeaders(), body: JSON.stringify({ model: back.modelKey }) }).catch(function(){});
   }
   chatStick = true;
+  composerCause = 'retry';
   draw();
 }
 function clearChatFrame(){
@@ -1190,6 +1194,125 @@ function restoreChatScroll(){
   };
   apply();
   requestAnimationFrame(apply);
+}
+function paintComposerReason(state){
+  const dock = document.querySelector('.chatdock');
+  if (!dock || !state) return;
+  let line = document.getElementById('chatreason');
+  if (!state.reason) {
+    if (line) line.remove();
+    return;
+  }
+  const soft = state.reason === 'Напишите запрос' || state.reason === (window.nyChat && nyChat.WAIT_REASON);
+  if (!line) {
+    line = document.createElement('p');
+    line.id = 'chatreason';
+    dock.appendChild(line);
+  }
+  line.className = soft ? 'now' : 'err';
+  line.textContent = state.reason;
+}
+function syncComposer(eventName){
+  if (!window.nyChat || !nyChat.composerDebug || !chatUiOn() || tab !== 'gen') return null;
+  const box = document.getElementById('prompt');
+  if (!box) return null;
+  const m = modelOf((me && me.current_model) || '');
+  const price = m && m.audio
+    ? (genVoiceSeconds ? quote(m, {quality:pickedQuality, duration: genVoiceSeconds}) : 0)
+    : (m ? quote(m, {quality:pickedQuality, duration:pickedDuration}) : 0);
+  const cause = eventName || composerCause || 'draw';
+  if (!eventName || eventName === composerCause) composerCause = '';
+  const at = new Date();
+  const pad = function(n){ return (n < 10 ? '0' : '') + n; };
+  const job = genJobActive() ? ((genJob && genJob.status) || 'идёт') : 'нет';
+  const info = nyChat.composerDebug({
+    field: box,
+    draft: draft,
+    model: m,
+    photos: genPhotos,
+    voiceSeconds: genVoiceSeconds,
+    price: price,
+    balance: me ? Number(me.balance) : NaN,
+    jobActive: genJobActive(),
+    jobStatus: job,
+    busy: busy,
+    picks: { aspect: pickedAspect, quality: pickedQuality, duration: pickedDuration },
+    event: cause,
+    at: at.getTime(),
+    time: pad(at.getHours()) + ':' + pad(at.getMinutes()) + ':' + pad(at.getSeconds())
+  });
+  const next = info.state;
+  draft = next.prompt;
+  const go = document.getElementById('go');
+  if (go && go.classList.contains('chatsend')) {
+    go.classList.toggle('off', !next.canSend);
+    go.setAttribute('aria-disabled', next.canSend ? 'false' : 'true');
+    go.disabled = false;
+    go.removeAttribute('disabled');
+  }
+  paintComposerReason(next);
+  const panel = document.getElementById('composerdbg');
+  if (panel) panel.textContent = info.text;
+  if (box) fitChatPrompt(box);
+  return next;
+}
+function watchComposer(){
+  if (window.__composerWatch) return;
+  const root = document.getElementById('view');
+  if (!root || !window.nyChat || !nyChat.composerEventPlan) return;
+  window.__composerWatch = true;
+  function fieldOf(event){
+    let node = event.target;
+    if (node && node.nodeType !== 1) node = node.parentElement;
+    if (!node || node.id !== 'prompt') return null;
+    return node;
+  }
+  function onField(event){
+    const box = fieldOf(event);
+    if (!box) return;
+    const plan = nyChat.composerEventPlan(event.type);
+    if (!plan.sync) return;
+    if (event.type === 'focus') {
+      pinChatBar();
+      requestAnimationFrame(function(){ if (window.scrollY) window.scrollTo(0, 0); });
+    }
+    if (event.type === 'blur') pinChatBar();
+    if (plan.delay === 0) {
+      setTimeout(function(){ syncComposer(event.type); }, 0);
+      return;
+    }
+    syncComposer(event.type);
+  }
+  ['input', 'change', 'keyup', 'paste', 'compositionend'].forEach(function(name){
+    root.addEventListener(name, onField);
+  });
+  root.addEventListener('focus', onField, true);
+  root.addEventListener('blur', onField, true);
+  root.addEventListener('click', function(event){
+    let node = event.target;
+    if (node && node.nodeType !== 1) node = node.parentElement;
+    const button = node && node.closest ? node.closest('#go') : null;
+    if (!button || !button.classList.contains('chatsend')) return;
+    const state = syncComposer('click');
+    if (!state || !state.canSend) return;
+    generate();
+  });
+  const logo = document.querySelector('.logo');
+  if (logo) {
+    let taps = 0;
+    let timer = 0;
+    logo.addEventListener('click', function(){
+      taps += 1;
+      clearTimeout(timer);
+      timer = setTimeout(function(){ taps = 0; }, 700);
+      if (taps < 3) return;
+      taps = 0;
+      const panel = document.getElementById('composerdbg');
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) syncComposer('debug');
+    });
+  }
 }
 function bindChat(){
   if (!chatUiOn()) return;
@@ -1279,6 +1402,8 @@ function bindChat(){
       });
       if (action !== 'send') return;
       event.preventDefault();
+      const state = syncComposer('keydown');
+      if (!state || !state.canSend) return;
       generate();
     });
     promptBox.addEventListener('input', function(){ fitChatPrompt(promptBox); });
@@ -1288,7 +1413,9 @@ function bindChat(){
     });
     promptBox.addEventListener('blur', pinChatBar);
   }
+  watchComposer();
   restoreChatScroll();
+  syncComposer(composerCause || 'draw');
 }
 function releaseHeldPhotos(){
   if (!chatUiOn()) return;
@@ -5612,7 +5739,7 @@ function viewGenChat(){
     models+gear+optsBox+
     '<div class="chatbar">'+clip+
     '<textarea id="prompt" rows="1" placeholder="Опишите, что сгенерировать">'+esc(draft)+'</textarea>'+
-    '<button type="button" class="chatsend" id="go"'+(gate.canSend ? '' : ' disabled')+' aria-label="Отправить">➤</button></div>'+
+    '<button type="button" class="chatsend'+(gate.canSend ? '' : ' off')+'" id="go" aria-disabled="'+(gate.canSend ? 'false' : 'true')+'" aria-label="Отправить">➤</button></div>'+
     (previews ? '<div class="chatpre">'+previews+'</div>' : '')+
     voice+clipNote+(charge ? '<div class="now">'+charge+'</div>' : '')+reason+topUp+'</div></div>';
 }
@@ -6332,7 +6459,7 @@ function bind(){
   if (sub) sub.onclick = toggleMail;
   const promptBox = document.getElementById('prompt');
   if (promptBox) promptBox.addEventListener('input', function(){ draft = promptBox.value; });
-  const go = document.getElementById('go'); if (go) go.onclick = generate;
+  const go = document.getElementById('go'); if (go && !go.classList.contains('chatsend')) go.onclick = generate;
   document.querySelectorAll('[data-q]').forEach(b=>b.onclick=function(){ draft=(document.getElementById('prompt')||{}).value||draft; pickedQuality=b.dataset.q; draw(); });
   document.querySelectorAll('[data-dur]').forEach(b=>b.onclick=function(){ draft=(document.getElementById('prompt')||{}).value||draft; pickedDuration=Number(b.dataset.dur); draw(); });
   document.querySelectorAll('[data-asp]').forEach(b=>b.onclick=function(){ draft=(document.getElementById('prompt')||{}).value||draft; pickedAspect=b.dataset.asp; draw(); });
@@ -6902,6 +7029,7 @@ async function setModel(model){
   if (me) me.current_model = model;
   pickedQuality = null; pickedDuration = null; pickedAspect = null; genPhoto = null; genPhotos = []; genThumbs = []; genVoice = null; genVoiceSeconds = 0;
   if (tab==='models'){ tab='gen'; }
+  composerCause = 'model';
   draw();
   try { await fetch('/api/set-model',{method:'POST',headers:authHeaders(),body:JSON.stringify({model})}); } catch(e){}
 }
@@ -7020,6 +7148,7 @@ async function onGenPhoto(input){
     if (!input.multiple) { genPhoto = null; genPhotos = []; genThumbs = []; }
     alert(e.message);
   }
+  composerCause = 'photo';
   draw();
 }
 function dropGenPhoto(index){
@@ -7028,6 +7157,7 @@ function dropGenPhoto(index){
   genPhotos.splice(index, 1);
   if (genThumbs.length) genThumbs.splice(index, 1);
   genPhoto = genPhotos[0] || null;
+  composerCause = 'photo';
   draw();
 }
 function readFileData(file){
@@ -7275,6 +7405,7 @@ function showGenError(message, credits, restart){
   if (chatUiOn() && (chatPending || chatWaitItem())) chatApplyError(String(message || 'Ошибка'), chatPending);
   else last = { _prompt: draft, error: String(message || 'Ошибка') };
   if (restart) refreshBalance();
+  composerCause = 'job';
   if (genScreens()) draw();
 }
 function showGenDone(job){
@@ -7299,6 +7430,7 @@ function showGenDone(job){
     created_at: job.created_at || null
   };
   if (chatUiOn()) chatApplyDone(last);
+  composerCause = 'job';
   if (genScreens()) draw();
   if (!worksLoading) ensureWorks(true);
 }
@@ -7484,7 +7616,7 @@ async function generateForm(){
     reportGenFail('chat', e, status);
     last = {_prompt:prompt, error:e.message};
   } finally {
-    if (!hold) { busy = false; draw(); }
+    if (!hold) { busy = false; composerCause = 'job'; draw(); }
   }
 }
 async function generateChat(){
@@ -7561,7 +7693,7 @@ async function generateChat(){
     reportGenFail('chat', e, status);
     chatApplyError(e.message, pack);
   } finally {
-    if (!hold) { busy = false; draw(); }
+    if (!hold) { busy = false; composerCause = 'job'; draw(); }
   }
 }
 async function sendTransfer(){
