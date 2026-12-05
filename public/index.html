@@ -643,6 +643,18 @@ html.tg-app body:not(.chat-open):not(.sup-open) .app{padding-bottom:calc(var(--t
 html.tg-app body.sheet-open .app{z-index:41}
 html.tg-app .chatfeed{overscroll-behavior:contain}
 html.tg-app .sheet{padding-bottom:var(--tg-safe-b,env(safe-area-inset-bottom))}
+html.tg-app .tgwork{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg);padding:calc(8px + var(--tg-content-safe-area-inset-top,0px)) 12px calc(12px + var(--tg-safe-b,0px))}
+html.tg-app .tgwhead{flex:0 0 auto}
+html.tg-app .tgwhead button{border:0;background:#1c1233;color:#fff;border-radius:12px;min-height:44px;padding:0 14px;font-weight:800}
+html.tg-app .tgwbody{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;margin:8px 0}
+html.tg-app .tgwbody img,html.tg-app .tgwbody video{max-width:100%;max-height:100%;object-fit:contain;border-radius:12px}
+html.tg-app .tgwbody audio{width:100%}
+html.tg-app .tgwbar{flex:0 0 auto;display:flex;gap:8px}
+html.tg-app .tgwbar button{flex:1;min-height:44px;border-radius:12px;font-weight:800;color:#fff}
+html.tg-app .tgwbar [data-tgw="dl"]{border:0;background:var(--grad)}
+html.tg-app .tgwbar [data-tgw="send"]{background:transparent;border:1px solid rgba(255,255,255,.35)}
+html.tg-app .tgwnote{flex:0 0 auto;margin:8px 0 0;color:var(--mut);font-size:12px;font-weight:700;text-align:center}
+html.tg-app .tgwnote:empty{display:none}
 </style>
 </head>
 <body style="background:#0b0614;margin:0">
@@ -6138,7 +6150,11 @@ function workCard(w, mode){
       '<button type="button" class="tochat" data-send="'+w.id+'">Прислать в чат</button>'+
       '<button type="button" class="dl" data-open="'+w.id+'" data-kind="'+esc(kind)+'">Открыть</button>'+
       '<p class="savehint">'+esc(hint)+'</p><p class="savestate"></p>'
-    : '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>';
+    : tgOnly()
+      ? '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>'+
+        '<button type="button" class="tochat" data-send="'+w.id+'">Прислать в чат</button>'+
+        '<p class="savestate"></p>'
+      : '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>';
   const mark = mobile && ios && kind !== 'video' && kind !== 'audio' ? ' data-iosimage="1"' : '';
   return '<div class="tile" data-workid="'+w.id+'" data-kind="'+esc(kind)+'"'+mark+'>'+media+capHtml+
     actions+
@@ -6794,6 +6810,7 @@ function bind(){
     }).catch(function(){});
   });
   if (chatUiOn()) applyChatScroll();
+  if (tgOnly()) tgBindWorks();
   document.querySelectorAll('video[data-watch]').forEach(function(el){
     el.addEventListener('error', function(){
       const tile = el.closest('.tile');
@@ -7150,6 +7167,7 @@ async function saveWorkFile(id, kind, button){
   paintWork(tile, nySave.afterShare('Error'));
 }
 async function sendWorkOut(id, tile){
+  if (tgOnly()) { tgSendChat(id); return; }
   const state = tile ? tile.getAttribute('data-savestate') || 'idle' : 'idle';
   const press = window.nySave ? nySave.onChatPress(state) : { ignore: false, state: 'sending' };
   if (press.ignore) return;
@@ -7179,6 +7197,7 @@ function showWorkFull(id, kind){
   document.body.appendChild(box);
 }
 function openWork(id, kind){
+  if (tgOnly()) { tgViewWork(id, kind); return; }
   if (kind === 'image' && vkMobileHere() && window.vkBridge && typeof vkBridge.supports === 'function' && typeof vkBridge.send === 'function') {
     let settled = false;
     const timer = setTimeout(function(){
@@ -7211,6 +7230,7 @@ function openWork(id, kind){
   showWorkFull(id, kind);
 }
 async function downloadWork(id, kind){
+  if (tgOnly()) { tgDownload(id, kind); return; }
   const name = workFileName(id, kind);
   const url = workUrl(id, name);
   const route = (window.nySave && nySave.downloadKind({
@@ -8311,6 +8331,95 @@ function pinTgFrame(){
       if (tgOnly()) pinTgFrame();
     }, 500);
   }
+}
+const tgWorkLinks = {};
+async function tgWorkLink(id){
+  const hit = tgWorkLinks[id];
+  if (hit && hit.until > Date.now()) return hit.url;
+  const r = await fetch('/api/works/'+id+'/link', { method: 'POST', headers: authHeaders(), body: '{}' });
+  const d = await r.json().catch(function(){ return {}; });
+  if (!r.ok || !d.path) throw new Error(d.error || 'Не удалось подготовить файл');
+  const url = fileOrigin() + d.path;
+  tgWorkLinks[id] = { url: url, until: Date.now() + 20 * 60 * 1000 };
+  return url;
+}
+function tgWorkNote(id, key, detail){
+  const text = nyChat.tgSaveNote(key, detail);
+  document.querySelectorAll('.tile[data-workid="'+id+'"] .savestate').forEach(function(node){ node.textContent = text; });
+  const box = document.getElementById('tgwNote');
+  if (box && box.getAttribute('data-id') === String(id)) box.textContent = text;
+}
+async function tgDownload(id, kind){
+  const name = workFileName(id, kind);
+  tgWorkNote(id, '');
+  try {
+    const url = (await tgWorkLink(id)) + '&dl=1&name=' + encodeURIComponent(name);
+    const w = tg();
+    const route = nyChat.tgSaveRoute({ hasDownload: typeof w.downloadFile === 'function', version: w.version, hasOpenLink: typeof w.openLink === 'function' });
+    if (route === 'native') {
+      w.downloadFile({ url: url, file_name: name }, function(ok){ if (!ok) tgWorkNote(id, 'failed'); });
+      return;
+    }
+    if (route === 'browser') { w.openLink(url); return; }
+    tgWorkNote(id, 'failed');
+  } catch (e) { tgWorkNote(id, 'failed'); }
+}
+async function tgSendChat(id){
+  const buttons = document.querySelectorAll('[data-send="'+id+'"],#tgwork [data-tgw="send"]');
+  buttons.forEach(function(b){ b.disabled = true; });
+  tgWorkNote(id, 'sending');
+  try {
+    await sendWorkToChat(id);
+    tgWorkNote(id, 'sent');
+  } catch (e) {
+    tgWorkNote(id, 'sendFailed', e && e.message);
+  }
+  buttons.forEach(function(b){ b.disabled = false; });
+}
+let tgWorkBack = null;
+function tgCloseWork(){
+  const box = document.getElementById('tgwork');
+  if (box) box.remove();
+  const bb = tg() && tg().BackButton;
+  if (tgWorkBack && bb) {
+    try { bb.offClick(tgWorkBack); bb.hide(); } catch (e) {}
+  }
+  tgWorkBack = null;
+}
+async function tgViewWork(id, kind){
+  tgCloseWork();
+  const box = document.createElement('div');
+  box.id = 'tgwork';
+  box.className = 'tgwork';
+  box.innerHTML = '<div class="tgwhead"><button type="button" data-tgw="back">← Назад</button></div>'+
+    '<div class="tgwbody" id="tgwBody"></div>'+
+    '<div class="tgwbar"><button type="button" data-tgw="dl">Скачать</button><button type="button" data-tgw="send">Прислать в чат</button></div>'+
+    '<p class="tgwnote" id="tgwNote" data-id="'+esc(id)+'"></p>';
+  document.body.appendChild(box);
+  box.querySelector('[data-tgw="back"]').onclick = tgCloseWork;
+  box.querySelector('[data-tgw="dl"]').onclick = function(){ tgDownload(id, kind); };
+  box.querySelector('[data-tgw="send"]').onclick = function(){ tgSendChat(id); };
+  const bb = tg() && tg().BackButton;
+  if (bb && bb.show) {
+    tgWorkBack = tgCloseWork;
+    try { bb.onClick(tgWorkBack); bb.show(); } catch (e) { tgWorkBack = null; }
+  }
+  try {
+    const url = esc(await tgWorkLink(id));
+    if (!document.getElementById('tgwork')) return;
+    const body = document.getElementById('tgwBody');
+    if (kind === 'video') body.innerHTML = '<video src="'+url+'" controls playsinline autoplay></video>';
+    else if (kind === 'audio') body.innerHTML = '<audio src="'+url+'" controls autoplay></audio>';
+    else body.innerHTML = '<img src="'+url+'" alt="">';
+  } catch (e) {
+    tgWorkNote(id, 'openFailed');
+  }
+}
+function tgBindWorks(){
+  document.querySelectorAll('.tile[data-workid] img[data-work]').forEach(function(img){
+    const tile = img.closest('.tile');
+    img.onclick = function(){ tgViewWork(tile.getAttribute('data-workid'), 'image'); };
+  });
 }
 function tgSwipeGuard(){
   document.addEventListener('touchstart', function(event){

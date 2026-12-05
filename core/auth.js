@@ -76,6 +76,28 @@ function verifyUserToken(token) {
     return safeEqual(signUserId(m[1]), token) ? m[1] : null;
 }
 
+const FILE_TOKEN_TTL_SEC = 30 * 60;
+
+// Ссылка на один файл работы для нативной загрузки Telegram: заголовков она не отправляет.
+function signFileToken(userId, workId, nowSec) {
+    const user = String(userId || '');
+    const work = String(workId || '');
+    if (!/^\d{1,20}$/.test(user) || !/^\d{1,12}$/.test(work)) return '';
+    const exp = Math.floor(Number.isFinite(nowSec) ? nowSec : Date.now() / 1000) + FILE_TOKEN_TTL_SEC;
+    const body = `${user}.${work}.${exp}`;
+    const sig = hmac(`file:${secretBase()}`, body).toString('base64url').slice(0, 32);
+    return `${body}.${sig}`;
+}
+
+function verifyFileToken(token, workId, nowSec) {
+    const m = /^(\d{1,20})\.(\d{1,12})\.(\d{1,12})\.([A-Za-z0-9_-]{32})$/.exec(String(token || ''));
+    if (!m || m[2] !== String(workId || '')) return null;
+    const now = Math.floor(Number.isFinite(nowSec) ? nowSec : Date.now() / 1000);
+    if (Number(m[3]) < now) return null;
+    const sig = hmac(`file:${secretBase()}`, `${m[1]}.${m[2]}.${m[3]}`).toString('base64url').slice(0, 32);
+    return safeEqual(sig, m[4]) ? m[1] : null;
+}
+
 function decodeLaunchPart(value) {
     try { return decodeURIComponent(String(value || '').replace(/\+/g, '%20')); }
     catch (e) { return String(value || ''); }
@@ -229,6 +251,9 @@ module.exports = {
     validateInitData,
     signUserId,
     verifyUserToken,
+    signFileToken,
+    verifyFileToken,
+    FILE_TOKEN_TTL_SEC,
     verifyVkLaunch,
     vkUserForAppToken,
     issueAdminToken,

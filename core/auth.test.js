@@ -50,3 +50,25 @@ test('ключ пользователя ВК принимается только
     assert.equal(await auth.vkUserForAppToken('user-token-from-app', ok), null);
     process.env.VK_APP_SECRET = 'protected-key';
 });
+
+test('ссылка на файл работы: свой пользователь, своя работа, срок жизни', () => {
+    process.env.BOT_TOKEN = 'file-token-secret';
+    const auth = require('./auth');
+    const now = 1_800_000_000;
+    const token = auth.signFileToken('501', '77', now);
+    assert.match(token, /^501\.77\.\d+\.[A-Za-z0-9_-]{32}$/);
+    assert.equal(auth.verifyFileToken(token, '77', now + 60), '501');
+    assert.equal(auth.verifyFileToken(token, '78', now + 60), null);
+    assert.equal(auth.verifyFileToken(token, '77', now + auth.FILE_TOKEN_TTL_SEC + 1), null);
+    const forged = token.replace(/^501\./, '502.');
+    assert.equal(auth.verifyFileToken(forged, '77', now + 60), null);
+    assert.equal(auth.verifyFileToken('', '77', now), null);
+    assert.equal(auth.verifyUserToken(token), null);
+});
+
+test('ссылка на файл работы не выдаётся пользователям ВК и по неверным данным', () => {
+    const auth = require('./auth');
+    assert.equal(auth.signFileToken('-77', '5'), '');
+    assert.equal(auth.signFileToken('501', 'abc'), '');
+    assert.equal(auth.signFileToken('', '5'), '');
+});

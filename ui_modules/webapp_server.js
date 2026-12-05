@@ -1231,6 +1231,41 @@ function startWebApp() {
         }
     });
 
+    app.post('/api/works/:id/link', requireUser, async (req, res) => {
+        try {
+            const id = String(req.params.id || '');
+            const ft = auth.signFileToken(req.userId, id);
+            if (!ft) return res.status(403).json({ error: 'Ссылка доступна только в Telegram' });
+            const row = await loadWorkBytes(req.userId, id, () => db.getWork(req.userId, id));
+            if (!row || !row.bytes) return res.status(404).json({ error: 'Файл не найден' });
+            res.json({ ok: true, path: `/api/works/${id}/file?ft=${encodeURIComponent(ft)}` });
+        } catch (e) {
+            console.error('API /api/works/:id/link:', e.message);
+            res.status(500).json({ error: 'Не удалось подготовить файл' });
+        }
+    });
+
+    app.get('/api/works/:id/file', async (req, res) => {
+        try {
+            const userId = auth.verifyFileToken(req.query.ft, req.params.id);
+            if (!userId) return res.status(401).end();
+            if (await maintenance.isOn()) return res.status(503).end();
+            const row = await loadWorkBytes(userId, req.params.id, () => db.getWork(userId, req.params.id));
+            if (!row || !row.bytes) return res.status(404).end();
+            const allowed = ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'audio/mpeg'];
+            const mime = allowed.includes(row.mime) ? row.mime : 'application/octet-stream';
+            const ext = mime === 'video/mp4' ? 'mp4' : mime === 'audio/mpeg' ? 'mp3' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+            res.set('Content-Type', mime);
+            res.set('Cache-Control', 'private, max-age=600');
+            res.set('X-Content-Type-Options', 'nosniff');
+            if (req.query.dl) res.set('Content-Disposition', `attachment; filename="${saveWork.attachmentName(req.query.name, ext)}"`);
+            fillWorkRange(res, row.bytes, req.headers.range);
+        } catch (e) {
+            console.error('API /api/works/:id/file:', e.message);
+            res.status(500).end();
+        }
+    });
+
     function botUsername() {
         return app.locals.botUsername || 'NeyroYaga_ai_bot';
     }

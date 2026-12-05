@@ -891,3 +891,36 @@ test('страница: новая раскладка Telegram стоит за t
     for (const line of tgRules) assert.match(line, /^html\.tg-app/);
     assert.match(page, /<script src="https:\/\/telegram\.org\/js\/telegram-web-app\.js" defer><\/script>/);
 });
+
+test('Telegram: способ сохранения работы зависит от версии и методов клиента', () => {
+    assert.equal(ny.tgSaveRoute({ hasDownload: true, version: '8.0', hasOpenLink: true }), 'native');
+    assert.equal(ny.tgSaveRoute({ hasDownload: true, version: '9.1', hasOpenLink: true }), 'native');
+    assert.equal(ny.tgSaveRoute({ hasDownload: true, version: '7.10', hasOpenLink: true }), 'browser');
+    assert.equal(ny.tgSaveRoute({ hasDownload: false, version: '8.0', hasOpenLink: true }), 'browser');
+    assert.equal(ny.tgSaveRoute({ hasDownload: false, version: '6.0', hasOpenLink: false }), 'chat');
+    assert.equal(ny.tgSaveRoute(), 'chat');
+});
+
+test('Telegram: сообщения о сохранении работы', () => {
+    assert.equal(ny.tgSaveNote(''), '');
+    assert.equal(ny.tgSaveNote('sending'), 'Отправляю…');
+    assert.equal(ny.tgSaveNote('sent'), 'Отправлено в чат с ботом.');
+    assert.match(ny.tgSaveNote('failed'), /Прислать в чат/);
+    assert.equal(ny.tgSaveNote('sendFailed', 'Бот сейчас недоступен'), 'Бот сейчас недоступен');
+    assert.equal(ny.tgSaveNote('unknown'), '');
+});
+
+test('страница: скачивание и просмотр работ в Telegram стоят за tgOnly()', () => {
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /async function downloadWork\(id, kind\)\{\n  if \(tgOnly\(\)\) \{ tgDownload\(id, kind\); return; \}/);
+    assert.match(page, /async function sendWorkOut\(id, tile\)\{\n  if \(tgOnly\(\)\) \{ tgSendChat\(id\); return; \}/);
+    assert.match(page, /function openWork\(id, kind\)\{\n  if \(tgOnly\(\)\) \{ tgViewWork\(id, kind\); return; \}/);
+    assert.match(page, /\n  if \(tgOnly\(\)\) tgBindWorks\(\);\n/);
+    assert.match(page, /: tgOnly\(\)\n      \? '<button type="button" class="dl" data-dl=/);
+    assert.match(page, /data-tgw="back">← Назад/);
+    assert.match(page, /BackButton/);
+    const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
+    const rules = css.split('\n').filter(line => /tgw/.test(line));
+    assert.ok(rules.length >= 8);
+    for (const line of rules) assert.match(line, /^html\.tg-app/);
+});
