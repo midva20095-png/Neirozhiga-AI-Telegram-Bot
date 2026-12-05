@@ -1,0 +1,222 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ny = require('./chat-ui');
+
+const imageModel = { key: 'nano', name: 'Nano', kind: 'image', image: 'optional', cost: 4 };
+const photoModel = { key: 'edit', name: 'Правка', kind: 'image', image: 'required', cost: 6 };
+const textModel = { key: 'flash', name: 'Флеш', kind: 'text', image: 'forbidden', cost: 1 };
+const audioModel = { key: 'suno', name: 'Suno', kind: 'audio', audio: true, cost: 8 };
+const videoModel = {
+    key: 'wan',
+    name: 'Wan',
+    kind: 'video',
+    image: 'optional',
+    ratio: true,
+    aspects: ['16:9', '9:16'],
+    durations: [5, 10],
+    qualities: [{ id: 'std', name: 'Обычное' }, { id: 'pro', name: 'Выше' }]
+};
+
+test('лента: 10 работ по времени, пустой запрос только файлом, сессия не дублируется по workId', () => {
+    const works = [];
+    for (let id = 12; id >= 1; id--) {
+        works.push({ id: id, prompt: id === 4 ? '' : 'кадр ' + id, model: 'Nano', kind: 'image', created_at: '2026-12-0' + (id % 9) });
+    }
+    const session = [
+        { id: 'u', role: 'user', prompt: 'кадр 8', modelName: 'Nano', priceLabel: '4 кр', thumbs: ['data:image/jpeg;base64,aaa'], workId: 8 },
+        { id: 'a', role: 'assistant', status: 'done', workId: 8, type: 'image', text: 'готово', prompt: 'кадр 8', modelName: 'Nano' }
+    ];
+    const feed = ny.buildFeed({ session: session, works: works, worksReady: true, limit: 10 });
+    const ids = feed.filter(item => item.source === 'work').map(item => item.workId);
+    assert.deepEqual([...new Set(ids)], [3, 4, 5, 6, 7, 9, 10, 11, 12]);
+    assert.equal(ids.includes(8), false);
+    assert.equal(ids.includes(1), false);
+    assert.equal(ids.includes(2), false);
+    const fileOnly = feed.filter(item => item.workId === 4);
+    assert.equal(fileOnly.length, 1);
+    assert.equal(fileOnly[0].kind, 'file');
+    const oldUser = feed.find(item => item.source === 'work' && item.kind === 'user');
+    assert.equal(oldUser.caption, 'Nano');
+    assert.deepEqual(oldUser.thumbs, []);
+    assert.equal(oldUser.retry, false);
+    assert.equal(feed.find(item => item.workId === 4 && item.retry), undefined);
+    const sessionUser = feed.find(item => item.source === 'session' && item.kind === 'user');
+    assert.equal(sessionUser.caption, 'Nano · 4 кр');
+    assert.equal(sessionUser.thumbs.length, 1);
+    const samePrompt = ny.buildFeed({
+        session: [],
+        worksReady: true,
+        works: [
+            { id: 1, prompt: 'кот', model: 'Nano', kind: 'image' },
+            { id: 2, prompt: 'кот', model: 'Nano', kind: 'image' }
+        ]
+    });
+    assert.equal(samePrompt.filter(item => item.kind === 'file').length, 2);
+});
+
+test('пока /api/works не загрузился, работ в ленте нет', () => {
+    const loading = ny.buildFeed({
+        session: [],
+        works: [{ id: 1, prompt: 'скрыто', model: 'Nano', kind: 'image' }],
+        worksReady: false
+    });
+    assert.equal(loading.some(item => item.kind === 'file' || item.kind === 'user'), false);
+    assert.equal(loading.some(item => item.text === 'Загружаю историю…'), true);
+    assert.equal(loading.some(item => item.kind === 'welcome'), false);
+    const failed = ny.buildFeed({ session: [], worksReady: false, worksFailed: true });
+    assert.equal(failed.some(item => item.text === 'Загружаю историю…'), false);
+    assert.equal(failed[0].kind, 'welcome');
+    assert.equal(failed[0].text, ny.WELCOME);
+    assert.equal(ny.WELCOME.includes('workId'), false);
+});
+
+test('отправка: задача, кредиты, фото, настройки', () => {
+    const ready = ny.composerState({ model: imageModel, prompt: 'кот', photos: [], price: 4, balance: 10 });
+    assert.equal(ready.canSend, true);
+    assert.equal(ready.reason, '');
+    const running = ny.composerState({ model: imageModel, prompt: 'кот', photos: [], price: 4, balance: 10, jobActive: true });
+    assert.equal(running.canSend, false);
+    assert.equal(running.reason, 'Идёт генерация, подождите');
+    const busy = ny.composerState({ model: imageModel, prompt: 'кот', price: 4, balance: 10, busy: true });
+    assert.equal(busy.reason, 'Идёт генерация, подождите');
+    const poor = ny.composerState({ model: imageModel, prompt: 'кот', price: 4, balance: 1 });
+    assert.equal(poor.canSend, false);
+    assert.equal(poor.reason, 'Недостаточно кредитов. На балансе 1, нужно 4.');
+    const empty = ny.composerState({ model: imageModel, prompt: '  ', photos: [], price: 4, balance: 10 });
+    assert.equal(empty.canSend, false);
+    assert.equal(empty.reason, 'Напишите запрос');
+    const needPhoto = ny.composerState({ model: photoModel, prompt: 'исправь', photos: [], price: 6, balance: 10 });
+    assert.equal(needPhoto.reason, 'Прикрепите фото');
+    const text = ny.composerState({ model: textModel, prompt: 'сказ', photos: ['x'], price: 1, balance: 3 });
+    assert.equal(text.canSend, true);
+    assert.equal(text.clipEnabled, false);
+    assert.equal(text.clipReason, 'Эта модель без фото');
+    const voice = ny.composerState({ model: audioModel, prompt: '', photos: [], price: 0, balance: 10, voiceSeconds: 0 });
+    assert.equal(voice.canSend, false);
+    assert.equal(voice.reason, 'Прикрепите фото и голосовое');
+    assert.equal(voice.clipEnabled, true);
+    const gap = ny.composerState({
+        model: videoModel,
+        prompt: 'ролик',
+        photos: [],
+        price: 20,
+        balance: 50,
+        picks: { aspect: '', quality: 'std', duration: 5 }
+    });
+    assert.equal(gap.canSend, false);
+    assert.equal(gap.reason, 'Выберите формат');
+});
+
+test('подпись настроек и модели', () => {
+    assert.equal(ny.sessionCaption('Wan', '20 кр'), 'Wan · 20 кр');
+    assert.equal(ny.historyCaption('Wan'), 'Wan');
+    assert.equal(ny.settingsLabel(videoModel, { aspect: '16:9', quality: 'pro', duration: 5 }), '16:9 · Выше · 5 сек');
+    assert.equal(ny.settingsGap(videoModel, { aspect: '16:9', quality: '', duration: 5 }), 'Выберите качество');
+    assert.equal(ny.settingsGap(videoModel, { aspect: '16:9', quality: 'std', duration: null }), 'Выберите длительность');
+    assert.equal(ny.hasSettings(imageModel), false);
+    assert.equal(ny.hasSettings(videoModel), true);
+});
+
+test('повторить возвращает поля и не отправляет, старая работа без повтора', () => {
+    const photos = ['1', '2', '3', '4', '5', '6', '7'];
+    const back = ny.retryDraft({
+        status: 'error',
+        prompt: 'ещё раз',
+        photos: photos,
+        thumbs: photos,
+        modelKey: 'nano',
+        quality: 'std',
+        duration: 5,
+        aspect: '16:9',
+        voice: null,
+        voiceSeconds: 0
+    });
+    assert.equal(back.send, false);
+    assert.equal(back.prompt, 'ещё раз');
+    assert.equal(back.photos.length, 6);
+    assert.equal(back.modelKey, 'nano');
+    assert.equal(back.aspect, '16:9');
+    assert.equal(ny.retryDraft({ source: 'work', status: 'error', prompt: 'старое' }), null);
+    assert.equal(ny.retryDraft({ status: 'done', prompt: 'готово' }), null);
+});
+
+test('в памяти не больше 6 фото, превью уменьшенное', () => {
+    assert.equal(ny.PHOTO_CAP, 6);
+    assert.equal(ny.appendPhotos(['a', 'b', 'c', 'd', 'e', 'f'], ['g']).join(''), 'bcdefg');
+    assert.equal(ny.limitPhotos(['1', '2', '3', '4', '5', '6', '7']).length, 6);
+    assert.equal(ny.THUMB_EDGE <= 320, true);
+    assert.equal(ny.THUMB_QUALITY < 0.92, true);
+    assert.equal(ny.PROMPT_ROWS, 6);
+});
+
+test('Enter отправляет на компьютере и переносит строку на телефоне', () => {
+    assert.equal(ny.enterAction({ key: 'Enter', shiftKey: false, coarse: false }), 'send');
+    assert.equal(ny.enterAction({ key: 'Enter', shiftKey: true, coarse: false }), 'newline');
+    assert.equal(ny.enterAction({ key: 'Enter', shiftKey: false, coarse: true }), 'newline');
+    assert.equal(ny.enterAction({ key: 'a' }), 'none');
+});
+
+test('копирование: clipboard и запасной textarea', async () => {
+    let written = '';
+    const clip = await ny.copyText('привет', {
+        clipboard: { writeText: function (value) { written = value; return Promise.resolve(); } }
+    });
+    assert.equal(clip.ok, true);
+    assert.equal(clip.how, 'clipboard');
+    assert.equal(written, 'привет');
+    let selected = '';
+    let command = '';
+    const doc = {
+        body: { appendChild: function () {}, },
+        createElement: function () {
+            return { value: '', select: function () { selected = this.value; }, remove: function () {} };
+        },
+        execCommand: function (name) { command = name; return true; }
+    };
+    const spare = await ny.copyText('запас', {
+        clipboard: { writeText: function () { return Promise.reject(new Error('no')); } },
+        document: doc
+    });
+    assert.equal(spare.ok, true);
+    assert.equal(spare.how, 'textarea');
+    assert.equal(selected, 'запас');
+    assert.equal(command, 'copy');
+    const none = await ny.copyText('нет', {});
+    assert.equal(none.ok, false);
+    assert.equal(ny.needsCopy({ type: 'text', text: 'абзац' }), true);
+    assert.equal(ny.needsCopy({ type: 'image', text: 'картинка', workId: 1 }), false);
+});
+
+test('без nyChat экран чата остаётся прежней формой', () => {
+    assert.equal(ny.chatReady(null), false);
+    assert.equal(ny.chatReady({}), false);
+    assert.equal(ny.chatReady(ny), true);
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const chatAt = page.indexOf('<script src="/chat-ui.js"></script>');
+    const saveAt = page.indexOf('<script src="/save-work.js"></script>');
+    assert.ok(saveAt > 0 && chatAt > saveAt);
+    const viewGen = page.slice(page.indexOf('function viewGen()'), page.indexOf('function viewModels()'));
+    assert.match(viewGen, /if \(!chatUiOn\(\)\) return viewGenForm\(\)/);
+    assert.match(viewGen, /function viewGenForm\(/);
+    assert.match(viewGen, /Сгенерировать/);
+    assert.match(viewGen, /id="prompt"/);
+    assert.match(viewGen, /modelPicker\(cur\)/);
+    assert.match(viewGen, /renderResult\(/);
+    assert.equal(viewGen.includes('setInterval'), false);
+    assert.equal(viewGen.includes('setTimeout'), false);
+    const src = page.slice(page.indexOf('function chatUiOn()'), page.indexOf('function viewGen()'));
+    const chatUiOn = new Function(src + '\nreturn chatUiOn;')();
+    const previous = global.window;
+    try {
+        global.window = {};
+        assert.equal(chatUiOn(), false);
+        global.window = { nyChat: { buildFeed() {}, composerState() {}, retryDraft() {}, copyText() {} } };
+        assert.equal(chatUiOn(), true);
+        global.window = { nyChat: { buildFeed() {} } };
+        assert.equal(chatUiOn(), false);
+    } finally {
+        global.window = previous;
+    }
+});
