@@ -792,11 +792,17 @@ test('панель размера и качества закрывается п�
     assert.match(page, /promptBox\.addEventListener\('focus', function\(\)\{\s*closeChatOpts\(\);/);
 });
 
-test('Telegram-режим включается только в Telegram с initData и не в ВК', () => {
+test('Telegram-режим: initData или параметры запуска клиента, ВК и обычный браузер исключены', () => {
     assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', vk: false }), true);
+    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', platform: 'unknown', vk: false }), true);
+    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'ios', vk: false }), true);
+    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'android', vk: false }), true);
+    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'tdesktop', vk: false }), true);
+    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'unknown', vk: false }), false);
     assert.equal(ny.isTgOnly({ tg: true, initData: '', vk: false }), false);
+    assert.equal(ny.isTgOnly({ tg: false, initData: '', platform: 'ios', vk: false }), false);
     assert.equal(ny.isTgOnly({ tg: false, initData: '', vk: true }), false);
-    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', vk: true }), false);
+    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', platform: 'ios', vk: true }), false);
     assert.equal(ny.isTgOnly(), false);
 });
 
@@ -880,7 +886,7 @@ test('не Telegram: chatFrame отдаёт прежний columnFrame без и
 
 test('страница: новая раскладка Telegram стоит за tgOnly() и стилями html.tg-app', () => {
     const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-    assert.match(page, /function tgOnly\(\)\{[\s\S]*?nyChat\.isTgOnly\(\{ tg: !!w, initData: w && w\.initData, vk: isVk\(\) \|\| inVkApp\(\) \}\)/);
+    assert.match(page, /function tgOnly\(\)\{[\s\S]*?nyChat\.isTgOnly\(\{ tg: !!w, initData: w && w\.initData, platform: w && w\.platform, vk: isVk\(\) \|\| inVkApp\(\) \}\)/);
     assert.match(page, /function pinChatBar\(\)\{\n  if \(tgOnly\(\)\) \{ pinTgFrame\(\); return; \}/);
     assert.match(page, /function pinSupportBar\(\)\{\n  if \(tgOnly\(\)\) \{ pinTgFrame\(\); return; \}/);
     assert.match(page, /function tgBoot\(\)\{\n  if \(window\.__tgBoot \|\| !tgOnly\(\)\) return;/);
@@ -889,7 +895,11 @@ test('страница: новая раскладка Telegram стоит за t
     const tgRules = css.split('\n').filter(line => /tg-(app|keys|lock|h|top|tab|safe)/.test(line));
     assert.ok(tgRules.length >= 10);
     for (const line of tgRules) assert.match(line, /^html\.tg-app/);
-    assert.match(page, /<script src="https:\/\/telegram\.org\/js\/telegram-web-app\.js" defer><\/script>/);
+    const head = page.slice(0, page.indexOf('</head>'));
+    assert.ok(head.indexOf('telegram-web-app.js') > 0);
+    assert.equal(page.split('telegram-web-app.js').length - 1, 1);
+    assert.ok(head.indexOf('telegram-web-app.js') < head.indexOf('trades.js'));
+    assert.match(page, /<script src="https:\/\/telegram\.org\/js\/telegram-web-app\.js"><\/script>/);
 });
 
 test('Telegram: способ сохранения работы зависит от версии и методов клиента', () => {

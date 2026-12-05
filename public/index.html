@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
 <title>НейроЯга</title>
 <link rel="icon" href="cover.jpg">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="trades.js"></script>
 <script>
 function vkSend(handler, params){
@@ -8247,7 +8248,7 @@ function watchChatViewport(){
 }
 function tgOnly(){
   const w = tg();
-  return !!(window.nyChat && nyChat.isTgOnly && nyChat.isTgOnly({ tg: !!w, initData: w && w.initData, vk: isVk() || inVkApp() }));
+  return !!(window.nyChat && nyChat.isTgOnly && nyChat.isTgOnly({ tg: !!w, initData: w && w.initData, platform: w && w.platform, vk: isVk() || inVkApp() }));
 }
 const tgState = { baseline: 0, bar: 0, timer: 0, height: '', envProbe: null };
 function tgFocused(){
@@ -8357,7 +8358,7 @@ async function tgDownload(id, kind){
     const w = tg();
     const route = nyChat.tgSaveRoute({ hasDownload: typeof w.downloadFile === 'function', version: w.version, hasOpenLink: typeof w.openLink === 'function' });
     if (route === 'native') {
-      w.downloadFile({ url: url, file_name: name }, function(ok){ if (!ok) tgWorkNote(id, 'failed'); });
+      w.downloadFile({ url: url, file_name: name });
       return;
     }
     if (route === 'browser') { w.openLink(url); return; }
@@ -8399,7 +8400,7 @@ async function tgViewWork(id, kind){
   box.querySelector('[data-tgw="back"]').onclick = tgCloseWork;
   box.querySelector('[data-tgw="dl"]').onclick = function(){ tgDownload(id, kind); };
   box.querySelector('[data-tgw="send"]').onclick = function(){ tgSendChat(id); };
-  const bb = tg() && tg().BackButton;
+  const bb = tg() && tg().isVersionAtLeast && tg().isVersionAtLeast('6.1') && tg().BackButton;
   if (bb && bb.show) {
     tgWorkBack = tgCloseWork;
     try { bb.onClick(tgWorkBack); bb.show(); } catch (e) { tgWorkBack = null; }
@@ -8944,6 +8945,5 @@ setTimeout(function(){
 let tries=0;
 (function retry(){ if (!userId && tries<20){ tries++; detectAuth(); if (userId){ load(); return; } setTimeout(retry,250); } })();
 </script>
-<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </body>
 </html>
