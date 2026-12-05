@@ -792,18 +792,26 @@ test('панель размера и качества закрывается п�
     assert.match(page, /promptBox\.addEventListener\('focus', function\(\)\{\s*closeChatOpts\(\);/);
 });
 
-test('Telegram-режим: initData или параметры запуска клиента, ВК и обычный браузер исключены', () => {
-    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', vk: false }), true);
-    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', platform: 'unknown', vk: false }), true);
-    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'ios', vk: false }), true);
-    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'android', vk: false }), true);
-    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'tdesktop', vk: false }), true);
-    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'unknown', vk: false }), false);
-    assert.equal(ny.isTgOnly({ tg: true, initData: '', vk: false }), false);
-    assert.equal(ny.isTgOnly({ tg: false, initData: '', platform: 'ios', vk: false }), false);
-    assert.equal(ny.isTgOnly({ tg: false, initData: '', vk: true }), false);
-    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', platform: 'ios', vk: true }), false);
+test('tgOnly: браузер, токен ВК и параметры ВК выключены, клиенты Telegram с положительным id включены', () => {
+    const browser = { tg: true, initData: '', platform: 'unknown', userId: '501', token: '501.sig' };
+    assert.equal(ny.isTgOnly(browser), false);
+    assert.equal(ny.isTgOnly(Object.assign({}, browser, { initData: 'query_id=1' })), false);
     assert.equal(ny.isTgOnly(), false);
+    assert.equal(ny.isTgOnly({ tg: false, initData: '', platform: 'ios', userId: '501' }), false);
+    assert.equal(ny.isTgOnly({ tg: true, platform: 'ios', userId: '501', token: '-77.sig' }), false);
+    assert.equal(ny.isTgOnly({ tg: true, platform: 'ios', userId: '-77', token: '' }), false);
+    for (const search of ['?vk_app_id=54901511', '?vk_user_id=77', '?vk_platform=mobile_iphone', 'vk_app_id=1&vk_user_id=2&vk_platform=mobile_iphone']) {
+        assert.equal(ny.isTgOnly({ tg: true, platform: 'ios', initData: '', userId: '501', search: search }), false);
+    }
+    assert.equal(ny.isTgOnly({ tg: true, platform: 'ios', userId: '501', nyApi: true }), false);
+    assert.equal(ny.isTgOnly({ tg: true, platform: 'ios', userId: '501', vk: true }), false);
+    for (const platform of ['ios', 'android', 'macos', 'tdesktop', 'weba']) {
+        assert.equal(ny.isTgOnly({ tg: true, platform: platform, initData: '', userId: '501' }), true);
+        assert.equal(ny.isTgOnly({ tg: true, platform: platform, initData: '', userId: 501 }), true);
+        assert.equal(ny.isTgOnly({ tg: true, platform: platform, initData: '', token: '501.sig' }), true);
+    }
+    assert.equal(ny.isTgOnly({ tg: true, initData: 'query_id=1', platform: 'ios', userId: '501' }), true);
+    assert.equal(ny.isTgOnly({ tg: true, initData: '', platform: 'ios' }), true);
 });
 
 test('клавиатура открыта только при фокусе и уменьшении видимой высоты', () => {
@@ -886,7 +894,7 @@ test('не Telegram: chatFrame отдаёт прежний columnFrame без и
 
 test('страница: новая раскладка Telegram стоит за tgOnly() и стилями html.tg-app', () => {
     const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-    assert.match(page, /function tgOnly\(\)\{[\s\S]*?nyChat\.isTgOnly\(\{ tg: !!w, initData: w && w\.initData, platform: w && w\.platform, vk: isVk\(\) \|\| inVkApp\(\) \}\)/);
+    assert.match(page, /function tgOnly\(\)\{[\s\S]*?token: token,[\s\S]*?userId: userId,[\s\S]*?search: location\.search,[\s\S]*?nyApi: !!window\.__nyApi,[\s\S]*?vk: isVk\(\) \|\| inVkApp\(\)/);
     assert.match(page, /function pinChatBar\(\)\{\n  if \(tgOnly\(\)\) \{ pinTgFrame\(\); return; \}/);
     assert.match(page, /function pinSupportBar\(\)\{\n  if \(tgOnly\(\)\) \{ pinTgFrame\(\); return; \}/);
     assert.match(page, /function tgBoot\(\)\{\n  if \(window\.__tgBoot \|\| !tgOnly\(\)\) return;/);

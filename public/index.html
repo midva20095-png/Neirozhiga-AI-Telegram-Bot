@@ -8248,7 +8248,16 @@ function watchChatViewport(){
 }
 function tgOnly(){
   const w = tg();
-  return !!(window.nyChat && nyChat.isTgOnly && nyChat.isTgOnly({ tg: !!w, initData: w && w.initData, platform: w && w.platform, vk: isVk() || inVkApp() }));
+  return !!(window.nyChat && nyChat.isTgOnly && nyChat.isTgOnly({
+    tg: !!w,
+    initData: w && w.initData,
+    platform: w && w.platform,
+    token: token,
+    userId: userId,
+    search: location.search,
+    nyApi: !!window.__nyApi,
+    vk: isVk() || inVkApp()
+  }));
 }
 const tgState = { baseline: 0, bar: 0, timer: 0, height: '', envProbe: null };
 function tgFocused(){

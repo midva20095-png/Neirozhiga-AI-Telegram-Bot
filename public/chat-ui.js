@@ -868,14 +868,33 @@
         return Number.isFinite(n) && n > 0 ? n : 0;
     }
 
-    // По документации Telegram initData пуст, если Mini App открыт кнопкой клавиатуры или из inline-режима.
-    // Тогда клиент всё равно передаёт параметры запуска (tgWebAppPlatform), и скрипт отдаёт platform не «unknown».
+    function tgLaunchDenied(env) {
+        if (env.vk || env.nyApi) return true;
+        var token = env.token == null ? '' : String(env.token);
+        var user = env.userId == null ? '' : String(env.userId);
+        if (token.charAt(0) === '-' || user.charAt(0) === '-') return true;
+        var raw = String(env.search || '').replace(/^\?/, '');
+        if (!raw) return false;
+        var params = new URLSearchParams(raw);
+        return !!(params.get('vk_app_id') || params.get('vk_user_id') || params.get('vk_platform'));
+    }
+
+    function tgUserPositive(env) {
+        var raw = env.userId != null && String(env.userId) !== '' ? String(env.userId) : String(env.token || '');
+        return /^[1-9]\d*$/.test(raw.split('.')[0]);
+    }
+
+    // initData пуст при запуске с кнопки клавиатуры. Обычный браузер со скриптом Telegram
+    // отдаёт platform «unknown». Токен ВК начинается с «-», параметры запуска ВК — vk_*.
     function isTgOnly(env) {
         env = env || {};
-        if (!env.tg || env.vk) return false;
+        if (!env.tg || tgLaunchDenied(env)) return false;
+        if (String(env.platform || '') === 'unknown') return false;
         if (String(env.initData || '') !== '') return true;
         var platform = String(env.platform || '');
-        return platform !== '' && platform !== 'unknown';
+        if (!platform) return false;
+        if (env.userId == null && (env.token == null || env.token === '')) return true;
+        return tgUserPositive(env);
     }
 
     // Клавиатура всегда уменьшает окно или visualViewport; viewportHeight Telegram может отставать,
