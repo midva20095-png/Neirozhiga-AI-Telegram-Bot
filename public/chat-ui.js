@@ -185,6 +185,7 @@
                 source: 'session',
                 id: row.id,
                 text: row.prompt || '',
+                modelName: row.modelName || '',
                 caption: sessionCaption(row.modelName, row.priceLabel, row.settings),
                 thumbs: limitPhotos(row.thumbs || []),
                 retry: false,
@@ -427,6 +428,225 @@
         return !!(api && typeof api.buildFeed === 'function' && typeof api.composerState === 'function' && typeof api.retryDraft === 'function' && typeof api.copyText === 'function');
     }
 
+    var SHEET_CHIPS = [
+        { id: 'text', title: 'Текст', groups: ['text', 'text_pro', 'cheap'] },
+        { id: 'image', title: 'Картинки', groups: ['cheap_image', 'image'] },
+        { id: 'video', title: 'Видео', groups: ['video', 'video_mid', 'video_top'] },
+        { id: 'music', title: 'Музыка', groups: ['music'] },
+        { id: 'fix', title: 'Улучшить фото', groups: ['fix'] },
+        { id: 'free', title: 'Бесплатные', groups: ['free'] }
+    ];
+    var QUICK_CHIPS = [
+        { id: 'text', title: 'Текст' },
+        { id: 'image', title: 'Картинка' },
+        { id: 'video', title: 'Видео' },
+        { id: 'music', title: 'Музыка' }
+    ];
+    var GIGA_TEXT_KEYS = ['giga-pro', 'giga-max', 'giga-ultra'];
+    var SHEET_EMPTY = 'Ничего не найдено. Сбросьте поиск или выберите группу';
+    var SHEET_FAIL = 'Не получилось выбрать модель. Попробуйте ещё раз';
+    var RECENT_KEY = 'nyChatRecent';
+    var RECENT_CAP = 3;
+
+    function gigaTextKey(model) {
+        return !!(model && GIGA_TEXT_KEYS.indexOf(model.key) >= 0);
+    }
+
+    function shownPrice(model) {
+        if (!model) return 0;
+        if (String(model.label || '').trim().toLowerCase() === 'бесплатно') return 0;
+        if (model.free) return 0;
+        var cost = Number(model.cost);
+        if (!Number.isFinite(cost) || cost <= 0) return 0;
+        return cost;
+    }
+
+    function modelListed(model) {
+        if (!model || model.key == null || String(model.key) === '') return false;
+        if (model.enabled === false || model.available === false) return false;
+        if (gigaTextKey(model) && shownPrice(model) === 0) return false;
+        return true;
+    }
+
+    function chipById(id) {
+        for (var i = 0; i < SHEET_CHIPS.length; i++) {
+            if (SHEET_CHIPS[i].id === id) return SHEET_CHIPS[i];
+        }
+        return null;
+    }
+
+    function photoMark(model) {
+        if (!model) return '';
+        if (model.audio || model.image === 'required') return 'нужно фото';
+        if (model.image === 'optional') return 'можно с фото';
+        return 'только текст';
+    }
+
+    function modelPrice(model) {
+        if (!model) return '';
+        if (model.label) return String(model.label);
+        if (shownPrice(model) === 0) return 'бесплатно';
+        return (Number(model.cost) || 0) + ' кр';
+    }
+
+    function shortDesc(model) {
+        return String(model && model.desc || '')
+            .replace(/цена задаётся в админке,?\s*/ig, '')
+            .replace(/0\s*[—-]\s*бесплатно/ig, 'бесплатно')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/[.\s]+$/, '');
+    }
+
+    function matchesQuery(model, query) {
+        var text = String(query || '').trim().toLowerCase();
+        if (!text) return true;
+        var hay = [model.name, model.short, model.desc].join(' ').toLowerCase();
+        return hay.indexOf(text) >= 0;
+    }
+
+    function inSheet(model, chipId) {
+        if (!modelListed(model)) return false;
+        if (!chipId) return true;
+        if (chipId === 'free') return model.group === 'free' || shownPrice(model) === 0;
+        var chip = chipById(chipId);
+        return !!(chip && chip.groups.indexOf(model.group) >= 0);
+    }
+
+    function sheetRow(model, current) {
+        return {
+            key: model.key,
+            name: model.name || model.key,
+            desc: shortDesc(model),
+            price: modelPrice(model),
+            mark: photoMark(model),
+            current: model.key === current
+        };
+    }
+
+    function sheetList(input) {
+        input = input || {};
+        var raw = Array.isArray(input.models) ? input.models : [];
+        var models = raw.filter(modelListed);
+        var index = {};
+        raw.forEach(function (model, at) {
+            if (model && model.key != null) index[model.key] = at;
+        });
+        var order = Array.isArray(input.groupOrder) ? input.groupOrder.slice() : [];
+        var seenGroup = {};
+        order.forEach(function (group) { seenGroup[group] = 1; });
+        models.forEach(function (model) {
+            if (model.group && !seenGroup[model.group]) {
+                seenGroup[model.group] = 1;
+                order.push(model.group);
+            }
+        });
+        var titles = input.groupTitles || {};
+        var chipId = input.chip || '';
+        var query = input.query || '';
+        var current = input.current || '';
+        function visible(model) {
+            return inSheet(model, chipId) && matchesQuery(model, query);
+        }
+        function byFrom(list) {
+            return list.slice().sort(function (a, b) {
+                var delta = (Number(a.from) || 0) - (Number(b.from) || 0);
+                if (delta) return delta;
+                return (index[a.key] || 0) - (index[b.key] || 0);
+            });
+        }
+        var recent = [];
+        var recentSeen = {};
+        (Array.isArray(input.recent) ? input.recent : []).forEach(function (key) {
+            if (recent.length >= RECENT_CAP) return;
+            var model = null;
+            for (var i = 0; i < models.length; i++) {
+                if (models[i].key === key) model = models[i];
+            }
+            if (!model || recentSeen[model.key] || !visible(model)) return;
+            recentSeen[model.key] = 1;
+            recent.push(sheetRow(model, current));
+        });
+        var sections = [];
+        order.forEach(function (group) {
+            var rows = byFrom(models.filter(function (model) {
+                return model.group === group && visible(model);
+            }));
+            if (!rows.length) return;
+            sections.push({
+                id: group,
+                title: titles[group] || group,
+                rows: rows.map(function (model) { return sheetRow(model, current); })
+            });
+        });
+        var any = recent.length || sections.some(function (section) { return section.rows.length; });
+        return {
+            chips: SHEET_CHIPS.map(function (chip) {
+                return { id: chip.id, title: chip.title, on: chip.id === chipId };
+            }),
+            quick: QUICK_CHIPS.map(function (chip) { return { id: chip.id, title: chip.title }; }),
+            recent: recent,
+            sections: sections,
+            empty: any || (!String(query || '').trim() && !chipId) ? '' : SHEET_EMPTY
+        };
+    }
+
+    function normalizeRecent(value) {
+        var list = Array.isArray(value) ? value : [];
+        var out = [];
+        list.forEach(function (key) {
+            key = String(key || '');
+            if (!key || out.indexOf(key) >= 0) return;
+            out.push(key);
+        });
+        return out.slice(0, RECENT_CAP);
+    }
+
+    function rememberRecent(list, key) {
+        return normalizeRecent([key].concat(list || []));
+    }
+
+    function sheetGate(input) {
+        var blocked = !!(input && (input.jobActive || input.busy));
+        return { canOpen: !blocked, reason: blocked ? WAIT_REASON : '' };
+    }
+
+    function applyModelPick(currentKey, response) {
+        var ok = !!(response && response.ok === true && response.model);
+        if (!ok) {
+            return { currentKey: currentKey || '', open: true, error: SHEET_FAIL, changed: false };
+        }
+        return { currentKey: response.model, open: false, error: '', changed: true };
+    }
+
+    function composerAfterModel(prev, next) {
+        prev = prev || {};
+        next = next || {};
+        var keepPhotos = !!(next.audio || next.image === 'optional' || next.image === 'required');
+        return {
+            prompt: prev.prompt || '',
+            photos: keepPhotos ? limitPhotos(prev.photos || []) : [],
+            thumbs: keepPhotos ? limitPhotos(prev.thumbs || []) : [],
+            voice: next.audio ? (prev.voice || null) : null,
+            voiceSeconds: next.audio ? (Number(prev.voiceSeconds) || 0) : 0
+        };
+    }
+
+    function sheetFrame(metrics) {
+        metrics = metrics || {};
+        var vv = Number(metrics.vvHeight);
+        var height = Number.isFinite(vv) && vv > 0 ? Math.round(vv * 0.85) : 0;
+        return {
+            maxHeight: height ? (height + 'px') : '85vh',
+            padBottom: 'env(safe-area-inset-bottom)'
+        };
+    }
+
+    function resetSheetQuery(state) {
+        state = state || {};
+        return { query: '', chip: state.chip || '' };
+    }
+
     var COMPOSER_EVENTS = {
         input: -1,
         change: -1,
@@ -499,6 +719,93 @@
         };
     }
 
+    var CHAT_LAYOUT_BY_PLATFORM = { vk: 'chat', tg: 'chat' };
+    var HINT_MS = 6000;
+
+    function chatLayout(platform) {
+        if (platform !== 'vk' && platform !== 'tg') return 'chat';
+        return CHAT_LAYOUT_BY_PLATFORM[platform] === 'classic' ? 'classic' : 'chat';
+    }
+
+    function modelChipLabel(model, price) {
+        var name = model && model.name ? String(model.name) : 'Модель';
+        var cost = price == null || price === '' ? '' : String(price);
+        return cost ? (name + ' · ' + cost + ' ▾') : (name + ' ▾');
+    }
+
+    function settingsChipLabel(model, picks) {
+        if (!hasSettings(model)) return '';
+        var label = settingsLabel(model, picks);
+        return label ? ('⚙ ' + label) : '⚙';
+    }
+
+    function photoLimit(model) {
+        if (!model || model.audio) return '';
+        if (model.image === 'optional' || model.image === 'required') return '';
+        return 'без фото';
+    }
+
+    function statusLine(input) {
+        input = input || {};
+        var parts = [];
+        if (input.priceText) parts.push(String(input.priceText));
+        var limit = input.limit != null ? String(input.limit) : photoLimit(input.model);
+        if (limit) parts.push(limit);
+        var reason = input.reason && input.reason !== 'Напишите запрос' ? String(input.reason) : '';
+        return {
+            text: parts.join(' · '),
+            reason: reason,
+            empty: !parts.length && !reason
+        };
+    }
+
+    function hintOnce(stored) {
+        var seen = String(stored == null ? '' : stored) === '1';
+        return { show: !seen, store: '1', hideMs: HINT_MS };
+    }
+
+    function columnFrame(metrics) {
+        metrics = metrics || {};
+        var platform = metrics.platform || '';
+        var tgStable = Number(metrics.tgStable);
+        var tgHeight = Number(metrics.tgHeight);
+        var vv = Number(metrics.vvHeight);
+        var inner = Number(metrics.innerHeight) || 0;
+        var offsetTop = Number(metrics.offsetTop) || 0;
+        var bar = Number(metrics.barHeight);
+        var measured = Number.isFinite(bar) && bar > 0 ? Math.round(bar) : 0;
+        var envSafe = Number(metrics.envSafe) || 0;
+        var inset = Math.max(Number(metrics.safeBottom) || 0, Number(metrics.contentSafeBottom) || 0);
+        var tabInset = envSafe > 0 ? 0 : Math.max(0, Math.round(inset));
+        var stable = Number.isFinite(tgStable) && tgStable > 0;
+        var live = Number.isFinite(tgHeight) && tgHeight > 0;
+        var keyboard = false;
+        if (stable && live && tgStable - tgHeight > 80) keyboard = true;
+        else if (Number.isFinite(vv) && vv > 0 && inner - vv - offsetTop > 80) keyboard = true;
+        var height = 0;
+        var source = 'dvh';
+        if (keyboard && platform === 'tg' && live) {
+            height = Math.round(tgHeight);
+            source = 'tg';
+        } else if (keyboard && Number.isFinite(vv) && vv > 0) {
+            height = Math.round(vv);
+            source = 'vv';
+        } else if (platform === 'tg' && stable) {
+            height = Math.round(tgStable);
+            source = 'tg';
+        } else if (Number.isFinite(vv) && vv > 0) {
+            height = Math.round(vv);
+            source = 'vv';
+        }
+        return {
+            height: height ? (height + 'px') : '',
+            source: source,
+            keyboard: keyboard,
+            dock: keyboard ? '8px' : (measured ? (measured + 'px') : 'var(--tab-h, 56px)'),
+            tabInset: tabInset
+        };
+    }
+
     return {
         PHOTO_CAP: PHOTO_CAP,
         THUMB_EDGE: THUMB_EDGE,
@@ -539,9 +846,36 @@
         parkChat: parkChat,
         bubble: bubble,
         chatReady: chatReady,
+        SHEET_CHIPS: SHEET_CHIPS,
+        QUICK_CHIPS: QUICK_CHIPS,
+        SHEET_EMPTY: SHEET_EMPTY,
+        SHEET_FAIL: SHEET_FAIL,
+        RECENT_KEY: RECENT_KEY,
+        RECENT_CAP: RECENT_CAP,
+        shownPrice: shownPrice,
+        modelListed: modelListed,
+        photoMark: photoMark,
+        modelPrice: modelPrice,
+        sheetList: sheetList,
+        normalizeRecent: normalizeRecent,
+        rememberRecent: rememberRecent,
+        sheetGate: sheetGate,
+        applyModelPick: applyModelPick,
+        composerAfterModel: composerAfterModel,
+        sheetFrame: sheetFrame,
+        resetSheetQuery: resetSheetQuery,
         composerEventPlan: composerEventPlan,
         syncComposer: syncComposer,
         composerPress: composerPress,
-        composerDebug: composerDebug
+        composerDebug: composerDebug,
+        CHAT_LAYOUT_BY_PLATFORM: CHAT_LAYOUT_BY_PLATFORM,
+        HINT_MS: HINT_MS,
+        chatLayout: chatLayout,
+        modelChipLabel: modelChipLabel,
+        settingsChipLabel: settingsChipLabel,
+        photoLimit: photoLimit,
+        statusLine: statusLine,
+        hintOnce: hintOnce,
+        columnFrame: columnFrame
     };
 });

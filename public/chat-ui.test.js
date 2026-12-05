@@ -255,7 +255,7 @@ test('клавиатура, память фото, копирование, ша�
     assert.match(page, /visualViewport/);
     assert.match(page, /safe-area-inset-bottom/);
     assert.match(page, /interactive-widget=resizes-content/);
-    assert.match(page, /nyChat\.keyboardFrame/);
+    assert.match(page, /nyChat\.columnFrame/);
     assert.match(page, /offsetHeight/);
     assert.match(page, /--tab-h/);
     assert.match(page, /clearedComposer/);
@@ -281,7 +281,7 @@ test('клавиатура, память фото, копирование, ша�
     assert.match(tpl, /renderResult\(/);
     assert.match(tpl, /nyChat\.bubble\(/);
     const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
-    assert.match(chat, /settingsLabel/);
+    assert.match(chat, /settingsChipLabel/);
     assert.match(chat, /settingsGap/);
     assert.match(chat, /chatgear/);
     assert.match(chat, /need/);
@@ -373,6 +373,110 @@ test('история по 5, «Показать ранее» и запрос с�
         works: []
     });
     assert.equal(withSettings.find(item => item.kind === 'user').caption, 'Wan · 20 кр · 16:9 · 5 сек');
+});
+
+test('панель модели: группы, поиск, недавние, цена 0 и блокировка', () => {
+    const models = [
+        { key: 'cheap', name: 'Дешёвый', short: 'Дешёвый', desc: 'Короткий текст', group: 'cheap', kind: 'text', cost: 2, from: 2, image: 'forbidden' },
+        { key: 'flash', name: 'Чат Flash', short: 'Flash', desc: 'Быстрые ответы', group: 'text', kind: 'text', cost: 4, from: 4, image: 'optional' },
+        { key: 'pro', name: 'Чат Pro', short: 'Pro', desc: 'Длинные ответы', group: 'text_pro', kind: 'text', cost: 15, from: 15, image: 'optional' },
+        { key: 'giga-lite', name: 'Giga Lite', short: 'Lite', desc: 'Бесплатно, лимит в день', group: 'free', kind: 'text', cost: 0, free: true, from: 0, image: 'no' },
+        { key: 'giga-pro', name: 'Giga Pro', short: 'Pro', desc: 'Текст', group: 'text_pro', kind: 'text', cost: 0, free: true, from: 0, image: 'no' },
+        { key: 'giga-max', name: 'Giga Max', short: 'Max', desc: 'Текст', group: 'text_pro', kind: 'text', cost: 0, free: true, from: 0, image: 'no' },
+        { key: 'giga-ultra', name: 'Giga Ultra', short: 'Ultra', desc: 'Текст', group: 'text_pro', kind: 'text', cost: 0, free: true, from: 0, image: 'no' },
+        { key: 'giga-paid', name: 'Giga платная', short: 'Платная', desc: 'Сильнее', group: 'text_pro', kind: 'text', cost: 8, from: 8, image: 'no' },
+        { key: 'nano', name: 'Nano', short: 'Nano', desc: 'Быстрые картинки', group: 'image', kind: 'image', cost: 0, free: true, from: 3, image: 'optional' },
+        { key: 'wan', name: 'Wan', short: 'Wan', desc: 'Ролик', group: 'video', kind: 'video', cost: 20, from: 20, image: 'required' },
+        { key: 'suno', name: 'Suno', short: 'Suno', desc: 'Песня', group: 'music', kind: 'audio', audio: true, cost: 30, from: 30, image: 'forbidden' },
+        { key: 'fix', name: 'Резкость', short: 'Резкость', desc: 'Резкость фото', group: 'fix', kind: 'image', cost: 10, from: 10, image: 'required' },
+        { key: 'off', name: 'Скрытая', short: 'Скрытая', desc: 'Выключена', group: 'image', cost: 1, from: 1, image: 'optional', enabled: false },
+        { key: 'nope', name: 'Нет доступа', short: 'Нет', desc: 'Чужая', group: 'text', cost: 1, from: 1, image: 'forbidden', available: false }
+    ];
+    const order = ['text', 'text_pro', 'cheap', 'cheap_image', 'image', 'video', 'video_mid', 'video_top', 'music', 'free', 'fix'];
+    const titles = { text: '💬 Текст', text_pro: '💬 Текст · сильнее', cheap: '💚 Текст дешевле', image: '🖼 Картинки', video: '🎬 Видео · недорого', music: '🎵 Музыка и голос', free: '🎁 Бесплатные', fix: '✨ Улучшить фото' };
+    const all = ny.sheetList({ models: models, groupOrder: order, groupTitles: titles, current: 'flash' });
+    assert.deepEqual(all.chips.map(chip => chip.title), ['Текст', 'Картинки', 'Видео', 'Музыка', 'Улучшить фото', 'Бесплатные']);
+    assert.deepEqual(all.quick.map(chip => chip.title), ['Текст', 'Картинка', 'Видео', 'Музыка']);
+    assert.equal(all.quick[1].id, 'image');
+    const names = all.sections.flatMap(section => section.rows.map(row => row.key));
+    assert.equal(names.includes('off'), false);
+    assert.equal(names.includes('nope'), false);
+    assert.equal(names.includes('giga-pro'), false);
+    assert.equal(names.includes('giga-max'), false);
+    assert.equal(names.includes('giga-ultra'), false);
+    assert.deepEqual(all.sections.map(section => section.id), ['text', 'text_pro', 'cheap', 'image', 'video', 'music', 'free', 'fix']);
+    assert.equal(all.sections[0].rows[0].current, true);
+    assert.equal(all.sections[0].rows[0].mark, 'можно с фото');
+    assert.equal(all.sections.find(section => section.id === 'video').rows[0].mark, 'нужно фото');
+    assert.equal(all.sections.find(section => section.id === 'cheap').rows[0].mark, 'только текст');
+    assert.equal(all.sections.find(section => section.id === 'music').rows[0].mark, 'нужно фото');
+    const free = ny.sheetList({ models: models, groupOrder: order, groupTitles: titles, chip: 'free' });
+    const freeKeys = free.sections.flatMap(section => section.rows.map(row => row.key));
+    assert.deepEqual(freeKeys, ['nano', 'giga-lite']);
+    assert.equal(freeKeys.includes('giga-pro'), false);
+    const text = ny.sheetList({ models: models, groupOrder: order, groupTitles: titles, chip: 'text' });
+    const textKeys = text.sections.flatMap(section => section.rows.map(row => row.key));
+    assert.deepEqual(textKeys, ['flash', 'giga-paid', 'pro', 'cheap']);
+    const found = ny.sheetList({ models: models, groupOrder: order, groupTitles: titles, query: 'рол' });
+    assert.deepEqual(found.sections.flatMap(section => section.rows.map(row => row.key)), ['wan']);
+    const none = ny.sheetList({ models: models, groupOrder: order, query: 'нет такой' });
+    assert.equal(none.empty, ny.SHEET_EMPTY);
+    assert.equal(none.recent.length, 0);
+    assert.deepEqual(ny.resetSheetQuery({ query: 'нет', chip: 'video' }), { query: '', chip: 'video' });
+    const recent = ny.sheetList({
+        models: models,
+        groupOrder: order,
+        groupTitles: titles,
+        recent: ['gone', 'giga-pro', 'off', 'flash', 'wan', 'suno']
+    });
+    assert.deepEqual(recent.recent.map(row => row.key), ['flash', 'wan', 'suno']);
+    const noRecent = ny.sheetList({ models: models, groupOrder: order, recent: ['gone', 'off'] });
+    assert.equal(noRecent.recent.length, 0);
+    assert.deepEqual(ny.rememberRecent(['wan', 'flash'], 'flash'), ['flash', 'wan']);
+    assert.equal(ny.normalizeRecent(['a', '', 'a', 'b', 'c', 'd']).join(','), 'a,b,c');
+    const locked = ny.sheetGate({ jobActive: true, busy: false });
+    assert.equal(locked.canOpen, false);
+    assert.equal(locked.reason, 'Идёт генерация, подождите');
+    assert.equal(ny.sheetGate({ busy: true }).canOpen, false);
+    assert.equal(ny.sheetGate({}).canOpen, true);
+    const failed = ny.applyModelPick('flash', { ok: false });
+    assert.equal(failed.changed, false);
+    assert.equal(failed.open, true);
+    assert.equal(failed.currentKey, 'flash');
+    assert.equal(failed.error, ny.SHEET_FAIL);
+    const picked = ny.applyModelPick('flash', { ok: true, model: 'wan' });
+    assert.equal(picked.changed, true);
+    assert.equal(picked.open, false);
+    assert.equal(picked.currentKey, 'wan');
+    const kept = ny.composerAfterModel({ prompt: 'Привет', photos: ['p'], thumbs: ['t'], voice: 'v', voiceSeconds: 2 }, { image: 'forbidden' });
+    assert.equal(kept.prompt, 'Привет');
+    assert.deepEqual(kept.photos, []);
+    assert.equal(kept.voice, null);
+    const still = ny.composerAfterModel({ prompt: 'Привет', photos: ['p'], thumbs: ['t'] }, { image: 'optional' });
+    assert.deepEqual(still.photos, ['p']);
+    assert.equal(still.prompt, 'Привет');
+    const frame = ny.sheetFrame({ vvHeight: 800 });
+    assert.equal(frame.maxHeight, '680px');
+    assert.match(frame.padBottom, /safe-area-inset-bottom/);
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const form = page.slice(page.indexOf('function viewGenForm()'), page.indexOf('function loadChatRecent()'));
+    assert.match(form, /modelPicker\(cur\)/);
+    assert.match(page, /<select id="genmodel">/);
+    assert.equal(form.includes('modelsheet'), false);
+    const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
+    assert.match(chat, /modelSheetHtml/);
+    assert.match(chat, /sheetGate/);
+    assert.equal(chat.includes('id="genmodel"'), false);
+    assert.match(page, /id="modelsheet"/);
+    assert.match(page, /id="sheetclose"/);
+    assert.match(page, /Закрыть/);
+    assert.match(page, /font-size:16px/);
+    assert.match(page, /Escape/);
+    assert.match(page, /coarsePointer\(\)/);
+    assert.match(page, /applyModelPick/);
+    assert.match(page, /composerAfterModel/);
+    assert.match(page, /data-quick/);
+    assert.match(page, /overflow:hidden/);
 });
 
 test('без nyChat экран чата остаётся прежней формой', () => {
@@ -488,11 +592,96 @@ test('панель ввода считает кнопку по живому по
     const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
     assert.match(chat, /aria-disabled/);
     assert.match(chat, /chatsend/);
-    assert.equal(chat.includes("' disabled'"), false);
+    assert.equal(chat.includes("class=\"chatsend\" id=\"go\"'+(gate.canSend ? '' : ' disabled')"), false);
     assert.match(page, /id="composerdbg" hidden/);
     assert.match(page, /composerEventPlan/);
     assert.match(page, /'paste'/);
     assert.match(page, /'compositionend'/);
     assert.match(page, /addEventListener\(name, onField\)/);
     assert.match(page, /getElementById\('view'\)/);
+});
+
+test('чипы, строка статуса, подсказка и высота колонки', () => {
+    const pro = { key: 'pro', name: 'Чат Pro', kind: 'text', image: 'forbidden', cost: 15 };
+    const wan = { key: 'wan', name: 'Wan', kind: 'video', image: 'optional', ratio: true, aspects: ['16:9'], durations: [5, 10] };
+    assert.equal(ny.modelChipLabel(pro, '15 кр'), 'Чат Pro · 15 кр ▾');
+    assert.equal(ny.settingsChipLabel(pro, {}), '');
+    assert.equal(ny.settingsChipLabel(wan, { aspect: '16:9', duration: 5 }), '⚙ 16:9 · 5 сек');
+    assert.equal(ny.photoLimit(pro), 'без фото');
+    assert.equal(ny.photoLimit(wan), '');
+    assert.equal(ny.photoLimit({ audio: true, image: 'required' }), '');
+    const priced = ny.statusLine({ priceText: 'К списанию 15 кр', model: pro, reason: '' });
+    assert.equal(priced.text, 'К списанию 15 кр · без фото');
+    assert.equal(priced.reason, '');
+    assert.equal(priced.empty, false);
+    const ask = ny.statusLine({ priceText: 'К списанию 15 кр', limit: 'без фото', reason: 'Напишите запрос' });
+    assert.equal(ask.reason, '');
+    assert.equal(ask.text, 'К списанию 15 кр · без фото');
+    const poor = ny.statusLine({ priceText: 'К списанию 15 кр', limit: 'без фото', reason: 'Недостаточно кредитов. На балансе 1, нужно 15.' });
+    assert.match(poor.reason, /Недостаточно кредитов/);
+    const bare = ny.statusLine({ priceText: '', model: null, reason: '' });
+    assert.equal(bare.empty, true);
+    assert.equal(bare.text, '');
+    const optional = ny.statusLine({ priceText: 'К списанию 4 кр', model: { image: 'optional' }, reason: '' });
+    assert.equal(optional.text, 'К списанию 4 кр');
+    assert.equal(optional.text.includes('можно с фото'), false);
+    const fresh = ny.hintOnce('');
+    assert.equal(fresh.show, true);
+    assert.equal(fresh.store, '1');
+    assert.equal(fresh.hideMs, 6000);
+    assert.equal(ny.hintOnce('1').show, false);
+    assert.equal(ny.CHAT_LAYOUT_BY_PLATFORM.vk, 'chat');
+    assert.equal(ny.CHAT_LAYOUT_BY_PLATFORM.tg, 'chat');
+    assert.equal(ny.chatLayout('vk'), 'chat');
+    assert.equal(ny.chatLayout('tg'), 'chat');
+    assert.equal(ny.chatLayout('web'), 'chat');
+    ny.CHAT_LAYOUT_BY_PLATFORM.tg = 'classic';
+    assert.equal(ny.chatLayout('tg'), 'classic');
+    assert.equal(ny.chatLayout('web'), 'chat');
+    ny.CHAT_LAYOUT_BY_PLATFORM.tg = 'chat';
+    const tg = ny.columnFrame({ platform: 'tg', tgStable: 700, tgHeight: 700, vvHeight: 800, innerHeight: 800, barHeight: 64, safeBottom: 34, envSafe: 34 });
+    assert.equal(tg.keyboard, false);
+    assert.equal(tg.height, '700px');
+    assert.equal(tg.source, 'tg');
+    assert.equal(tg.dock, '64px');
+    assert.equal(tg.tabInset, 0);
+    const keyed = ny.columnFrame({ platform: 'tg', tgStable: 700, tgHeight: 400, vvHeight: 400, innerHeight: 800, barHeight: 64 });
+    assert.equal(keyed.keyboard, true);
+    assert.equal(keyed.height, '400px');
+    assert.equal(keyed.dock, '8px');
+    const web = ny.columnFrame({ platform: 'web', vvHeight: 640, innerHeight: 640, offsetTop: 0, barHeight: 56 });
+    assert.equal(web.keyboard, false);
+    assert.equal(web.height, '640px');
+    assert.equal(web.source, 'vv');
+    assert.equal(web.dock, '56px');
+    const lifted = ny.columnFrame({ platform: 'web', vvHeight: 420, innerHeight: 800, offsetTop: 96, barHeight: 56 });
+    assert.equal(lifted.keyboard, true);
+    assert.equal(lifted.height, '420px');
+    assert.equal(lifted.dock, '8px');
+    const css = ny.columnFrame({ platform: 'web' });
+    assert.equal(css.height, '');
+    assert.equal(css.source, 'dvh');
+    assert.equal(css.dock, 'var(--tab-h, 56px)');
+    const inset = ny.columnFrame({ platform: 'tg', tgStable: 700, tgHeight: 700, barHeight: 56, envSafe: 0, safeBottom: 34, contentSafeBottom: 20 });
+    assert.equal(inset.tabInset, 34);
+    assert.equal(inset.dock, '56px');
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(page, /CHAT_LAYOUT_BY_PLATFORM|chatLayout\(/);
+    assert.match(page, /viewportStableHeight/);
+    assert.match(page, /viewportChanged/);
+    assert.match(page, /max-height:50vh/);
+    assert.match(page, /#3a3350/);
+    assert.match(page, /id="composerdbg" hidden/);
+    const chat = page.slice(page.indexOf('function viewGenChat()'), page.indexOf('function userBubble('));
+    assert.equal(chat.includes('Напишите запрос'), false);
+    const feed = ny.buildFeed({
+        session: [{ id: 'u', role: 'user', prompt: 'ролик', modelName: 'Wan', priceLabel: '20 кр', settings: '16:9 · 5 сек' }],
+        worksReady: true,
+        works: [],
+        limit: 20
+    });
+    const user = feed.find(item => item.kind === 'user');
+    assert.equal(user.caption, 'Wan · 20 кр · 16:9 · 5 сек');
+    assert.equal(user.modelName, 'Wan');
+    assert.match(page, /item\.modelName \|\| item\.caption/);
 });
