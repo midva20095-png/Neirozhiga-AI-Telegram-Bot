@@ -50,15 +50,57 @@ function publicView(job) {
 
 function createBroadcast(deps) {
   const jobs = new Map();
-  let activeId = '';
+  let slot = null;
   const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const gapMs = deps.gapMs == null ? 40 : deps.gapMs;
   const now = deps.now || (() => Date.now());
   const line = deps.line || ((who, action, target, detail) => [who, action, target, detail].filter(Boolean).join(' · '));
 
-  function live() {
-    const job = activeId ? jobs.get(activeId) : null;
-    return job && job.status === 'running' ? job : null;
+  function startingView(token) {
+    return {
+      jobId: token.id,
+      status: 'запускается',
+      total: 0,
+      sent: 0,
+      failed: 0,
+      offset: 0,
+      startedAt: token.startedAt
+    };
+  }
+
+  function slotView(token) {
+    if (token.job && token.job.status === 'running') return publicView(token.job);
+    return startingView(token);
+  }
+
+  function takeSlot() {
+    if (slot) return { status: 409, body: { ok: false, error: 'busy', job: slotView(slot) } };
+    const token = { id: crypto.randomUUID(), job: null, stop: false, startedAt: now() };
+    slot = token;
+    return { token };
+  }
+
+  function releaseSlot(token) {
+    if (slot === token) slot = null;
+  }
+
+  function cancelled(token) {
+    return {
+      status: 200,
+      body: {
+        ok: false,
+        error: 'stopped',
+        job: {
+          jobId: token.id,
+          status: 'stopped',
+          total: 0,
+          sent: 0,
+          failed: 0,
+          offset: 0,
+          startedAt: token.startedAt
+        }
+      }
+    };
   }
 
   async function readState() {
@@ -129,20 +171,16 @@ function createBroadcast(deps) {
       job.error = error && error.message ? error.message : 'сбой';
     }
     job.finishedAt = now();
-    if (activeId === job.id) activeId = '';
     try { await writeState(job, job.status); } catch (error) {}
+    if (slot && slot.job === job) slot = null;
     const word = job.status === 'stopped' ? 'остановка' : job.status === 'error' ? 'сбой' : 'итог';
     await note(job.who, 'рассылка', job.platform, word + ', отправлено ' + job.sent + ' из ' + job.total + ', ошибок ' + job.failed + ', «' + preview(job.text) + '»');
   }
 
-  function busy() {
-    const job = live();
-    return job ? { status: 409, body: { ok: false, error: 'busy', job: publicView(job) } } : null;
-  }
-
-  async function begin(spec) {
+  async function begin(spec, token) {
+    if (token.stop) return cancelled(token);
     const job = {
-      id: spec.id || crypto.randomUUID(),
+      id: token.id,
       status: 'running',
       platform: spec.platform,
       subscribers: !!spec.subscribers,
@@ -154,21 +192,38 @@ function createBroadcast(deps) {
       sent: spec.sent || 0,
       failed: spec.failed || 0,
       offset: spec.offset || 0,
-      startedAt: spec.startedAt || now(),
+      startedAt: spec.startedAt || token.startedAt,
       finishedAt: null,
       stop: false,
       resumed: !!spec.resumed
     };
     jobs.set(job.id, job);
-    activeId = job.id;
+    token.job = job;
     try {
       await writeState(job, 'running');
+      if (token.stop) {
+        job.status = 'stopped';
+        job.finishedAt = now();
+        try { await writeState(job, 'stopped'); } catch (error) {}
+        jobs.delete(job.id);
+        token.job = null;
+        return cancelled(token);
+      }
       if (!job.resumed) {
         await note(job.who, 'рассылка', job.platform, 'старт, получателей ' + job.total + ', «' + preview(job.text) + '»');
       }
+      if (token.stop) {
+        job.stop = true;
+        job.status = 'stopped';
+        job.finishedAt = now();
+        try { await writeState(job, 'stopped'); } catch (error) {}
+        await note(job.who, 'рассылка', job.platform, 'остановка, отправлено 0 из ' + job.total + ', ошибок 0, «' + preview(job.text) + '»');
+        token.job = null;
+        return cancelled(token);
+      }
     } catch (error) {
       jobs.delete(job.id);
-      if (activeId === job.id) activeId = '';
+      token.job = null;
       throw error;
     }
     const pending = run(job);
@@ -179,60 +234,77 @@ function createBroadcast(deps) {
   return {
     jobs,
     async start(input) {
-      try {
-      const taken = busy();
-      if (taken) return taken;
       const text = String((input && input.text) || '').trim();
       if (!text) return { status: 400, body: { error: 'Нужен текст' } };
-      const platform = input && input.platform === 'vk' ? 'vk' : 'tg';
-      const subscribers = !!(input && input.subscribers);
-      const saved = await readState();
-      const stamp = now();
-      if (!input.confirm && saved && saved.finishedAt && (saved.status === 'done' || saved.status === 'stopped')
-        && stamp - Number(saved.finishedAt) <= REPEAT_MS
-        && saved.textHash === textHash(text) && saved.platform === platform) {
-        return { status: 409, body: { ok: false, error: 'repeat', needConfirm: true } };
-      }
-      const ids = sortIds(await deps.listIds(platform, subscribers));
-      return begin({
-        platform,
-        subscribers,
-        text,
-        textHash: textHash(text),
-        who: input.who || 'пароль',
-        ids,
-        total: ids.length,
-        offset: 0
-      });
+      const taken = takeSlot();
+      if (!taken.token) return taken;
+      const token = taken.token;
+      let committed = false;
+      try {
+        const platform = input && input.platform === 'vk' ? 'vk' : 'tg';
+        const subscribers = !!(input && input.subscribers);
+        const saved = await readState();
+        if (token.stop) return cancelled(token);
+        const stamp = now();
+        if (!input.confirm && saved && saved.finishedAt && (saved.status === 'done' || saved.status === 'stopped')
+          && stamp - Number(saved.finishedAt) <= REPEAT_MS
+          && saved.textHash === textHash(text) && saved.platform === platform) {
+          return { status: 409, body: { ok: false, error: 'repeat', needConfirm: true } };
+        }
+        const ids = sortIds(await deps.listIds(platform, subscribers));
+        if (token.stop) return cancelled(token);
+        const out = await begin({
+          platform,
+          subscribers,
+          text,
+          textHash: textHash(text),
+          who: input.who || 'пароль',
+          ids,
+          total: ids.length,
+          offset: 0
+        }, token);
+        if (out.body && out.body.error === 'stopped') return out;
+        committed = true;
+        return out;
       } catch (error) {
         return { status: 500, body: { error: 'Рассылка не запустилась' } };
+      } finally {
+        if (!committed) releaseSlot(token);
       }
     },
     async resume(input) {
+      const taken = takeSlot();
+      if (!taken.token) return taken;
+      const token = taken.token;
+      let committed = false;
       try {
-      const taken = busy();
-      if (taken) return taken;
-      const saved = await readState();
-      if (!saved || saved.status !== 'running') return { status: 404, body: { error: 'Нет прерванной рассылки' } };
-      const ids = sortIds(await deps.listIds(saved.platform, saved.subscribers));
-      const offset = Math.max(0, Number(saved.offset) || 0);
-      return begin({
-        id: saved.jobId,
-        platform: saved.platform,
-        subscribers: saved.subscribers,
-        text: String(saved.text || ''),
-        textHash: saved.textHash || textHash(saved.text || ''),
-        who: (input && input.who) || saved.who || 'пароль',
-        ids: ids.slice(offset),
-        total: Number(saved.total) || ids.length,
-        sent: Number(saved.sent) || 0,
-        failed: Number(saved.failed) || 0,
-        offset,
-        startedAt: saved.startedAt || now(),
-        resumed: true
-      });
+        const saved = await readState();
+        if (token.stop) return cancelled(token);
+        if (!saved || saved.status !== 'running') return { status: 404, body: { error: 'Нет прерванной рассылки' } };
+        const ids = sortIds(await deps.listIds(saved.platform, saved.subscribers));
+        if (token.stop) return cancelled(token);
+        const offset = Math.max(0, Number(saved.offset) || 0);
+        const out = await begin({
+          platform: saved.platform,
+          subscribers: saved.subscribers,
+          text: String(saved.text || ''),
+          textHash: saved.textHash || textHash(saved.text || ''),
+          who: (input && input.who) || saved.who || 'пароль',
+          ids: ids.slice(offset),
+          total: Number(saved.total) || ids.length,
+          sent: Number(saved.sent) || 0,
+          failed: Number(saved.failed) || 0,
+          offset,
+          startedAt: saved.startedAt || token.startedAt,
+          resumed: true
+        }, token);
+        if (out.body && out.body.error === 'stopped') return out;
+        committed = true;
+        return out;
       } catch (error) {
         return { status: 500, body: { error: 'Рассылка не запустилась' } };
+      } finally {
+        if (!committed) releaseSlot(token);
       }
     },
     get(id) {
@@ -240,14 +312,22 @@ function createBroadcast(deps) {
       return job ? publicView(job) : null;
     },
     stop(id) {
-      const job = jobs.get(String(id || ''));
+      const key = String(id || '');
+      if (slot && slot.id === key && !slot.job) {
+        slot.stop = true;
+        return startingView(slot);
+      }
+      const job = jobs.get(key);
       if (!job) return null;
-      if (job.status === 'running') job.stop = true;
+      if (job.status === 'running') {
+        job.stop = true;
+        if (slot && slot.job === job) slot.stop = true;
+      }
       return publicView(job);
     },
     async active() {
-      const job = live();
-      if (job) return { ok: true, ...publicView(job) };
+      if (slot && !slot.job) return { ok: true, ...startingView(slot) };
+      if (slot && slot.job && slot.job.status === 'running') return { ok: true, ...publicView(slot.job) };
       const saved = await readState();
       if (saved && saved.status === 'running') {
         return {
@@ -264,7 +344,7 @@ function createBroadcast(deps) {
       return { ok: true, status: 'idle' };
     },
     wait(id) {
-      const job = jobs.get(String(id || '')) || jobs.get(activeId);
+      const job = jobs.get(String(id || '')) || (slot && slot.job);
       return job && job.done ? job.done : Promise.resolve();
     }
   };

@@ -216,3 +216,157 @@ test('тот же текст и платформа в течение 10 мину
   assert.equal(other.status, 200);
   await box.book.wait(other.body.jobId);
 });
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function countSends() {
+  const sends = new Map();
+  return {
+    sends,
+    async hit(id, gate) {
+      sends.set(String(id), (sends.get(String(id)) || 0) + 1);
+      if (gate) await gate;
+      return true;
+    },
+    per() {
+      const out = {};
+      for (const [id, n] of sends) out[id] = n;
+      return out;
+    }
+  };
+}
+
+test('два одновременных start занимают одно место и шлют по одному разу', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const counter = countSends();
+  const book = jobs.createBroadcast({
+    readState: async () => { await delay(30); return null; },
+    listIds: async () => { await delay(30); return ['1', '2']; },
+    writeState: async () => {},
+    note: () => {},
+    send: (id) => counter.hit(id, gate),
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const [first, second] = await Promise.all([
+    book.start({ text: 'раз', platform: 'tg', who: '7' }),
+    book.start({ text: 'два', platform: 'tg', who: '7' })
+  ]);
+  const codes = [first.status, second.status].sort();
+  assert.deepEqual(codes, [200, 409]);
+  const busy = first.status === 409 ? first : second;
+  assert.equal(busy.body.error, 'busy');
+  assert.equal(busy.body.job.status, 'запускается');
+  release();
+  await book.wait(first.body.jobId || second.body.jobId);
+  assert.deepEqual(counter.per(), { '1': 1, '2': 1 });
+});
+
+test('одновременные start и resume не шлют дважды', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const counter = countSends();
+  const saved = {
+    jobId: 'old', status: 'running', platform: 'tg', subscribers: false,
+    total: 2, sent: 0, failed: 0, offset: 0, text: 'ещё',
+    textHash: jobs.textHash('ещё'), who: '7', startedAt: 10, finishedAt: null
+  };
+  const book = jobs.createBroadcast({
+    readState: async () => { await delay(30); return saved; },
+    listIds: async () => { await delay(30); return ['1', '2']; },
+    writeState: async () => {},
+    note: () => {},
+    send: (id) => counter.hit(id, gate),
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const [started, resumed] = await Promise.all([
+    book.start({ text: 'новая', platform: 'tg', who: '7' }),
+    book.resume({ who: '7' })
+  ]);
+  const codes = [started.status, resumed.status].sort();
+  assert.deepEqual(codes, [200, 409]);
+  release();
+  await book.wait();
+  assert.deepEqual(counter.per(), { '1': 1, '2': 1 });
+});
+
+test('ошибка списка получателей освобождает резервацию', async () => {
+  let fail = true;
+  const counter = countSends();
+  const book = jobs.createBroadcast({
+    readState: async () => null,
+    listIds: async () => {
+      if (fail) throw new Error('список');
+      return ['1'];
+    },
+    writeState: async () => {},
+    note: () => {},
+    send: (id) => counter.hit(id),
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const failed = await book.start({ text: 'сбой', platform: 'tg', who: '7' });
+  assert.equal(failed.status, 500);
+  assert.equal((await book.active()).status, 'idle');
+  fail = false;
+  const next = await book.start({ text: 'снова', platform: 'tg', who: '7' });
+  assert.equal(next.status, 200);
+  await book.wait(next.body.jobId);
+  assert.deepEqual(counter.per(), { '1': 1 });
+});
+
+test('ошибка записи состояния освобождает резервацию', async () => {
+  let fail = true;
+  const counter = countSends();
+  const book = jobs.createBroadcast({
+    readState: async () => null,
+    listIds: async () => ['1'],
+    writeState: async () => { if (fail) throw new Error('settings'); },
+    note: () => {},
+    send: (id) => counter.hit(id),
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const failed = await book.start({ text: 'сбой', platform: 'tg', who: '7' });
+  assert.equal(failed.status, 500);
+  assert.equal((await book.active()).status, 'idle');
+  fail = false;
+  const next = await book.start({ text: 'снова', platform: 'tg', who: '7' });
+  assert.equal(next.status, 200);
+  await book.wait(next.body.jobId);
+  assert.deepEqual(counter.per(), { '1': 1 });
+});
+
+test('остановка во время запуска отменяет рассылку без отправок', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const counter = countSends();
+  const book = jobs.createBroadcast({
+    readState: () => gate,
+    listIds: async () => ['1', '2'],
+    writeState: async () => {},
+    note: () => {},
+    send: (id) => counter.hit(id),
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const pending = book.start({ text: 'ещё не', platform: 'tg', who: '7' });
+  await delay(15);
+  const view = await book.active();
+  assert.equal(view.status, 'запускается');
+  const stopped = book.stop(view.jobId);
+  assert.equal(stopped.status, 'запускается');
+  release();
+  const out = await pending;
+  assert.equal(out.body.error, 'stopped');
+  assert.deepEqual(counter.per(), {});
+  assert.equal((await book.active()).status, 'idle');
+  const next = await book.start({ text: 'после', platform: 'tg', who: '7' });
+  assert.equal(next.status, 200);
+  await book.wait(next.body.jobId);
+  assert.deepEqual(counter.per(), { '1': 1, '2': 1 });
+});
