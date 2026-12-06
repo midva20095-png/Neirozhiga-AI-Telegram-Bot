@@ -1,0 +1,317 @@
+// Фоновая рассылка админки. Память живёт, пока процесс жив.
+// Прогресс лежит в settings.broadcast_state, а не в журнале.
+const crypto = require('crypto');
+
+const STATE_KEY = 'broadcast_state';
+const FLUSH_EVERY = 50;
+const REPEAT_MS = 10 * 60 * 1000;
+
+function sortIds(ids) {
+  return (ids || []).map((id) => String(id)).sort((a, b) => {
+    const left = Number(a);
+    const right = Number(b);
+    if (Number.isFinite(left) && Number.isFinite(right) && left !== right) return left - right;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
+function textHash(text) {
+  return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
+}
+
+function preview(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+// Один повтор: Telegram 429 (retry_after) и ВК 6. 403 и 901 — сразу ошибка.
+function deliveryPlan(error, tried) {
+  if (!error || tried) return { retry: false };
+  const code = Number(error.code);
+  if (code === 429 || error.retryAfter != null) {
+    const seconds = Number(error.retryAfter);
+    const waitMs = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : 1000;
+    return { retry: true, waitMs };
+  }
+  if (code === 6) return { retry: true, waitMs: 1000 };
+  return { retry: false };
+}
+
+function publicView(job) {
+  return {
+    jobId: job.id,
+    status: job.status,
+    total: job.total,
+    sent: job.sent,
+    failed: job.failed,
+    offset: job.offset,
+    startedAt: job.startedAt
+  };
+}
+
+function createBroadcast(deps) {
+  const jobs = new Map();
+  let activeId = '';
+  const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const gapMs = deps.gapMs == null ? 40 : deps.gapMs;
+  const now = deps.now || (() => Date.now());
+  const line = deps.line || ((who, action, target, detail) => [who, action, target, detail].filter(Boolean).join(' · '));
+
+  function live() {
+    const job = activeId ? jobs.get(activeId) : null;
+    return job && job.status === 'running' ? job : null;
+  }
+
+  async function readState() {
+    if (!deps.readState) return null;
+    const value = await deps.readState();
+    return value && typeof value === 'object' ? value : null;
+  }
+
+  async function writeState(job, status) {
+    if (!deps.writeState) return;
+    await deps.writeState({
+      jobId: job.id,
+      status,
+      platform: job.platform,
+      subscribers: !!job.subscribers,
+      total: job.total,
+      sent: job.sent,
+      failed: job.failed,
+      offset: job.offset,
+      textHash: job.textHash,
+      text: job.text,
+      preview: preview(job.text),
+      who: job.who,
+      startedAt: job.startedAt,
+      finishedAt: status === 'running' ? null : job.finishedAt
+    });
+  }
+
+  function note(who, action, target, detail) {
+    if (!deps.note) return Promise.resolve();
+    return Promise.resolve(deps.note(line(who, action, target, detail))).catch(() => {});
+  }
+
+  async function sendOne(job, id) {
+    let tried = false;
+    while (true) {
+      try {
+        const ok = await deps.send(id, job.text, job.platform);
+        if (ok === false) return false;
+        return true;
+      } catch (error) {
+        const plan = deliveryPlan(error, tried);
+        if (!plan.retry) return false;
+        tried = true;
+        await sleep(plan.waitMs);
+      }
+    }
+  }
+
+  async function run(job) {
+    try {
+      for (let index = 0; index < job.ids.length; index += 1) {
+        if (job.stop) break;
+        const ok = await sendOne(job, job.ids[index]);
+        job.offset += 1;
+        if (ok) job.sent += 1;
+        else job.failed += 1;
+        if (job.offset % FLUSH_EVERY === 0) {
+          try { await writeState(job, 'running'); } catch (error) {}
+        }
+        if (job.stop) break;
+        if (index < job.ids.length - 1 && gapMs > 0) await sleep(gapMs);
+        if (job.stop) break;
+      }
+      job.status = job.stop ? 'stopped' : 'done';
+    } catch (error) {
+      job.status = 'error';
+      job.error = error && error.message ? error.message : 'сбой';
+    }
+    job.finishedAt = now();
+    if (activeId === job.id) activeId = '';
+    try { await writeState(job, job.status); } catch (error) {}
+    const word = job.status === 'stopped' ? 'остановка' : job.status === 'error' ? 'сбой' : 'итог';
+    await note(job.who, 'рассылка', job.platform, word + ', отправлено ' + job.sent + ' из ' + job.total + ', ошибок ' + job.failed + ', «' + preview(job.text) + '»');
+  }
+
+  function busy() {
+    const job = live();
+    return job ? { status: 409, body: { ok: false, error: 'busy', job: publicView(job) } } : null;
+  }
+
+  async function begin(spec) {
+    const job = {
+      id: spec.id || crypto.randomUUID(),
+      status: 'running',
+      platform: spec.platform,
+      subscribers: !!spec.subscribers,
+      text: spec.text,
+      textHash: spec.textHash,
+      who: spec.who,
+      ids: spec.ids,
+      total: spec.total,
+      sent: spec.sent || 0,
+      failed: spec.failed || 0,
+      offset: spec.offset || 0,
+      startedAt: spec.startedAt || now(),
+      finishedAt: null,
+      stop: false,
+      resumed: !!spec.resumed
+    };
+    jobs.set(job.id, job);
+    activeId = job.id;
+    try {
+      await writeState(job, 'running');
+      if (!job.resumed) {
+        await note(job.who, 'рассылка', job.platform, 'старт, получателей ' + job.total + ', «' + preview(job.text) + '»');
+      }
+    } catch (error) {
+      jobs.delete(job.id);
+      if (activeId === job.id) activeId = '';
+      throw error;
+    }
+    const pending = run(job);
+    job.done = pending;
+    return { status: 200, body: { ok: true, jobId: job.id, total: job.total, offset: job.offset } };
+  }
+
+  return {
+    jobs,
+    async start(input) {
+      try {
+      const taken = busy();
+      if (taken) return taken;
+      const text = String((input && input.text) || '').trim();
+      if (!text) return { status: 400, body: { error: 'Нужен текст' } };
+      const platform = input && input.platform === 'vk' ? 'vk' : 'tg';
+      const subscribers = !!(input && input.subscribers);
+      const saved = await readState();
+      const stamp = now();
+      if (!input.confirm && saved && saved.finishedAt && (saved.status === 'done' || saved.status === 'stopped')
+        && stamp - Number(saved.finishedAt) <= REPEAT_MS
+        && saved.textHash === textHash(text) && saved.platform === platform) {
+        return { status: 409, body: { ok: false, error: 'repeat', needConfirm: true } };
+      }
+      const ids = sortIds(await deps.listIds(platform, subscribers));
+      return begin({
+        platform,
+        subscribers,
+        text,
+        textHash: textHash(text),
+        who: input.who || 'пароль',
+        ids,
+        total: ids.length,
+        offset: 0
+      });
+      } catch (error) {
+        return { status: 500, body: { error: 'Рассылка не запустилась' } };
+      }
+    },
+    async resume(input) {
+      try {
+      const taken = busy();
+      if (taken) return taken;
+      const saved = await readState();
+      if (!saved || saved.status !== 'running') return { status: 404, body: { error: 'Нет прерванной рассылки' } };
+      const ids = sortIds(await deps.listIds(saved.platform, saved.subscribers));
+      const offset = Math.max(0, Number(saved.offset) || 0);
+      return begin({
+        id: saved.jobId,
+        platform: saved.platform,
+        subscribers: saved.subscribers,
+        text: String(saved.text || ''),
+        textHash: saved.textHash || textHash(saved.text || ''),
+        who: (input && input.who) || saved.who || 'пароль',
+        ids: ids.slice(offset),
+        total: Number(saved.total) || ids.length,
+        sent: Number(saved.sent) || 0,
+        failed: Number(saved.failed) || 0,
+        offset,
+        startedAt: saved.startedAt || now(),
+        resumed: true
+      });
+      } catch (error) {
+        return { status: 500, body: { error: 'Рассылка не запустилась' } };
+      }
+    },
+    get(id) {
+      const job = jobs.get(String(id || ''));
+      return job ? publicView(job) : null;
+    },
+    stop(id) {
+      const job = jobs.get(String(id || ''));
+      if (!job) return null;
+      if (job.status === 'running') job.stop = true;
+      return publicView(job);
+    },
+    async active() {
+      const job = live();
+      if (job) return { ok: true, ...publicView(job) };
+      const saved = await readState();
+      if (saved && saved.status === 'running') {
+        return {
+          ok: true,
+          status: 'interrupted',
+          jobId: saved.jobId || '',
+          total: Number(saved.total) || 0,
+          sent: Number(saved.sent) || 0,
+          failed: Number(saved.failed) || 0,
+          offset: Number(saved.offset) || 0,
+          startedAt: saved.startedAt || null
+        };
+      }
+      return { ok: true, status: 'idle' };
+    },
+    wait(id) {
+      const job = jobs.get(String(id || '')) || jobs.get(activeId);
+      return job && job.done ? job.done : Promise.resolve();
+    }
+  };
+}
+
+function attachBroadcast(app, deps) {
+  const book = deps.book || createBroadcast(deps);
+  const guard = deps.requireAdmin;
+  function send(res, out) {
+    res.status(out.status || 200).json(out.body);
+  }
+  app.get('/api/admin/broadcast/active', guard, async (req, res) => {
+    res.json(await book.active());
+  });
+  app.get('/api/admin/broadcast/:jobId', guard, (req, res) => {
+    const job = book.get(req.params.jobId);
+    if (!job) return res.status(404).json({ error: 'Нет рассылки' });
+    res.json(job);
+  });
+  app.post('/api/admin/broadcast/:jobId/stop', guard, (req, res) => {
+    const job = book.stop(req.params.jobId);
+    if (!job) return res.status(404).json({ error: 'Нет рассылки' });
+    res.json(job);
+  });
+  app.post('/api/admin/broadcast/resume', guard, async (req, res) => {
+    if (deps.gate) {
+      const blocked = await deps.gate('resume', req);
+      if (blocked) return res.status(blocked.status).json(blocked.body);
+    }
+    send(res, await book.resume({ who: deps.who ? deps.who(req) : 'пароль' }));
+  });
+  app.post('/api/admin/broadcast', guard, async (req, res) => {
+    const body = req.body || {};
+    const platform = body.platform === 'vk' ? 'vk' : 'tg';
+    if (deps.gate) {
+      const blocked = await deps.gate(platform, req);
+      if (blocked) return res.status(blocked.status).json(blocked.body);
+    }
+    send(res, await book.start({
+      text: body.text,
+      platform,
+      subscribers: !!body.subscribers,
+      confirm: !!body.confirm,
+      who: deps.who ? deps.who(req) : 'пароль'
+    }));
+  });
+  return book;
+}
+
+module.exports = { sortIds, textHash, deliveryPlan, createBroadcast, attachBroadcast, FLUSH_EVERY, REPEAT_MS, STATE_KEY };
