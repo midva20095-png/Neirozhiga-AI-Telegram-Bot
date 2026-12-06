@@ -1,0 +1,155 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const express = require('express');
+const jobs = require('./broadcast-jobs');
+
+function guard(req, res, next) {
+  if (req.headers.authorization !== 'Bearer test-token') return res.status(401).json({ error: 'unauthorized' });
+  req.admin = { sub: '5' };
+  next();
+}
+
+function appWith(book) {
+  const app = express();
+  app.use(express.json());
+  jobs.attachBroadcast(app, { book, requireAdmin: guard, who: () => '5' });
+  return app;
+}
+
+function listen(app) {
+  return new Promise((resolve) => {
+    const server = http.createServer(app);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+function call(server, method, path, options) {
+  const opts = options || {};
+  const payload = opts.body ? JSON.stringify(opts.body) : '';
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port: server.address().port,
+      path,
+      method,
+      headers: Object.assign({
+        'content-type': 'application/json'
+      }, opts.token ? { authorization: 'Bearer ' + opts.token } : {}, payload ? { 'content-length': Buffer.byteLength(payload) } : {})
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json = null;
+        try { json = text ? JSON.parse(text) : null; } catch (error) { json = null; }
+        resolve({ status: res.statusCode, json });
+      });
+    });
+    req.on('error', (error) => {
+      if (opts.ignoreError) resolve({ dropped: true, error });
+      else reject(error);
+    });
+    if (payload) req.write(payload);
+    req.end();
+    if (opts.socket) opts.socket(req);
+  });
+}
+
+test('без токена рассылка отвечает 401', async () => {
+  const box = jobs.createBroadcast({
+    listIds: async () => ['1'],
+    send: async () => true,
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const server = await listen(appWith(box));
+  try {
+    const res = await call(server, 'POST', '/api/admin/broadcast', { body: { text: 'привет', platform: 'tg' } });
+    assert.equal(res.status, 401);
+    const active = await call(server, 'GET', '/api/admin/broadcast/active');
+    assert.equal(active.status, 401);
+  } finally {
+    server.close();
+  }
+});
+
+test('второй запуск при активной задаче отвечает 409, остановка доходит', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const sent = [];
+  const box = jobs.createBroadcast({
+    listIds: async () => ['1', '2', '3'],
+    send: async (id) => {
+      sent.push(String(id));
+      if (sent.length === 1) await gate;
+      return true;
+    },
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const server = await listen(appWith(box));
+  try {
+    const first = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'раз', platform: 'tg' }
+    });
+    assert.equal(first.status, 200);
+    const second = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'два', platform: 'tg' }
+    });
+    assert.equal(second.status, 409);
+    assert.equal(second.json.error, 'busy');
+    const stop = await call(server, 'POST', '/api/admin/broadcast/' + first.json.jobId + '/stop', { token: 'test-token' });
+    assert.equal(stop.status, 200);
+    release();
+    await box.wait(first.json.jobId);
+    const view = await call(server, 'GET', '/api/admin/broadcast/' + first.json.jobId, { token: 'test-token' });
+    assert.equal(view.json.status, 'stopped');
+    assert.deepEqual(sent, ['1']);
+  } finally {
+    server.close();
+  }
+});
+
+test('закрытие соединения клиента не прерывает рассылку', async () => {
+  const sent = [];
+  let opened = false;
+  const box = jobs.createBroadcast({
+    listIds: async () => ['1', '2', '3'],
+    writeState: async () => {
+      opened = true;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    },
+    send: async (id) => { sent.push(String(id)); return true; },
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const server = await listen(appWith(box));
+  try {
+    const dropped = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'мимо', platform: 'tg' },
+      ignoreError: true,
+      socket: (req) => {
+        const timer = setInterval(() => {
+          if (opened) {
+            clearInterval(timer);
+            req.destroy();
+          }
+        }, 5);
+      }
+    });
+    assert.equal(dropped.dropped, true);
+    const deadline = Date.now() + 1000;
+    while (sent.length < 3 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await box.wait();
+    assert.deepEqual(sent, ['1', '2', '3']);
+    assert.equal(box.get(box.jobs.keys().next().value).status, 'done');
+  } finally {
+    server.close();
+  }
+});

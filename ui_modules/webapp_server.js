@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const axios = require('axios');
 const db = require('../core/db');
 const catalog = require('../core/catalog');
 const gen = require('../core/generate');
@@ -21,6 +22,8 @@ const promo = require('../core/promo');
 const maintenance = require('../core/maintenance');
 const saveWork = require('../public/save-work');
 const supportChat = require('../core/support-chat');
+const broadcastJobs = require('../core/broadcast-jobs');
+const adminCore = require('../public/admin-core');
 // Определяет пользователя из initData Telegram или из подписанной ссылки.
 function resolveUserId(req) {
     const initData = req.headers['x-telegram-init-data'] || (req.body && req.body.initData);
@@ -57,8 +60,16 @@ async function refuseUpdate(res) {
 function requireAdmin(req, res, next) {
     const header = req.headers['authorization'] || '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : header;
-    if (auth.verifyAdminToken(token)) return next();
+    const data = auth.verifyAdminToken(token);
+    if (data) {
+        req.admin = data;
+        return next();
+    }
     return res.status(401).json({ error: 'admin_auth_required' });
+}
+
+function logAdmin(req, action, target, detail) {
+    db.note('admin', adminCore.adminLine(req && req.admin, action, target, detail)).catch(() => {});
 }
 
 function publicModels(audience) {
@@ -348,7 +359,7 @@ function startWebApp() {
     const publicPath = path.join(__dirname, '../public');
     app.use(express.static(publicPath, {
         setHeaders(res, filePath) {
-            if (filePath.endsWith('.html') || filePath.endsWith(`${path.sep}trades.js`)) res.setHeader('Cache-Control', 'no-cache');
+            if (filePath.endsWith('.html') || filePath.endsWith(`${path.sep}admin-core.js`) || filePath.endsWith(`${path.sep}trades.js`)) res.setHeader('Cache-Control', 'no-cache');
         }
     }));
     app.get('/', (req, res) => {
@@ -1694,6 +1705,7 @@ function startWebApp() {
 
     app.post('/api/admin/maintenance', requireAdmin, async (req, res) => {
         const on = await maintenance.setOn(req.body && req.body.on);
+        logAdmin(req, 'техработы', '', on ? 'включены' : 'выключены');
         res.json({ ok: true, on });
     });
 
@@ -1742,6 +1754,74 @@ function startWebApp() {
         return true;
     }
 
+    async function vkBroadcast(token, peerId, text, keyboard) {
+        const params = {
+            peer_id: String(peerId),
+            random_id: String(Math.floor(Math.random() * 2e9)),
+            message: String(text || '').slice(0, 3500)
+        };
+        if (keyboard) params.keyboard = keyboard;
+        const body = new URLSearchParams(Object.assign({ access_token: token, v: '5.199' }, params));
+        const res = await axios.post('https://api.vk.com/method/messages.send', body.toString(), {
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            timeout: 30000
+        });
+        const data = res.data || {};
+        if (data.error) {
+            const error = new Error(data.error.error_msg || 'vk');
+            error.code = Number(data.error.error_code);
+            throw error;
+        }
+        return data.response;
+    }
+
+    async function deliverVk(userId, text) {
+        const id = Number(userId);
+        if (!Number.isInteger(id) || id >= 0) throw new Error('не тот номер');
+        let home = '';
+        try { home = await db.communityOf(String(id)); } catch (e) { home = ''; }
+        const targets = vk.communitiesForNotice(vk.communityList(), home);
+        if (!targets.length) throw new Error('сообщество не подключено');
+        const peer = String(-id);
+        let last = null;
+        for (const item of targets) {
+            try {
+                await vkBroadcast(item.token, peer, text, vk.mainMenu(peer, item.id));
+                return true;
+            } catch (error) {
+                const code = Number(error && error.code);
+                if (code === 912 || code === 911) {
+                    try {
+                        await vkBroadcast(item.token, peer, text, '');
+                        return true;
+                    } catch (again) { last = again; }
+                } else last = error;
+                if (home || code === 6) throw last;
+            }
+        }
+        throw last || new Error('не ушло');
+    }
+
+    async function deliverTg(userId, text) {
+        const bot = app.locals.bot;
+        if (!bot) throw new Error('bot offline');
+        try {
+            await bot.telegram.sendMessage(String(userId), text);
+            return true;
+        } catch (error) {
+            const response = error && error.response ? error.response : {};
+            const wrapped = new Error((error && error.message) || 'telegram');
+            wrapped.code = Number(response.error_code || error.code || 0);
+            if (response.parameters && response.parameters.retry_after != null) wrapped.retryAfter = Number(response.parameters.retry_after);
+            throw wrapped;
+        }
+    }
+
+    function deliverBroadcast(userId, text, platform) {
+        if (platform === 'vk' || Number(userId) < 0) return deliverVk(userId, text);
+        return deliverTg(userId, text);
+    }
+
     async function notifyAdmins(text) {
         const bot = app.locals.bot;
         if (!bot) return;
@@ -1749,6 +1829,19 @@ function startWebApp() {
             try { await bot.telegram.sendMessage(adminId, text, { parse_mode: 'Markdown' }); } catch (e) {}
         }
     }
+
+    app.use((req, res, next) => {
+        if (req.method !== 'POST') return next();
+        const pathName = req.path || '';
+        if (pathName !== '/api/admin/tickets/answer' && pathName !== '/api/admin/tickets/close') return next();
+        res.on('finish', () => {
+            if (res.statusCode < 200 || res.statusCode >= 300) return;
+            const raw = req.body && req.body.id;
+            const id = adminCore.numId(raw);
+            logAdmin(req, pathName.endsWith('/close') ? 'закрыл диалог' : 'ответ в поддержке', id == null ? '' : String(id), '');
+        });
+        next();
+    });
 
     app.use(supportChat.router({
         db,
@@ -2375,6 +2468,7 @@ function startWebApp() {
             const { userId, delta, reason } = req.body || {};
             if (!userId || delta === undefined) return res.status(400).json({ error: 'userId and delta required' });
             const newBalance = await db.updateBalance(userId, Number(delta), reason || 'Админ');
+            if (newBalance !== null) logAdmin(req, 'баланс', userId, (Number(delta) > 0 ? '+' : '') + Number(delta));
             if (newBalance !== null && Number(delta) !== 0) {
                 const sign = Number(delta) > 0 ? `Начислено ${delta}` : `Списано ${Math.abs(delta)}`;
                 try { await tellClient(userId, `${sign} кредитов.\nБаланс: ${newBalance} кр.`); } catch (e) {}
@@ -2392,6 +2486,7 @@ function startWebApp() {
             let next = blocked;
             if (typeof next !== 'boolean') next = !(await db.getUser(userId)).blocked;
             await db.setBlocked(userId, next);
+            logAdmin(req, next ? 'блок' : 'разблок', userId, '');
             res.json({ ok: true, blocked: next });
         } catch (e) {
             res.status(500).json({ error: e.message });
@@ -2423,25 +2518,27 @@ function startWebApp() {
         }
     });
 
-    app.post('/api/admin/broadcast', requireAdmin, async (req, res) => {
-        try {
-            const text = String((req.body && req.body.text) || '').trim();
-            if (!text) return res.status(400).json({ error: 'text required' });
-            const platform = adminPlatform(req.body && req.body.platform) || 'tg';
-            if (platform === 'tg' && !app.locals.bot) return res.status(503).json({ error: 'bot offline' });
-            const onlyMail = platform === 'vk' && req.body && req.body.subscribers === true;
-            const ids = await db.listUserIds(platform, { mail: onlyMail });
-            let sent = 0, failed = 0;
-            for (const id of ids) {
-                try {
-                    const ok = await tellClient(id, text, platform !== 'vk');
-                    if (ok) sent++; else failed++;
-                } catch (e) { failed++; }
-                await new Promise(r => setTimeout(r, 40));
+    broadcastJobs.attachBroadcast(app, {
+        requireAdmin,
+        listIds: (platform, subscribers) => db.listUserIds(platform, { mail: !!subscribers }),
+        send: (id, text, platform) => deliverBroadcast(id, text, platform),
+        note: (line) => db.note('admin', line),
+        line: adminCore.adminLine,
+        readState: async () => {
+            const saved = await db.getSettings([broadcastJobs.STATE_KEY]);
+            return saved[broadcastJobs.STATE_KEY] || null;
+        },
+        writeState: (value) => db.setSetting(broadcastJobs.STATE_KEY, value),
+        who: (req) => req.admin,
+        gate: async (platform) => {
+            if (platform === 'resume') {
+                const saved = await db.getSettings([broadcastJobs.STATE_KEY]);
+                const state = saved[broadcastJobs.STATE_KEY];
+                if (state && state.platform === 'tg' && !app.locals.bot) return { status: 503, body: { error: 'bot offline' } };
+                return null;
             }
-            res.json({ ok: true, sent, failed, total: ids.length });
-        } catch (e) {
-            res.status(500).json({ error: e.message });
+            if (platform === 'tg' && !app.locals.bot) return { status: 503, body: { error: 'bot offline' } };
+            return null;
         }
     });
 
@@ -2472,7 +2569,9 @@ function startWebApp() {
         try {
             const { title, prompt } = req.body || {};
             if (!title || !prompt) return res.status(400).json({ error: 'title and prompt required' });
-            res.json({ ok: true, template: await db.saveTemplate(req.body) });
+            const template = await db.saveTemplate(req.body);
+            logAdmin(req, req.body.id ? 'правка шаблона' : 'новый шаблон', template && template.id, title);
+            res.json({ ok: true, template });
         } catch (e) {
             res.status(500).json({ error: e.message });
         }
@@ -2515,7 +2614,11 @@ function startWebApp() {
     });
 
     app.post('/api/admin/templates/delete', requireAdmin, async (req, res) => {
-        try { await db.deleteTemplate(req.body.id); res.json({ ok: true }); }
+        try {
+            await db.deleteTemplate(req.body.id);
+            logAdmin(req, 'удаление шаблона', req.body && req.body.id, '');
+            res.json({ ok: true });
+        }
         catch (e) { res.status(500).json({ error: e.message }); }
     });
 
@@ -2568,6 +2671,7 @@ function startWebApp() {
                 row.created_at ? new Date(row.created_at).toISOString() : '',
                 row.last_seen ? new Date(row.last_seen).toISOString() : ''
             ]));
+            logAdmin(req, 'выгрузка клиентов', '', String(result.rows.length));
             sendCsv(res, 'clients.csv', rows);
         } catch (e) { res.status(500).json({ error: e.message }); }
     });
@@ -2587,6 +2691,7 @@ function startWebApp() {
                 row.payment_id, row.user_id, row.username, row.credits,
                 row.created_at ? new Date(row.created_at).toISOString() : ''
             ]));
+            logAdmin(req, 'выгрузка платежей', '', String(result.rows.length));
             sendCsv(res, 'payments.csv', rows);
         } catch (e) { res.status(500).json({ error: e.message }); }
     });
@@ -2632,8 +2737,11 @@ function startWebApp() {
 
     app.post('/api/admin/models', requireAdmin, async (req, res) => {
         try {
-            const save = req.body && req.body.pricesOnly ? catalog.saveModelPrices : catalog.saveModels;
-            res.json({ ok: true, models: await save(db, req.body.models || {}) });
+            const pricesOnly = !!(req.body && req.body.pricesOnly);
+            const save = pricesOnly ? catalog.saveModelPrices : catalog.saveModels;
+            const models = await save(db, req.body.models || {});
+            logAdmin(req, pricesOnly ? 'цены моделей' : 'модели', '', pricesOnly ? 'цены' : 'цены и тумблеры');
+            res.json({ ok: true, models });
         }
         catch (e) { res.status(500).json({ error: e.message }); }
     });
@@ -2641,7 +2749,11 @@ function startWebApp() {
     app.get('/api/admin/packages', requireAdmin, (req, res) => res.json({ packages: catalog.listPackages() }));
 
     app.post('/api/admin/packages', requireAdmin, async (req, res) => {
-        try { res.json({ ok: true, packages: await catalog.savePackages(db, req.body.packages || []) }); }
+        try {
+            const packages = await catalog.savePackages(db, req.body.packages || []);
+            logAdmin(req, 'пакеты', '', String((req.body.packages || []).length));
+            res.json({ ok: true, packages });
+        }
         catch (e) { res.status(500).json({ error: e.message }); }
     });
 
@@ -2651,7 +2763,11 @@ function startWebApp() {
     });
 
     app.post('/api/admin/general', requireAdmin, async (req, res) => {
-        try { res.json({ ok: true, general: await catalog.saveGeneral(db, req.body.general || {}) }); }
+        try {
+            const general = await catalog.saveGeneral(db, req.body.general || {});
+            logAdmin(req, 'настройки', '', Object.keys((req.body && req.body.general) || {}).join(', '));
+            res.json({ ok: true, general });
+        }
         catch (e) { res.status(500).json({ error: e.message }); }
     });
 

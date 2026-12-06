@@ -178,6 +178,9 @@ button.aslink{background:transparent;border:0;border-radius:0;padding:0;box-shad
 button.aslink:hover{color:#ff7ad9}
 .dirty{position:sticky;top:0;z-index:3;margin:0 0 12px;padding:10px 14px;border-radius:999px;border:1px solid rgba(255,176,32,.7);background:linear-gradient(180deg,rgba(255,176,32,.28),rgba(255,45,149,.14));color:#ffe7b0;font-weight:800;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 0 18px rgba(255,176,32,.32)}
 .dirty[hidden]{display:none}
+.bbar{height:8px;border-radius:8px;background:rgba(255,255,255,.08);overflow:hidden;margin:8px 0}
+.bbar i{display:block;height:8px;width:0;background:linear-gradient(135deg,#b366ff,#ff2d95)}
+#section-broadcast button:disabled{opacity:.45;cursor:default}
 .ufilters,.tplbar{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .ufilters .kicker{margin-top:0}
 .bpreview{margin-top:12px;padding:14px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.025));box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
@@ -368,7 +371,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
     </div>
     <div class="head-links">
       <a class="ghost" href="https://neiroyaga-backend-production.up.railway.app/admins">← Все проекты</a>
-      <button class="ghost" type="button" id="backPlace" onclick="place==='vk'?showCommunities():showDoor()">Другой вход</button>
+      <button class="ghost" type="button" id="backPlace" onclick="leavePlace()">Другой вход</button>
       <button class="ghost" type="button" onclick="logout()">Выйти</button>
     </div>
   </header>
@@ -390,6 +393,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   </div>
 </div>
 
+<script src="/admin-core.js"></script>
 <script>
 const TABS = [
   ['stats','Статистика'],['users','Клиенты'],['ban','ЧС'],['tpl','Шаблоны'],['models','Модели'],
@@ -423,6 +427,8 @@ let ticketFiles = [];
 const ticketDrafts = {};
 const ticketBlob = {};
 let assistWatch = 0;
+let broadcastTimer = null;
+let broadcastJob = null;
 let users=[], templates=[], modelsData=[], groupsData={}, providersData={}, packagesData=[], generalData={};
 let usersQuery = '';
 let userBalance = '';
@@ -435,7 +441,7 @@ let assistPack = { dons: [], requests: [] };
 let coursePack = { lessons: [], sections: [] };
 let setupUserId = '';
 
-function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function esc(s){ return adminCore.esc(s); }
 function tgInit(){ try{ return (window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initData)||''; }catch(e){ return ''; } }
 
 async function api(path, opts){
@@ -522,6 +528,8 @@ function logout(){
   if (dropWatch) clearInterval(dropWatch);
   if (ticketWatch) clearInterval(ticketWatch);
   if (ticketTalk) clearInterval(ticketTalk);
+  if (broadcastTimer) clearInterval(broadcastTimer);
+  broadcastTimer = null;
   ticketWatch = null;
   ticketTalk = null;
   ticketUnread = 0;
@@ -560,6 +568,11 @@ async function toggleGate(){
   await refreshGate();
 }
 function showDoor(){
+  place = '';
+  vkHome = '';
+  sessionStorage.removeItem('ny_admin_place');
+  sessionStorage.removeItem('ny_admin_home');
+  if (location.hash) history.replaceState({}, '', location.pathname + location.search);
   document.getElementById('login').style.display='none';
   document.getElementById('intro').style.display='none';
   document.getElementById('panel').style.display='none';
@@ -602,7 +615,7 @@ function openDrops(){
     const name = item.name || ('ВК '+item.id);
     return '<p class="drop-person"><a href="https://vk.com/id'+esc(item.id)+'" target="_blank" rel="noopener">'+esc(name)+'</a>'+
       '<span class="note"> · донат кончился. Уберите из участников сообщества кафедры.</span>'+
-      '<button type="button" style="margin-left:8px" onclick="clearDrop('+Number(item.id)+')">Исключил</button></p>';
+      '<button type="button" style="margin-left:8px" data-act="drop-clear" data-id="'+esc(item.id)+'">Исключил</button></p>';
   }).join('');
   sheet.style.display = 'block';
   sheet.innerHTML = '<div class="sheet card"><h3>Исключите бывших донов</h3>'+
@@ -621,6 +634,9 @@ async function clearDrop(id){
   else closeDrops();
 }
 function showCommunities(){
+  vkHome = '';
+  sessionStorage.removeItem('ny_admin_home');
+  if (location.hash) history.replaceState({}, '', location.pathname + location.search);
   document.getElementById('login').style.display='none';
   document.getElementById('intro').style.display='none';
   document.getElementById('panel').style.display='none';
@@ -632,7 +648,7 @@ function showCommunities(){
 }
 function renderCommunityDoor(){
   document.getElementById('communityDoor').innerHTML = homes.map(item =>
-    '<button type="button" onclick="enterCommunity(\''+esc(item.id)+'\')">'+
+    '<button type="button" data-act="community" data-id="'+esc(item.id)+'">'+
     '<strong>'+esc(item.title)+'</strong>'+
     '<span class="meta">'+esc(item.id)+'</span>'+
     '<span class="'+(item.online?'ok':'bad')+'">'+(item.online?'На связи':'Нет связи')+'</span></button>'
@@ -688,6 +704,7 @@ function openCabinet(tab){
 
 function currentTabs(){
   if (inCommunity()) return [['home','Обзор'],['rate','Рейтинг'],['shop','Магазин'],['donut','Донат'],['assist','Кафедра'],['users','Клиенты'],['ban','ЧС'],['tickets','Поддержка']];
+  if (place !== 'vk') return TABS.filter(item => item[0] !== 'assist');
   return TABS.slice();
 }
 function rateFace(row){
@@ -745,8 +762,38 @@ function paintTopbar(){
   if (title) title.textContent = named ? (copy[0] + ' · ' + placeName()) : copy[0];
   if (hint) hint.textContent = copy[1];
 }
+function formDirty(){
+  const models = document.getElementById('modelsDirty');
+  const packages = document.getElementById('packagesDirty');
+  const settings = document.getElementById('settingsDirty');
+  const tpl = document.getElementById('tplDirty');
+  return !!((models && !models.hidden) || (packages && !packages.hidden) || (settings && !settings.hidden) || (tpl && !tpl.hidden));
+}
+function allowLeave(){
+  if (!adminCore.guardDirty(formDirty()).warn) return true;
+  return confirm('Есть несохранённые изменения. Уйти без сохранения?');
+}
+function acceptDirtyLeave(){
+  ['modelsDirty','packagesDirty','settingsDirty','tplDirty'].forEach(function(id){
+    const box = document.getElementById(id);
+    if (box) box.hidden = true;
+  });
+}
+function leavePlace(){
+  if (!allowLeave()) return;
+  acceptDirtyLeave();
+  if (place==='vk') showCommunities();
+  else showDoor();
+}
 function go(k){
+  if (!allowLeave()) return;
+  acceptDirtyLeave();
   cur=k;
+  if (document.getElementById('panel').style.display !== 'none') {
+    const next = location.pathname + location.search + '#' + k;
+    if ((location.pathname + location.search + location.hash) !== next) history.replaceState({}, '', next);
+  }
+  if (k !== 'broadcast' && broadcastTimer) { clearInterval(broadcastTimer); broadcastTimer = null; }
   document.body.classList.toggle('tickets-on', k==='tickets');
   paintTopbar();
   renderTabs();
@@ -776,10 +823,26 @@ async function showPanel(){
     armDropWatch();
     return;
   }
-  place = '';
-  vkHome = '';
-  sessionStorage.removeItem('ny_admin_place');
-  sessionStorage.removeItem('ny_admin_home');
+  if (place === 'tg') {
+    openCabinet(adminCore.tabFromHash(location.hash, 'tg', ''));
+    armDropWatch();
+    return;
+  }
+  if (place === 'vk') {
+    try {
+      const pack = await api('/api/admin/vk/communities');
+      homes = pack.communities || [];
+    } catch (e) { homes = []; }
+    const saved = adminCore.restorePlace({ tokenOk: true, place: 'vk', home: vkHome, hash: location.hash, homes: homes });
+    if (saved.mode === 'cabinet') {
+      vkHome = saved.home;
+      sessionStorage.setItem('ny_admin_place', 'vk');
+      sessionStorage.setItem('ny_admin_home', vkHome);
+      openCabinet(saved.tab);
+    } else showCommunities();
+    armDropWatch();
+    return;
+  }
   showDoor();
   armDropWatch();
 }
@@ -1059,7 +1122,7 @@ async function loadAssist(){
   const communities = dons.reduce((sum, item) => sum + (item.communities || []).length, 0);
   const line = health.online
     ? '<span class="ok">второй бот на связи</span>'
-    : '<span class="bad">'+(health.error || 'второй бот не на связи')+'</span>';
+    : '<span class="bad">'+esc(health.error || 'второй бот не на связи')+'</span>';
   let course = { sections: [], lessons: [] };
   try {
     course = await api('/api/admin/vk/course');
@@ -1102,14 +1165,14 @@ async function loadAssist(){
       const list = item.communities || [];
       const groups = list.length ? list.map(group =>
         '<div class="note">'+esc(group.title)+' · '+esc(group.groupId)+' · ключ '+esc(group.token || 'скрыт')+' · '+esc(group.syncLabel)+' · клиентов '+esc(group.clients || 0)+(group.reply && group.reply.level === 1 ? ' · простой бот' : '')+(group.desk ? ' · '+esc(group.desk) : '')+(group.error ? ' · '+esc(group.error) : '')+(group.purgeAt ? ' · если подписку не продлить, данные сотрутся '+esc(purgeWhen(group.purgeAt)) : '')+
-        '<div class="row"><button type="button" class="ghost" onclick="dropAssist(\''+esc(group.groupId)+'\')">Отключить сообщество</button><button type="button" class="hot" onclick="wipeAssist(\''+esc(group.groupId)+'\')">Удалить данные</button></div></div>'
+        '<div class="row"><button type="button" class="ghost" data-act="assist-drop" data-id="'+esc(group.groupId)+'">Отключить сообщество</button><button type="button" class="hot" data-act="assist-wipe" data-id="'+esc(group.groupId)+'">Удалить данные</button></div></div>'
       ).join('') : '<p class="note">Сообщество ещё не подключено.</p>';
       return '<div class="stat" style="margin-top:8px"><div class="n" style="font-size:16px">'+esc(item.name)+'</div>'+
         '<div class="l">ВК '+esc(item.userId)+' · '+(item.active ? '<span class="ok">кафедра включена</span>' : '<span class="bad">кафедра выключена</span>')+(item.active && item.course === false ? ' · <span class="bad">материалы закрыты</span>' : '')+'</div>'+
         groups+
-        '<div class="row" style="margin-top:8px"><button type="button" onclick="openSetup('+item.userId+')">Настройки бота</button>'+
-        '<button type="button" class="ghost" onclick="setAssist('+item.userId+','+(item.active?'false':'true')+')">'+(item.active?'Выключить':'Включить')+'</button>'+
-        (item.active ? '<button type="button" class="ghost" onclick="setCourse('+item.userId+','+(item.course === false ? 'true' : 'false')+')">'+(item.course === false ? 'Открыть кафедру' : 'Закрыть кафедру')+'</button>' : '')+
+        '<div class="row" style="margin-top:8px"><button type="button" data-act="assist-open" data-id="'+esc(item.userId)+'">Настройки бота</button>'+
+        '<button type="button" class="ghost" data-act="assist-toggle" data-id="'+esc(item.userId)+'" data-on="'+(item.active?'0':'1')+'">'+(item.active?'Выключить':'Включить')+'</button>'+
+        (item.active ? '<button type="button" class="ghost" data-act="assist-course" data-id="'+esc(item.userId)+'" data-on="'+(item.course === false ? '1' : '0')+'">'+(item.course === false ? 'Открыть кафедру' : 'Закрыть кафедру')+'</button>' : '')+
         '</div></div>';
     }).join('') : '<p class="note">Донов пока нет. Нажмите «Взять донов из ВК» или дождитесь новой подписки.</p>')+
     '</div></div>';
@@ -1801,15 +1864,15 @@ async function loadRate(){
       '<p id="paymsg" class="note">'+(paid ? ('Призы уже начислены '+paid.count+' людям, '+paid.total+' кр.') : '')+'</p>'+
       '<table><tr><th></th><th>Подписчик</th><th>Баллы</th><th>Лайки</th><th>Коммент.</th><th>Репосты</th><th>Бот</th><th>Кредиты</th></tr>'+
       rows.map((row, i)=>'<tr><td>'+(i+1)+'</td><td>'+rateFace(row)+esc(row.name)+'</td><td class="ok">'+row.points+'</td><td>'+row.likes+'</td><td>'+row.comments+'</td><td>'+row.reposts+'</td><td>'+row.bot+'</td>'+
-        '<td><div class="row" style="margin:0"><input id="cr'+esc(row.userId)+'" type="number" placeholder="100"><button onclick="grantRate(\''+esc(row.userId)+'\')">Начислить</button>'+
-        '<button type="button" class="ghost" onclick="hideRate(\''+esc(row.userId)+'\', true)">Убрать</button></div><p id="crm'+esc(row.userId)+'" class="note"></p></td></tr>').join('')+
+        '<td><div class="row" style="margin:0"><input data-rate-input="1" type="number" placeholder="100"><button type="button" data-act="rate-grant" data-id="'+esc(row.userId)+'">Начислить</button>'+
+        '<button type="button" class="ghost" data-act="rate-hide" data-id="'+esc(row.userId)+'" data-hide="1">Убрать</button></div><p data-rate-msg="1" class="note"></p></td></tr>').join('')+
       (rows.length?'':'<tr><td colspan="8" class="note">В этом списке пока нет активности.</td></tr>')+
       '</table></div>'+
       '<div class="card"><h3>Не в рейтинге</h3>'+
       '<p class="note">Эти люди скрыты из рейтинга и не получают приз за место.</p>'+
-      '<div class="row"><input id="hideId" placeholder="Номер ВК"><button type="button" onclick="hideRate((document.getElementById(\'hideId\')||{}).value, true)">Исключить</button></div>'+
+      '<div class="row"><input id="hideId" placeholder="Номер ВК"><button type="button" data-act="rate-hide-input" data-hide="1">Исключить</button></div>'+
       '<table><tr><th>Человек</th><th></th></tr>'+
-      (d.hidden||[]).map(row => '<tr><td>'+rateFace(row)+esc(row.name||row.userId)+'</td><td><button type="button" onclick="hideRate(\''+esc(row.userId)+'\', false)">Вернуть</button></td></tr>').join('')+
+      (d.hidden||[]).map(row => '<tr><td>'+rateFace(row)+esc(row.name||row.userId)+'</td><td><button type="button" data-act="rate-hide" data-id="'+esc(row.userId)+'" data-hide="0">Вернуть</button></td></tr>').join('')+
       ((d.hidden||[]).length?'':'<tr><td colspan="2" class="note">Никого не исключали.</td></tr>')+
       '</table></div>';
   } catch (e) {
@@ -1853,7 +1916,7 @@ function promoCard(d){
     '<div class="row"><button type="button" onclick="savePromo()">Добавить промокод</button></div>'+
     '<p id="promomsg" class="note"></p>'+
     '<table><tr><th>Код</th><th>Пакет</th><th>Бонусы</th><th>Осталось</th><th></th></tr>'+
-    rows.map(row => '<tr><td>'+esc(row.code)+'</td><td>'+esc(row.packageId||'любой')+'</td><td>'+(row.price?row.price+' б.':'')+'</td><td>'+(row.status==='open'?row.usesLeft:'закрыт')+'</td><td>'+(row.status==='open'?'<button type="button" class="ghost" onclick="closePromo('+row.id+')">Закрыть</button>':'')+'</td></tr>').join('')+
+    rows.map(row => '<tr><td>'+esc(row.code)+'</td><td>'+esc(row.packageId||'любой')+'</td><td>'+(row.price?row.price+' б.':'')+'</td><td>'+(row.status==='open'?row.usesLeft:'закрыт')+'</td><td>'+(row.status==='open'?'<button type="button" class="ghost" data-act="promo-close" data-id="'+esc(row.id)+'">Закрыть</button>':'')+'</td></tr>').join('')+
     (rows.length?'':'<tr><td colspan="5" class="note">Своих кодов пока нет.</td></tr>')+
     '</table></div>';
 }
@@ -1892,7 +1955,7 @@ async function loadShop(){
       '<div class="row"><button type="button" onclick="saveShopItem()">Добавить товар</button></div>'+
       '<p id="shopmsg" class="note"></p>'+
       '<table><tr><th>Товар</th><th>Цена</th><th>Штук</th><th></th></tr>'+
-      items.map(item => '<tr><td>'+(item.photo?'<img class="ava" src="'+esc(item.photo)+'" alt="">':'')+esc(item.title)+'<div class="note">'+esc(item.body||'')+'</div></td><td>'+item.price+' б.</td><td>'+(Number(item.stock)<0?'без лимита':item.stock)+'</td><td>'+(item.visible?'<button type="button" class="ghost" onclick="hideShopItem('+item.id+')">Скрыть</button>':'скрыт')+'</td></tr>').join('')+
+      items.map(item => '<tr><td>'+(item.photo?'<img class="ava" src="'+esc(item.photo)+'" alt="">':'')+esc(item.title)+'<div class="note">'+esc(item.body||'')+'</div></td><td>'+item.price+' б.</td><td>'+(Number(item.stock)<0?'без лимита':item.stock)+'</td><td>'+(item.visible?'<button type="button" class="ghost" data-act="shop-hide" data-id="'+esc(item.id)+'">Скрыть</button>':'скрыт')+'</td></tr>').join('')+
       (items.length?'':'<tr><td colspan="4" class="note">Товаров пока нет.</td></tr>')+
       '</table></div>'+
       promoCard(d)+
@@ -1900,8 +1963,8 @@ async function loadShop(){
       '<table><tr><th>Кто</th><th>Заказ</th><th>Статус</th><th></th></tr>'+
       orders.map(row => '<tr><td>'+rateFace(row)+esc(row.name||row.userId)+'</td><td>'+esc(row.title)+'<div class="note">'+(row.kind==='credit'?('заявка '+row.credits+' кр. за '+row.bonuses+' б.'):(row.bonuses+' б.'))+'</div></td><td>'+esc(row.status==='new'?'новая':row.status==='done'?'закрыта':'отменена')+'</td><td>'+
         (row.status==='new'?(row.kind==='credit'
-          ? '<button type="button" onclick="shopOrder('+row.id+',\'credit\')">Начислить</button>'
-          : '<button type="button" onclick="shopOrder('+row.id+',\'done\')">Выдать</button>')+'<button type="button" class="ghost" onclick="shopOrder('+row.id+',\'cancel\')">Отмена</button>':'')+
+          ? '<button type="button" data-act="shop-order" data-id="'+esc(row.id)+'" data-kind="credit">Начислить</button>'
+          : '<button type="button" data-act="shop-order" data-id="'+esc(row.id)+'" data-kind="done">Выдать</button>')+'<button type="button" class="ghost" data-act="shop-order" data-id="'+esc(row.id)+'" data-kind="cancel">Отмена</button>':'')+
       '</td></tr>').join('')+
       (orders.length?'':'<tr><td colspan="4" class="note">Заявок пока нет.</td></tr>')+
       '</table></div>';
@@ -1965,10 +2028,11 @@ async function hideRate(id, hide){
     else alert((d && d.error) || 'Не получилось убрать из рейтинга.');
   } catch (e) { alert(e.message || 'Не получилось убрать из рейтинга.'); }
 }
-async function grantRate(id){
-  const input = document.getElementById('cr'+id);
+async function grantRate(id, button){
+  const cell = button && button.closest ? button.closest('td') : null;
+  const input = cell ? cell.querySelector('[data-rate-input]') : null;
   const delta = parseInt(input && input.value, 10);
-  const msg = document.getElementById('crm'+id);
+  const msg = cell ? cell.querySelector('[data-rate-msg]') : null;
   if (!delta) { if (msg) msg.textContent = 'Укажите сумму'; return; }
   const d = await api('/api/admin/balance',{method:'POST',body:JSON.stringify({userId:id,delta,reason:'Рейтинг · месяц'})});
   if (msg) msg.textContent = d.ok ? ('Начислено. Баланс: '+d.balance) : (d.error||'Не получилось');
@@ -2339,6 +2403,7 @@ function writeTopics(list){
   const input = document.getElementById('ttopics');
   if (input) input.value = splitTopics(list.join(', ')).join(', ');
   paintTopics();
+  if (typeof paintTplDirty === 'function') paintTplDirty();
 }
 function toggleTopic(name){
   const clean = splitTopics(name)[0];
@@ -2471,15 +2536,15 @@ function tplCardHtml(t){
   const mode = picked ? ' · '+picked.name : (t.duration ? ' · '+t.duration+' сек' : '');
   const where = t.audience==='vk' ? 'Только ВК' : t.audience==='tg' ? 'Только Telegram' : 'Оба чата';
   const channelLink = t.link ? (place==='vk' ? '<div class="note">Ссылка открывает этот шаблон в приложении ВК.</div>' : '')+'<div class="note tpl-link">'+esc(t.link)+'</div>' : '';
-  const share = (t.link ? '<button class="ghost" type="button" data-admin-copy="'+esc(t.link)+'">Копировать ссылку</button>' : '')+(t.audience==='vk' ? '' : '<button class="ghost" onclick="tplChannel('+t.id+')">В канал</button>');
+  const share = (t.link ? '<button class="ghost" type="button" data-admin-copy="'+esc(t.link)+'">Копировать ссылку</button>' : '')+(t.audience==='vk' ? '' : '<button type="button" class="ghost" data-act="tpl-channel" data-id="'+esc(t.id)+'">В канал</button>');
   const themes = String(t.topics||'').trim();
   return '<div class="acard'+(t.active?'':' off')+'">'+(src?'<img src="'+esc(src)+'" alt="">':'<div class="ph"></div>')+
     '<div class="abody"><b>'+esc(t.title)+'</b><div><em>'+t.cost+' кр.</em></div><div class="note">'+esc(themes||'без категории')+' · '+esc(where)+' · '+esc(from)+' · '+esc((saved&&saved.name)||t.model||'')+esc(mode)+(t.active?'':' · скрыт')+'</div>'+
     channelLink+
-    '<div class="tpl-actions"><button class="ghost" onclick="editTpl('+t.id+')">Править</button>'+
-    '<button class="ghost" onclick="toggleTpl('+t.id+')">'+(t.active?'Скрыть':'Показать')+'</button>'+
+    '<div class="tpl-actions"><button type="button" class="ghost" data-act="tpl-edit" data-id="'+esc(t.id)+'">Править</button>'+
+    '<button type="button" class="ghost" data-act="tpl-toggle" data-id="'+esc(t.id)+'">'+(t.active?'Скрыть':'Показать')+'</button>'+
     share+
-    '<button class="danger" onclick="delTpl('+t.id+')">Удалить</button></div></div></div>';
+    '<button type="button" class="danger" data-act="tpl-del" data-id="'+esc(t.id)+'">Удалить</button></div></div></div>';
 }
 function tplGalleryHtml(){
   if (!templates.length) return '<p class="note">Пока пусто. Загрузите фото, напишите название и нажмите «Добавить шаблон в кабинет».</p>';
@@ -2525,6 +2590,7 @@ async function loadTpl(){
   const aud = editing && (editing.audience==='vk' || editing.audience==='tg' || editing.audience==='all') ? editing.audience : 'all';
   el.innerHTML =
     '<div class="card"><h3>'+(editing?'Правка шаблона':'Новый шаблон')+'</h3>'+
+    '<p class="dirty" id="tplDirty" hidden>Есть несохранённые изменения</p>'+
     '<p class="note">Четыре поля. Фото — это пример, который человек видит на карточке. Название — подпись карточки. Текст ниже — что сделать с его фото; сам человек этот текст не видит. Цена — сколько списать в кабинете.</p>'+
     '<label>1. Фото-пример</label>'+
     '<label class="drop">'+(preview?'<img id="tpreview" src="'+esc(preview)+'" alt="">':'<div class="pad" id="tpad">Нажмите и выберите фото с телефона или компьютера</div>')+
@@ -2607,7 +2673,8 @@ async function loadTpl(){
     applyModePrice(false);
   };
   bindModes();
-  if (tcost) tcost.oninput = () => { tcost.dataset.lock = '1'; };
+  if (tcost) tcost.oninput = () => { tcost.dataset.lock = '1'; paintTplDirty(); };
+  armTplDirty();
 }
 function newTpl(){ tplEdit = null; tplImage = ''; tplImageTouched = false; loadTpl(); }
 function editTpl(id){
@@ -2631,6 +2698,7 @@ function clearTplPhoto(){
     drop.insertBefore(pad, drop.firstChild);
   }
   if (link) link.value = '';
+  paintTplDirty();
 }
 async function onTplPhoto(input){
   const file = input.files && input.files[0];
@@ -2650,6 +2718,7 @@ async function onTplPhoto(input){
       drop.insertBefore(img, drop.firstChild);
     }
     if (img) { img.src = data; img.style.display = 'block'; }
+    paintTplDirty();
   } catch (e) { alert(e.message); }
 }
 function chosenImage(){
@@ -2729,8 +2798,8 @@ async function loadModels(){
     if (!list.length) return '';
     const on = list.filter(m=> place==='vk' ? m.vkEnabled!==false : m.enabled).length;
     return '<div class="note" style="margin:16px 0 6px"><b>'+esc(title)+'</b> · включено '+on+' из '+list.length+'</div>'+
-      '<div class="row" style="margin-bottom:6px"><button type="button" class="ghost" onclick="setService(\''+esc(id)+'\', false)">Выключить</button>'+
-      '<button type="button" class="ghost" onclick="setService(\''+esc(id)+'\', true)">Включить</button></div>'+
+      '<div class="row" style="margin-bottom:6px"><button type="button" class="ghost" data-act="service" data-provider="'+esc(id)+'" data-on="0">Выключить</button>'+
+      '<button type="button" class="ghost" data-act="service" data-provider="'+esc(id)+'" data-on="1">Включить</button></div>'+
       list.map(modelRow).join('');
   }
   order.forEach(id=>{
@@ -3441,16 +3510,18 @@ function renderBroadcast(){
     '<div class="card"><h3>Рассылка · '+placeName()+'</h3><p class="note">'+(vk
       ? 'Рассылка общая для всех сообществ. «Подписавшимся» — только тем, кто нажал «Подписаться». «Всем клиентам» — всем, кто уже открывал бота, кроме чёрного списка. Рейтинг при этом остаётся у каждого сообщества свой.'
       : 'Сообщение получат клиенты Telegram, кроме чёрного списка. Поддерживается Markdown.')+'</p>'+
+    '<div id="bprog" hidden><p class="note" id="bprogText"></p><div class="bbar"><i id="bprogBar"></i></div><div class="row" id="bprogActions"></div></div>'+
     '<textarea id="bcast" placeholder="Текст рассылки"></textarea>'+
     '<div class="bpreview"><p class="note" id="bcount">Считаю получателей…</p><div class="btext" id="btext">Текст появится здесь</div></div>'+
-    '<div class="row" style="margin-top:8px">'+(vk
-      ? '<button onclick="sendBroadcast(true)">Подписавшимся</button><button class="ghost" onclick="sendBroadcast(false)">Всем клиентам</button>'
-      : '<button onclick="sendBroadcast(false)">Отправить клиентам Telegram</button>')+
+    '<div class="row" style="margin-top:8px" id="bsend">'+(vk
+      ? '<button type="button" data-act="broadcast-send" data-subscribers="1">Подписавшимся</button><button type="button" class="ghost" data-act="broadcast-send" data-subscribers="0">Всем клиентам</button>'
+      : '<button type="button" data-act="broadcast-send" data-subscribers="0">Отправить клиентам Telegram</button>')+
     '</div><p id="bmsg"></p></div>';
   const area = document.getElementById('bcast');
   if (area) area.oninput = paintBroadcastPreview;
   paintBroadcastPreview();
   loadBroadcastAudience();
+  watchBroadcast();
 }
 function paintBroadcastPreview(){
   const area = document.getElementById('bcast');
@@ -3471,18 +3542,114 @@ async function loadBroadcastAudience(){
   if (!broadcastAudience && count) count.textContent = 'Не удалось посчитать получателей.';
   else paintBroadcastPreview();
 }
-async function sendBroadcast(subscribers){
-  const text = document.getElementById('bcast').value.trim();
+function paintBroadcastJob(job){
+  const box = document.getElementById('bprog');
+  const text = document.getElementById('bprogText');
+  const bar = document.getElementById('bprogBar');
+  const actions = document.getElementById('bprogActions');
+  const buttons = document.querySelectorAll('#bsend button');
+  if (!box || !job || job.status === 'idle') {
+    if (box) box.hidden = true;
+    buttons.forEach(function(button){ button.disabled = false; });
+    return;
+  }
+  const total = Number(job.total) || 0;
+  const sent = Number(job.sent) || 0;
+  const failed = Number(job.failed) || 0;
+  const offset = Number(job.offset) || 0;
+  box.hidden = false;
+  if (job.status === 'interrupted') {
+    if (text) text.textContent = 'Рассылка прервана перезапуском, отправлено '+sent+' из '+total;
+    if (bar) bar.style.width = (total ? Math.min(100, Math.round(offset / total * 100)) : 0)+'%';
+    if (actions) actions.innerHTML = '<button type="button" data-act="broadcast-resume">Продолжить с '+(offset + 1)+'-го</button>';
+    buttons.forEach(function(button){ button.disabled = false; });
+    return;
+  }
+  if (text) text.textContent = 'Отправлено '+sent+' из '+total+', ошибок '+failed;
+  if (bar) bar.style.width = (total ? Math.min(100, Math.round((sent + failed) / total * 100)) : 0)+'%';
+  const running = job.status === 'running';
+  if (actions) actions.innerHTML = running ? '<button type="button" class="ghost" data-act="broadcast-stop">Остановить</button>' : '';
+  buttons.forEach(function(button){ button.disabled = running; });
+  const msg = document.getElementById('bmsg');
+  if (!running && msg) {
+    if (job.status === 'stopped') msg.textContent = 'Остановлено: отправлено '+sent+' из '+total+', ошибок '+failed;
+    else if (job.status === 'done') msg.textContent = 'Готово: доставлено '+sent+' из '+total+(failed ? ', ошибок '+failed : '');
+    else if (job.status === 'error') msg.textContent = 'Рассылка остановилась из-за сбоя';
+  }
+}
+async function watchBroadcast(){
+  if (broadcastTimer) clearInterval(broadcastTimer);
+  broadcastTimer = null;
+  await refreshBroadcast();
+  if (broadcastJob && broadcastJob.status === 'running') {
+    broadcastTimer = setInterval(refreshBroadcast, 1000);
+  }
+}
+async function refreshBroadcast(){
+  if (cur !== 'broadcast') return;
+  try {
+    const job = await api('/api/admin/broadcast/active');
+    broadcastJob = job || { status: 'idle' };
+  } catch (e) { return; }
+  paintBroadcastJob(broadcastJob);
+  if (broadcastJob.status !== 'running' && broadcastTimer) {
+    clearInterval(broadcastTimer);
+    broadcastTimer = null;
+  }
+}
+async function sendBroadcast(subscribers, confirmed){
+  const area = document.getElementById('bcast');
+  const text = area ? area.value.trim() : '';
   if (!text) return alert('Введите текст');
   if (!broadcastAudience) return alert('Сначала дождитесь числа получателей');
   const total = subscribers ? broadcastAudience.subscribers : broadcastAudience.total;
   const who = subscribers ? 'подписавшимся' : ('клиентам '+placeName());
-  if (!confirm('Отправить рассылку '+total+' '+who+'?')) return;
-  document.getElementById('bmsg').textContent = 'Отправка…';
+  if (!confirmed && !confirm('Отправить рассылку '+total+' '+who+'?')) return;
   const body = { text: text, platform: place };
   if (subscribers) body.subscribers = true;
-  const d = await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify(body)});
-  document.getElementById('bmsg').textContent = d.ok?('Готово: доставлено '+d.sent+' из '+d.total+(d.failed?(', ошибок '+d.failed):'')):(d.error||'Ошибка');
+  if (confirmed) body.confirm = true;
+  let d;
+  try {
+    d = await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify(body)});
+  } catch (e) {
+    const failed = document.getElementById('bmsg');
+    if (failed) failed.textContent = e.message || 'Ошибка';
+    return;
+  }
+  if (d && d.error === 'repeat' && d.needConfirm) {
+    if (!confirm('Такая рассылка уже была')) return;
+    return sendBroadcast(subscribers, true);
+  }
+  const msg = document.getElementById('bmsg');
+  if (d && d.error === 'busy') {
+    if (msg) msg.textContent = 'Уже идёт другая рассылка';
+    if (d.job) { broadcastJob = d.job; paintBroadcastJob(d.job); }
+    watchBroadcast();
+    return;
+  }
+  if (!d || !d.ok) {
+    if (msg) msg.textContent = (d && d.error) || 'Ошибка';
+    return;
+  }
+  if (msg) msg.textContent = 'Отправка…';
+  watchBroadcast();
+}
+async function stopBroadcast(){
+  const id = broadcastJob && broadcastJob.jobId;
+  if (!id) return;
+  await api('/api/admin/broadcast/'+encodeURIComponent(id)+'/stop', { method:'POST', body:'{}' });
+  watchBroadcast();
+}
+async function resumeBroadcast(){
+  if (!confirm('Список клиентов мог измениться, возможны единичные повторы')) return;
+  const d = await api('/api/admin/broadcast/resume', { method:'POST', body:'{}' });
+  const msg = document.getElementById('bmsg');
+  if (!d || !d.ok) {
+    if (msg) msg.textContent = (d && d.error) || 'Не получилось продолжить';
+    return;
+  }
+  if (msg) msg.textContent = 'Отправка…';
+  watchBroadcast();
 }
 
 /* ---- Настройки ---- */
@@ -3492,12 +3659,61 @@ async function loadSettings(){
   const models = d.models||[];
   const help = '<p class="note">Справка в чате собирается из включённых моделей: название, что модель делает и нужна ли фотография. Цена берётся с кнопки. Скрытые задания шаблонов и служебные названия клиентам не показываются. Приветственный бонус, модель по умолчанию, сайт и поддержка общие.</p>';
   el.innerHTML = '<div class="card"><h3>Настройки · '+placeName()+'</h3>'+
+    '<p class="dirty" id="settingsDirty" hidden>Есть несохранённые изменения</p>'+
     '<label>Приветственный бонус новым клиентам, кредитов</label><input id="g-bonus" type="number" value="'+(generalData.start_bonus||0)+'">'+
     '<label>Модель по умолчанию</label><select id="g-model">'+models.map(m=>'<option value="'+m.key+'"'+(m.key===generalData.default_model?' selected':'')+'>'+esc(m.short||m.key)+'</option>').join('')+'</select>'+
     '<label>Ссылка на сайт</label><input id="g-site" value="'+esc(generalData.site_url||'')+'">'+
     '<label>Поддержка включена</label><select id="g-support"><option value="1"'+(generalData.support_enabled!==false?' selected':'')+'>Да</option><option value="0"'+(generalData.support_enabled===false?' selected':'')+'>Нет</option></select>'+
     help+
     '<div class="row" style="margin-top:12px"><button onclick="saveSettings()">Сохранить настройки</button></div><p id="gmsg"></p></div>';
+  armSettingsDirty();
+}
+let settingsClean = '';
+function settingsState(){
+  return JSON.stringify({
+    bonus: (document.getElementById('g-bonus')||{}).value || '',
+    model: (document.getElementById('g-model')||{}).value || '',
+    site: (document.getElementById('g-site')||{}).value || '',
+    support: (document.getElementById('g-support')||{}).value || ''
+  });
+}
+function paintSettingsDirty(){
+  const box = document.getElementById('settingsDirty');
+  if (box) box.hidden = settingsState() === settingsClean;
+}
+function armSettingsDirty(){
+  settingsClean = settingsState();
+  paintSettingsDirty();
+  ['g-bonus','g-model','g-site','g-support'].forEach(function(id){
+    const node = document.getElementById(id);
+    if (!node) return;
+    node.addEventListener('input', paintSettingsDirty);
+    node.addEventListener('change', paintSettingsDirty);
+  });
+}
+let tplClean = '';
+function tplState(){
+  const data = { image: tplImage || '' };
+  ['tt','tc','ttopics','tp','tfields','tm','tcost','tqmode','tdur','taud','tdesc','timg','tfmt','tsort'].forEach(function(id){
+    const node = document.getElementById(id);
+    if (node) data[id] = node.value || '';
+  });
+  const active = document.getElementById('tactive');
+  if (active) data.tactive = !!active.checked;
+  return JSON.stringify(data);
+}
+function paintTplDirty(){
+  const box = document.getElementById('tplDirty');
+  if (!box || !document.getElementById('tt')) return;
+  box.hidden = tplState() === tplClean;
+}
+function armTplDirty(){
+  tplClean = tplState();
+  paintTplDirty();
+  document.querySelectorAll('#section-tpl input, #section-tpl textarea, #section-tpl select').forEach(function(node){
+    node.addEventListener('input', paintTplDirty);
+    node.addEventListener('change', paintTplDirty);
+  });
 }
 async function saveSettings(){
   const general = {
@@ -3508,9 +3724,56 @@ async function saveSettings(){
   };
   const d = await api('/api/admin/general',{method:'POST',body:JSON.stringify({general})});
   document.getElementById('gmsg').textContent = d.ok?'Сохранено':(d.error||'Ошибка');
+  if (d.ok) { settingsClean = settingsState(); paintSettingsDirty(); }
 }
 
-window.addEventListener('beforeunload', function(){ if (ticketPick) stashTicketDraft(ticketPick); });
+window.addEventListener('beforeunload', function(event){
+  if (ticketPick) stashTicketDraft(ticketPick);
+  if (adminCore.guardDirty(formDirty()).warn) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+document.addEventListener('click', function(event){
+  const node = event.target.closest('[data-act]');
+  if (!node) return;
+  const act = node.getAttribute('data-act');
+  const id = adminCore.numId(node.getAttribute('data-id'));
+  if (act === 'community') { if (id != null) enterCommunity(id); return; }
+  if (act === 'drop-clear') { if (id != null) clearDrop(id); return; }
+  if (act === 'assist-drop') { if (id != null) dropAssist(id); return; }
+  if (act === 'assist-wipe') { if (id != null) wipeAssist(id); return; }
+  if (act === 'assist-open') { if (id != null) openSetup(id); return; }
+  if (act === 'assist-toggle') { if (id != null) setAssist(id, node.getAttribute('data-on') === '1'); return; }
+  if (act === 'assist-course') { if (id != null) setCourse(id, node.getAttribute('data-on') === '1'); return; }
+  if (act === 'rate-grant') { if (id != null) grantRate(id, node); return; }
+  if (act === 'rate-hide') { if (id != null) hideRate(id, node.getAttribute('data-hide') === '1'); return; }
+  if (act === 'rate-hide-input') {
+    const field = document.getElementById('hideId');
+    hideRate(field ? field.value : '', node.getAttribute('data-hide') === '1');
+    return;
+  }
+  if (act === 'promo-close') { if (id != null) closePromo(id); return; }
+  if (act === 'shop-hide') { if (id != null) hideShopItem(id); return; }
+  if (act === 'shop-order') {
+    const kind = node.getAttribute('data-kind');
+    if (id != null && (kind === 'credit' || kind === 'done' || kind === 'cancel')) shopOrder(id, kind);
+    return;
+  }
+  if (act === 'tpl-edit') { if (id != null) editTpl(id); return; }
+  if (act === 'tpl-toggle') { if (id != null) toggleTpl(id); return; }
+  if (act === 'tpl-del') { if (id != null) delTpl(id); return; }
+  if (act === 'tpl-channel') { if (id != null) tplChannel(id); return; }
+  if (act === 'service') {
+    const provider = String(node.getAttribute('data-provider') || '');
+    if (!/^[a-z0-9_-]{0,40}$/i.test(provider)) return;
+    setService(provider, node.getAttribute('data-on') === '1');
+    return;
+  }
+  if (act === 'broadcast-send') { sendBroadcast(node.getAttribute('data-subscribers') === '1'); return; }
+  if (act === 'broadcast-stop') { stopBroadcast(); return; }
+  if (act === 'broadcast-resume') { resumeBroadcast(); return; }
+});
 if (token) showPanel();
 document.getElementById('pass').addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
 document.querySelectorAll('.eye').forEach(function(btn){
