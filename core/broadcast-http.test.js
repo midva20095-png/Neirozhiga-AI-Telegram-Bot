@@ -113,6 +113,43 @@ test('второй запуск при активной задаче отвеч�
   }
 });
 
+test('два одновременных POST не запускают две рассылки', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const sends = new Map();
+  const box = jobs.createBroadcast({
+    readState: async () => { await new Promise((resolve) => setTimeout(resolve, 40)); return null; },
+    listIds: async () => { await new Promise((resolve) => setTimeout(resolve, 40)); return ['1', '2']; },
+    writeState: async () => {},
+    send: async (id) => {
+      sends.set(String(id), (sends.get(String(id)) || 0) + 1);
+      await gate;
+      return true;
+    },
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const server = await listen(appWith(box));
+  try {
+    const body = { text: 'раз', platform: 'tg' };
+    const [first, second] = await Promise.all([
+      call(server, 'POST', '/api/admin/broadcast', { token: 'test-token', body }),
+      call(server, 'POST', '/api/admin/broadcast', { token: 'test-token', body: { text: 'два', platform: 'tg' } })
+    ]);
+    const codes = [first.status, second.status].sort();
+    assert.deepEqual(codes, [200, 409]);
+    const busy = first.status === 409 ? first : second;
+    assert.equal(busy.json.error, 'busy');
+    assert.equal(busy.json.job.status, 'запускается');
+    release();
+    await box.wait();
+    assert.equal(sends.get('1'), 1);
+    assert.equal(sends.get('2'), 1);
+  } finally {
+    server.close();
+  }
+});
+
 test('закрытие соединения клиента не прерывает рассылку', async () => {
   const sent = [];
   let opened = false;
