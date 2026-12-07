@@ -26,7 +26,7 @@ SITE_API_URL=https://neiroyaga-backend-production.up.railway.app
 SITE_TRANSFER_KEY=общий_секрет_с_сайтом
 GIGACHAT_AUTH_KEY=
 KIE_API_KEY=ключ с https://kie.ai/api-key
-ADMIN_PASSWORD=admin123
+ADMIN_PASSWORD=задайте-длинный-пароль
 ```
 
 Ключ Kie ставится в переменные Railway сервиса бота: `KIE_API_KEY`, страница ключа https://kie.ai/api-key . После сохранения переменной сервис перезапускается. Пока ключа нет, разделы «Текст дешевле» и «Картинки дешевле» скрыты. В админке на вкладке «Модели» видно, задан ли ключ. Вкладка «Журнал» показывает оплату и сбои без текста запросов.

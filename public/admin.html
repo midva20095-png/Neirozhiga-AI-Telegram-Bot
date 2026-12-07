@@ -435,7 +435,7 @@ let userBalance = '';
 let userBlocked = '';
 let userSeen = '';
 let openUserId = '';
-const KINDNAME = {sys:'система', pay:'оплата', kie:'Kie', gen:'сбой', tpl:'шаблон'};
+const KINDNAME = {sys:'система', pay:'оплата', kie:'Kie', gen:'сбой', tpl:'шаблон', admin:'админ'};
 let tplEdit = null, tplImage = '', tplImageTouched = false, modelsMsg = '';
 let assistPack = { dons: [], requests: [] };
 let coursePack = { lessons: [], sections: [] };
@@ -460,7 +460,7 @@ async function api(path, opts){
     try {
       const r = await fetch(path, Object.assign({}, opts, { headers: headers, signal: ctrl ? ctrl.signal : undefined }));
       if (timer) clearTimeout(timer);
-      if (r.status===401){ logout(); throw new Error('Требуется вход'); }
+      if (r.status===401){ logout(true); throw new Error('Требуется вход'); }
       return r.json().catch(function(){ return { error: 'Сервер ответил пустой страницей.' }; });
     } catch (e) {
       if (timer) clearTimeout(timer);
@@ -477,7 +477,7 @@ function userFilterQuery(){
 }
 async function downloadCsv(path, name){
   const r = await fetch(path, { headers: token ? { Authorization: 'Bearer '+token } : {} });
-  if (r.status === 401) { logout(); return; }
+  if (r.status === 401) { logout(true); return; }
   if (!r.ok) return;
   const blob = await r.blob();
   const url = URL.createObjectURL(blob);
@@ -507,16 +507,18 @@ async function login(){
     const d = await r.json();
     if (!r.ok || !d.token) throw new Error(d.error||'Неверный пароль');
     token = d.token; sessionStorage.setItem('ny_admin_token', token);
-    place = ''; sessionStorage.removeItem('ny_admin_place');
     showPanel();
     armDropWatch();
   }catch(e){ document.getElementById('lerr').textContent = (e && e.name==='AbortError') ? 'Сервер не ответил. Попробуйте ещё раз.' : e.message; }
 }
-function logout(){
-  token=null; place=''; vkHome='';
+function logout(keep){
+  token=null;
   sessionStorage.removeItem('ny_admin_token');
-  sessionStorage.removeItem('ny_admin_place');
-  sessionStorage.removeItem('ny_admin_home');
+  if (!keep) {
+    place=''; vkHome='';
+    sessionStorage.removeItem('ny_admin_place');
+    sessionStorage.removeItem('ny_admin_home');
+  }
   document.getElementById('login').style.display='block';
   document.getElementById('intro').style.display='block';
   document.getElementById('panel').style.display='none';
@@ -2867,17 +2869,31 @@ async function saveModels(){
 /* ---- Пакеты ---- */
 let ledgerQuery = '';
 let ledgerSign = '';
-async function loadJournal(){
+let journalKind = '';
+let journalQuery = '';
+let journalRows = [];
+async function loadJournal(more){
   const el = document.getElementById('section-journal');
-  el.innerHTML = '<div class="card">Загрузка…</div>';
+  if (!more) el.innerHTML = '<div class="card">Загрузка…</div>';
   try{
-    const d = await api('/api/admin/journal');
-    const items = d.items || [];
+    const params = new URLSearchParams();
+    if (journalKind) params.set('kind', journalKind);
+    if (journalQuery) params.set('q', journalQuery);
+    params.set('limit', '50');
+    if (more && journalRows.length) params.set('before', String(journalRows[journalRows.length - 1].id || ''));
+    const d = await api('/api/admin/journal?' + params.toString());
+    const batch = d.items || [];
+    journalRows = more ? journalRows.concat(batch) : batch;
+    const items = journalRows;
     const rows = items.map(it=>{
       const t = it.created_at ? new Date(it.created_at).toLocaleString('ru-RU') : '';
       const kind = KINDNAME[it.kind] || it.kind;
       return '<tr><td>'+esc(t)+'</td><td>'+esc(kind)+'</td><td>'+esc(it.message)+'</td></tr>';
     }).join('');
+    const kinds = [['','Все виды'],['sys','система'],['pay','оплата'],['kie','Kie'],['gen','сбой'],['tpl','шаблон'],['admin','админ']];
+    const kindBox = '<select id="journalKind">'+kinds.map(function(item){
+      return '<option value="'+item[0]+'"'+(journalKind===item[0]?' selected':'')+'>'+item[1]+'</option>';
+    }).join('')+'</select>';
     let ledger = { rows: [] };
     try {
       ledger = await api('/api/admin/ledger?platform='+place+groupQuery()+'&q='+encodeURIComponent(ledgerQuery)+(ledgerSign ? '&sign='+encodeURIComponent(ledgerSign) : ''));
@@ -2889,8 +2905,9 @@ async function loadJournal(){
       '<button type="button" data-sign="'+item[0]+'"'+(ledgerSign===item[0]?' class="on"':'')+'>'+item[1]+'</button>'
     ).join('');
     el.innerHTML = '<div class="card"><h3>Журнал</h3><p class="note">Общий журнал обоих чатов. Шаблоны пишутся отдельно: старт, размер фото, модель и ответ сервиса, если фото или генерация не прошли. Текст запроса сюда не попадает.</p>'+
+      '<div class="row">'+kindBox+'<input id="journalQ" placeholder="Поиск" value="'+esc(journalQuery)+'"><button type="button" id="journalGo">Найти</button></div>'+
       (rows?'<table><tr><th>Когда</th><th></th><th>Событие</th></tr>'+rows+'</table>':'<p class="note">Пока пусто. После перезапуска здесь появится «Бот запущен».</p>')+
-      '<div class="row" style="margin-top:12px"><button class="ghost" onclick="loadJournal()">Обновить</button></div></div>'+
+      '<div class="row" style="margin-top:12px"><button class="ghost" type="button" id="journalRefresh">Обновить</button>'+(batch.length===50?'<button type="button" id="journalMore">Показать ещё</button>':'')+'</div></div>'+
       '<div class="card"><h3>Операции</h3><div class="row"><input id="ledQ" placeholder="Причина, номер или имя" value="'+esc(ledgerQuery)+'"><button type="button" id="ledGo">Найти</button></div>'+
       '<div class="periods" id="ledSign">'+signs+'</div>'+
       (ledger.error ? '<p class="bad">'+esc(ledger.error)+'</p>' : '')+
@@ -2903,6 +2920,21 @@ async function loadJournal(){
     el.querySelectorAll('[data-sign]').forEach(function(btn){
       btn.onclick = function(){ ledgerSign = btn.getAttribute('data-sign') || ''; loadJournal(); };
     });
+    const kindNode = document.getElementById('journalKind');
+    const queryNode = document.getElementById('journalQ');
+    const findNode = document.getElementById('journalGo');
+    const refreshNode = document.getElementById('journalRefresh');
+    const moreNode = document.getElementById('journalMore');
+    function applyJournalSearch(){
+      journalKind = kindNode ? kindNode.value : '';
+      journalQuery = queryNode ? queryNode.value.trim() : '';
+      loadJournal();
+    }
+    if (kindNode) kindNode.onchange = applyJournalSearch;
+    if (findNode) findNode.onclick = applyJournalSearch;
+    if (queryNode) queryNode.onkeydown = function(event){ if (event.key === 'Enter') applyJournalSearch(); };
+    if (refreshNode) refreshNode.onclick = function(){ loadJournal(); };
+    if (moreNode) moreNode.onclick = function(){ loadJournal(true); };
   }catch(e){ el.innerHTML = failCard(e.message, 'loadJournal()'); }
 }
 
