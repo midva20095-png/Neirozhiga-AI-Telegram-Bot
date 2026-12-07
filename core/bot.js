@@ -776,11 +776,7 @@ async function startBot(app) {
             return;
         }
         const username = ctx.from.username ? '@' + ctx.from.username : ctx.from.first_name;
-        const { isNew } = await db.ensureUser(ctx.from.id, username);
-        const bonus = catalog.getGeneral().start_bonus;
-        if (isNew && bonus > 0) {
-            await db.updateBalance(ctx.from.id, bonus, 'Приветственный бонус');
-        }
+        await db.ensureUser(ctx.from.id, username);
         const savedModel = (await db.getCurrentModel(ctx.from.id)) || catalog.defaultModelKey();
         const model = catalog.getModel(savedModel) || catalog.getModel(catalog.defaultModelKey());
         const balance = await getUserBalance(ctx.from.id);

@@ -3705,10 +3705,9 @@ async function loadSettings(){
   const el = document.getElementById('section-settings');
   const d = await api('/api/admin/general?platform='+place); generalData = d.general||{};
   const models = d.models||[];
-  const help = '<p class="note">Справка в чате собирается из включённых моделей: название, что модель делает и нужна ли фотография. Цена берётся с кнопки. Скрытые задания шаблонов и служебные названия клиентам не показываются. Приветственный бонус, модель по умолчанию, сайт и поддержка общие.</p>';
+  const help = '<p class="note">Справка в чате собирается из включённых моделей: название, что модель делает и нужна ли фотография. Цена берётся с кнопки. Скрытые задания шаблонов и служебные названия клиентам не показываются. Модель по умолчанию, сайт и поддержка общие.</p>';
   el.innerHTML = '<div class="card"><h3>Настройки · '+placeName()+'</h3>'+
     '<p class="dirty" id="settingsDirty" hidden>Есть несохранённые изменения</p>'+
-    '<label>Приветственный бонус новым клиентам, кредитов</label><input id="g-bonus" type="number" value="'+(generalData.start_bonus||0)+'">'+
     '<label>Модель по умолчанию</label><select id="g-model">'+models.map(m=>'<option value="'+m.key+'"'+(m.key===generalData.default_model?' selected':'')+'>'+esc(m.short||m.key)+'</option>').join('')+'</select>'+
     '<label>Ссылка на сайт</label><input id="g-site" value="'+esc(generalData.site_url||'')+'">'+
     '<label>Поддержка включена</label><select id="g-support"><option value="1"'+(generalData.support_enabled!==false?' selected':'')+'>Да</option><option value="0"'+(generalData.support_enabled===false?' selected':'')+'>Нет</option></select>'+
@@ -3719,7 +3718,6 @@ async function loadSettings(){
 let settingsClean = '';
 function settingsState(){
   return JSON.stringify({
-    bonus: (document.getElementById('g-bonus')||{}).value || '',
     model: (document.getElementById('g-model')||{}).value || '',
     site: (document.getElementById('g-site')||{}).value || '',
     support: (document.getElementById('g-support')||{}).value || ''
@@ -3732,7 +3730,7 @@ function paintSettingsDirty(){
 function armSettingsDirty(){
   settingsClean = settingsState();
   paintSettingsDirty();
-  ['g-bonus','g-model','g-site','g-support'].forEach(function(id){
+  ['g-model','g-site','g-support'].forEach(function(id){
     const node = document.getElementById(id);
     if (!node) return;
     node.addEventListener('input', paintSettingsDirty);
@@ -3765,7 +3763,6 @@ function armTplDirty(){
 }
 async function saveSettings(){
   const general = {
-    start_bonus: +document.getElementById('g-bonus').value||0,
     default_model: document.getElementById('g-model').value,
     site_url: document.getElementById('g-site').value.trim(),
     support_enabled: document.getElementById('g-support').value==='1'

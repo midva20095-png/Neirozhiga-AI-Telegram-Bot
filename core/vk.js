@@ -3408,7 +3408,7 @@ async function handleUpdate(token, update, groupId) {
     }
     const account = accountId(incoming.fromId);
     if (!account) return;
-    await db.ensureUserBonus(account, `vk:${incoming.fromId}`, catalog.getGeneral().start_bonus);
+    await db.ensureUser(account, `vk:${incoming.fromId}`);
     try { await db.rememberCommunity(account, groupId); } catch (error) {}
     const photos = await completePhotos(token, incoming);
     await reply(token, incoming.peerId, account, incoming.text, incoming.payload, groupId, photos, incoming.voice);
