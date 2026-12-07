@@ -3408,10 +3408,8 @@ async function handleUpdate(token, update, groupId) {
     }
     const account = accountId(incoming.fromId);
     if (!account) return;
-    const { isNew } = await db.ensureUser(account, `vk:${incoming.fromId}`);
+    await db.ensureUserBonus(account, `vk:${incoming.fromId}`, catalog.getGeneral().start_bonus);
     try { await db.rememberCommunity(account, groupId); } catch (error) {}
-    const bonus = catalog.getGeneral().start_bonus;
-    if (isNew && bonus > 0) await db.updateBalance(account, bonus, 'Приветственный бонус');
     const photos = await completePhotos(token, incoming);
     await reply(token, incoming.peerId, account, incoming.text, incoming.payload, groupId, photos, incoming.voice);
 }
