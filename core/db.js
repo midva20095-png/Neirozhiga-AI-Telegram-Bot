@@ -1574,53 +1574,6 @@ async function ensureUser(userId, username) {
   return { user, isNew: ins.rows.length > 0 };
 }
 
-async function ensureUserBonus(userId, username, bonus) {
-  const id = String(userId);
-  const amount = Math.round(Number(bonus) || 0);
-  const start = amount > 0 ? amount : 0;
-  const client = await pool.connect();
-  let closed = false;
-  try {
-    await client.query('BEGIN');
-    await client.query('SET LOCAL statement_timeout = 8000');
-    const ins = await client.query(
-      `INSERT INTO users (user_id, balance, current_model, username)
-       VALUES ($1, $2, 'flash', $3)
-       ON CONFLICT (user_id) DO NOTHING
-       RETURNING balance`,
-      [id, start, username || null]
-    );
-    if (!ins.rows[0]) {
-      if (username) {
-        await client.query(
-          'UPDATE users SET username = $2, last_seen = NOW() WHERE user_id = $1',
-          [id, username]
-        );
-      }
-      await client.query('COMMIT');
-      closed = true;
-      return { isNew: false };
-    }
-    const balance = parseInt(ins.rows[0].balance, 10);
-    if (start > 0) {
-      await client.query(
-        'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-        [id, start, balance, 'Приветственный бонус']
-      );
-    }
-    await client.query('COMMIT');
-    closed = true;
-    return { isNew: true, balance };
-  } catch (error) {
-    if (!closed) {
-      try { await client.query('ROLLBACK'); } catch (e) {}
-    }
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 async function getUserBalance(userId) {
   try {
     const user = await getUser(userId);
@@ -2210,7 +2163,6 @@ module.exports = {
   initDB,
   getUser,
   ensureUser,
-  ensureUserBonus,
   getSettings,
   setSetting,
   rememberLesson,

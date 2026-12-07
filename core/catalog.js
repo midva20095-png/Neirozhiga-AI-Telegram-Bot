@@ -121,7 +121,6 @@ const BASE_PACKAGES = [
 ];
 
 const BASE_GENERAL = {
-    start_bonus: 0,
     default_model: 'flash',
     help_text:
         'НейроЯга делает тексты, картинки, видео, музыку и озвучку. Кредиты списываются только когда ответ готов. Если генерация не получилась, баланс не меняется.\n\n' +
@@ -369,6 +368,7 @@ const LEGACY_HELP = 'Здравствуйте! Я — универсальный
 
 function getGeneral() {
     const general = { ...BASE_GENERAL, ...overrides.general };
+    delete general.start_bonus;
     const help = String(general.help_text || '').trim();
     const previousTransferHelp = help.includes('«На сайт» переносит кредиты на почту, с которой вы входите на сайт. «С сайта» возвращает их в бот')
         && !help.includes('«Перенос» открывает перенос баланса');
@@ -459,7 +459,6 @@ function sanitizePackages(input) {
 function sanitizeGeneral(input) {
     const g = input || {};
     const out = {};
-    if (g.start_bonus !== undefined && Number.isFinite(Number(g.start_bonus))) out.start_bonus = Math.max(0, Math.round(Number(g.start_bonus)));
     if (typeof g.default_model === 'string' && BASE_MODELS.some(m => m.key === g.default_model)) out.default_model = g.default_model;
     if (typeof g.help_text === 'string' && g.help_text.trim()) out.help_text = g.help_text.trim().slice(0, 3900);
     if (typeof g.support_enabled === 'boolean') out.support_enabled = g.support_enabled;
@@ -516,6 +515,7 @@ async function savePackages(db, input) {
 
 async function saveGeneral(db, input) {
     const value = { ...overrides.general, ...sanitizeGeneral(input) };
+    delete value.start_bonus;
     await db.setSetting('general', value);
     overrides.general = value;
     return getGeneral();
