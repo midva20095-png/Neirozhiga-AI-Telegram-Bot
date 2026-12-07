@@ -69,9 +69,21 @@ test('пять ошибок с одного адреса дают 429, успе�
     assert.ok(call('long-enough-password', '8.8.8.8', now).token);
     for (let i = 0; i < 4; i++) assert.equal(call('нет', '8.8.8.8', now).status, 401);
     assert.equal(call('нет', '8.8.8.8', now + LOGIN_LATER()).status, 401);
-    const spoof = box.clientAddress({ headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' }, socket: { remoteAddress: '10.0.0.1' } });
-    assert.equal(spoof, '5.6.7.8');
+    const chain = { headers: { 'x-forwarded-for': '1.1.1.1, 2.2.2.2, 3.3.3.3' }, socket: { remoteAddress: '10.0.0.1' } };
+    delete process.env.ADMIN_PROXY_HOPS;
+    assert.equal(box.clientAddress(chain), '3.3.3.3');
+    process.env.ADMIN_PROXY_HOPS = '2';
+    assert.equal(box.clientAddress(chain), '2.2.2.2');
+    process.env.ADMIN_PROXY_HOPS = '3';
+    assert.equal(box.clientAddress(chain), '1.1.1.1');
+    delete process.env.ADMIN_PROXY_HOPS;
     assert.equal(box.clientAddress({ headers: {}, socket: { remoteAddress: '::ffff:10.1.1.1' } }), '10.1.1.1');
+    box.resetLoginFails();
+    box.loginResult(req({ password: 'нет' }, '7.7.7.1'), now);
+    box.loginResult(req({ password: 'нет' }, '7.7.7.2'), now);
+    assert.equal(box.loginFailCount(), 2);
+    box.loginResult(req({ password: 'нет' }, '7.7.7.3'), now + LOGIN_LATER());
+    assert.equal(box.loginFailCount(), 1);
 });
 
 function LOGIN_LATER() {

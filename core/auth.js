@@ -275,11 +275,32 @@ function checkAdminPassword(password) {
     return safeEqual(hmac('pw', String(password)).toString('hex'), hmac('pw', expected).toString('hex'));
 }
 
+// Сколько прокси перед приложением дописывают адрес справа в X-Forwarded-For.
+// 1 — правый адрес, как у одного прокси Railway. Левее этого места адрес мог прислать клиент.
+function proxyHops() {
+    const raw = String(process.env.ADMIN_PROXY_HOPS == null ? '' : process.env.ADMIN_PROXY_HOPS).trim();
+    const n = raw === '' ? 1 : Number(raw);
+    if (!Number.isInteger(n) || n < 1) return 1;
+    return Math.min(n, 5);
+}
+
 function clientAddress(req) {
     const header = req && req.headers ? req.headers['x-forwarded-for'] : '';
     const parts = String(header || '').split(',').map(part => part.trim()).filter(Boolean);
-    const raw = parts.length ? parts[parts.length - 1] : String((req && req.socket && req.socket.remoteAddress) || '');
+    const at = parts.length - proxyHops();
+    const socket = String((req && req.socket && req.socket.remoteAddress) || '');
+    const raw = at >= 0 ? parts[at] : socket;
     return raw.replace(/^::ffff:/, '').slice(0, 80) || 'unknown';
+}
+
+function sweepLoginFails(now) {
+    for (const [ip, row] of loginFails) {
+        if (!row || row.until <= now) loginFails.delete(ip);
+    }
+}
+
+function loginFailCount() {
+    return loginFails.size;
 }
 
 function loginBlock(ip, now) {
@@ -307,6 +328,7 @@ function resetLoginFails() {
 
 function loginResult(req, nowMs) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    sweepLoginFails(now);
     const body = (req && req.body) || {};
     if (body.initData) {
         const user = validateInitData(body.initData);
@@ -346,6 +368,7 @@ module.exports = {
     clientAddress,
     loginResult,
     resetLoginFails,
+    loginFailCount,
     PASSWORD_TOKEN_TTL_SEC,
     ADMIN_TOKEN_TTL_SEC
 };
