@@ -340,6 +340,98 @@ async function deliverSavedWork(req, row, bot, budgetMs) {
     return { ok: true };
 }
 
+async function ensurePrizeTable(pool) {
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS rating_prizes (
+            group_id TEXT NOT NULL,
+            period TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            PRIMARY KEY (group_id, period, user_id)
+        )
+    `);
+}
+
+async function creditPrize(pool, { group, period, userId, amount, reason }) {
+    const client = await pool.connect();
+    let closed = false;
+    try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL statement_timeout = 8000');
+        const ins = await client.query(
+            `INSERT INTO rating_prizes (group_id, period, user_id)
+             VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING
+             RETURNING user_id`,
+            [String(group), String(period), String(userId)]
+        );
+        if (!ins.rows[0]) {
+            await client.query('COMMIT');
+            closed = true;
+            return { ok: true, fresh: false };
+        }
+        const credits = Math.round(Number(amount));
+        await client.query(
+            `INSERT INTO users (user_id, balance, current_model)
+             VALUES ($1, 0, 'flash')
+             ON CONFLICT (user_id) DO NOTHING`,
+            [String(userId)]
+        );
+        const updated = await client.query(
+            `UPDATE users
+             SET balance = GREATEST(0, balance + $1), updated_at = NOW()
+             WHERE user_id = $2
+             RETURNING balance`,
+            [credits, String(userId)]
+        );
+        if (!updated.rows[0]) throw new Error('user');
+        const balance = parseInt(updated.rows[0].balance, 10);
+        await client.query(
+            'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
+            [String(userId), credits, balance, reason]
+        );
+        await client.query('COMMIT');
+        closed = true;
+        return { ok: true, fresh: true, balance };
+    } catch (error) {
+        if (!closed) {
+            try { await client.query('ROLLBACK'); } catch (e) {}
+        }
+        return { ok: false };
+    } finally {
+        client.release();
+    }
+}
+
+async function grantRatingPrizes(pool, { group, period, grants, reasonOf }) {
+    await ensurePrizeTable(pool);
+    let count = 0;
+    let total = 0;
+    let skipped = 0;
+    let failed = 0;
+    const winners = [];
+    for (const grant of grants) {
+        const result = await creditPrize(pool, {
+            group,
+            period,
+            userId: grant.userId,
+            amount: grant.amount,
+            reason: reasonOf(grant)
+        });
+        if (!result.ok) {
+            failed += 1;
+            continue;
+        }
+        if (!result.fresh) {
+            skipped += 1;
+            continue;
+        }
+        count += 1;
+        total += grant.amount;
+        winners.push({ userId: grant.userId, amount: grant.amount, balance: result.balance, place: grant.place });
+    }
+    return { count, total, skipped, failed, winners };
+}
+
 function startWebApp() {
     const app = express();
     app.use((req, res, next) => {
@@ -2157,39 +2249,44 @@ function startWebApp() {
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             const now = new Date();
             const range = body.period === 'current' ? activity.monthRange(now) : activity.previousMonth(now);
-            const key = `vk_rate_bonus_${group}_${range.start.toISOString().slice(0, 10)}`;
+            const period = range.start.toISOString().slice(0, 10);
+            const key = `vk_rate_bonus_${group}_${period}`;
             const saved = await db.getSettings([key]);
-            if (saved[key] && !body.again) {
-                return res.json({
-                    ok: false,
-                    already: true,
-                    paid: saved[key],
-                    error: 'За этот месяц бонус уже начислен.'
-                });
-            }
             const rows = await vk.attachFaces((await vk.monthActivity(group, range, 200)).rows);
             const places = (Array.isArray(body.places) ? body.places : []).slice(0, 3);
             const grants = activity.bonusGrants(rows, places, 0).filter(grant => grant.place <= 3);
             if (!grants.length) return res.json({ ok: false, error: 'Укажите сумму для первых трёх мест.' });
-            let count = 0;
-            let total = 0;
-            const winners = [];
-            for (const grant of grants) {
-                const balance = await db.updateBalance(grant.userId, grant.amount, `Рейтинг · ${range.label} · место ${grant.place}`);
-                if (balance === null) continue;
-                count += 1;
-                total += grant.amount;
+            const run = await grantRatingPrizes(db.pool, {
+                group,
+                period,
+                grants,
+                reasonOf: (grant) => `Рейтинг · ${range.label} · место ${grant.place}`
+            });
+            const winners = run.winners.map((grant) => {
                 const row = rows.find(item => String(item.userId) === String(grant.userId));
-                winners.push({ name: row && row.name || 'Ученик', points: row && row.points || 0, amount: grant.amount });
+                return { name: row && row.name || 'Ученик', points: row && row.points || 0, amount: grant.amount };
+            });
+            for (const grant of run.winners) {
                 try {
-                    await tellClient(grant.userId, `Приз рейтинга: ${grant.amount} кредитов.\n${range.label}, место ${grant.place}.\nБаланс: ${balance} кр.`);
+                    await tellClient(grant.userId, `Приз рейтинга: ${grant.amount} кредитов.\n${range.label}, место ${grant.place}.\nБаланс: ${grant.balance} кр.`);
                 } catch (e) {}
             }
-            const paid = { at: new Date().toISOString(), count, total, label: range.label };
-            await db.setSetting(key, paid);
-            let posted = false;
-            try { posted = await vk.publishPrize(group, range, winners); } catch (e) { posted = false; }
-            res.json({ ok: count > 0, count, total, label: range.label, posted, error: count ? '' : 'Не получилось начислить' });
+            if (run.count > 0) {
+                const paid = { at: new Date().toISOString(), count: run.count, total: run.total, label: range.label };
+                await db.setSetting(key, paid);
+                let posted = false;
+                try { posted = await vk.publishPrize(group, range, winners); } catch (e) { posted = false; }
+                return res.json({ ok: true, count: run.count, total: run.total, label: range.label, posted, error: '' });
+            }
+            if (run.skipped > 0 && run.failed === 0) {
+                return res.json({
+                    ok: false,
+                    already: !body.again,
+                    paid: saved[key] || null,
+                    error: body.again ? 'Этим людям приз уже начислен.' : 'За этот месяц бонус уже начислен.'
+                });
+            }
+            res.json({ ok: false, count: 0, total: 0, label: range.label, posted: false, error: 'Не получилось начислить' });
         } catch (e) {
             res.status(500).json({ ok: false, error: 'Не удалось начислить бонус.' });
         }
@@ -2774,4 +2871,4 @@ function startWebApp() {
     return app;
 }
 
-module.exports = { startWebApp, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, autoSendOnDone, vkAutoSendOn, VK_FILE_REJECTED };
+module.exports = { startWebApp, grantRatingPrizes, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, autoSendOnDone, vkAutoSendOn, VK_FILE_REJECTED };

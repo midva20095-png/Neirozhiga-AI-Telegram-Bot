@@ -397,6 +397,14 @@ async function initDB() {
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS vk_shop_order_group_idx ON vk_shop_order (group_id, id DESC)`);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS rating_prizes (
+      group_id TEXT NOT NULL,
+      period TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      PRIMARY KEY (group_id, period, user_id)
+    )
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS vk_promo (
       id SERIAL PRIMARY KEY,
       group_id BIGINT NOT NULL,
