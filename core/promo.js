@@ -185,17 +185,20 @@ async function giveBack(id, userId) {
     const promoId = Math.round(Number(id) || 0);
     const account = accountOf(userId);
     if (!promoId) return;
-    await database().pool.query(
-        `UPDATE vk_promo SET uses_left = uses_left + 1, status = 'open' WHERE id = $1 AND status <> 'off'`,
-        [promoId]
-    );
-    if (!account) return;
-    await database().pool.query(
-        `INSERT INTO vk_promo_grant (code_id, user_id)
-         SELECT id, $2::bigint FROM vk_promo WHERE id = $1 AND shop_price > 0
-         ON CONFLICT DO NOTHING`,
-        [promoId, account]
-    );
+    await withTx(async client => {
+        await client.query('SET LOCAL statement_timeout = 8000');
+        await client.query(
+            `UPDATE vk_promo SET uses_left = uses_left + 1, status = 'open' WHERE id = $1 AND status <> 'off'`,
+            [promoId]
+        );
+        if (!account) return;
+        await client.query(
+            `INSERT INTO vk_promo_grant (code_id, user_id)
+             SELECT id, $2::bigint FROM vk_promo WHERE id = $1 AND shop_price > 0
+             ON CONFLICT DO NOTHING`,
+            [promoId, account]
+        );
+    });
 }
 
 async function ownShopCode(userId) {
