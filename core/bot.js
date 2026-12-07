@@ -662,36 +662,41 @@ async function startBot(app) {
                 await db.note('pay', `ЮKassa: платёж ${incomingId} не подтверждён`);
                 return res.status(200).send('OK');
             }
+            let credited;
             try {
-                const fresh = await db.claimPayment(accepted.id, accepted.userId, accepted.credits);
-                if (!fresh) return res.status(200).send('OK');
-                const newBalance = await db.updateBalance(accepted.userId, accepted.credits, 'Пополнение ЮKassa');
-                if (newBalance === null) {
-                    await db.releasePayment(accepted.id);
-                    await db.note('pay', `ЮKassa: платёж ${accepted.id} не начислен, повторю`);
-                    return res.status(500).send('retry');
-                }
-                await db.note('pay', `ЮKassa: +${accepted.credits} кр. пользователю ${accepted.userId}, баланс ${newBalance}`);
-                const paidText = `Оплата получена. Начислено ${accepted.credits} кр. Баланс: ${newBalance} кр.`;
-                const group = payment.metadata && payment.metadata.vkGroup;
+                credited = await db.creditPayment({
+                    paymentId: accepted.id,
+                    userId: accepted.userId,
+                    credits: accepted.credits
+                });
+            } catch (error) {
+                try {
+                    await db.note('pay', `ЮKassa: платёж ${accepted.id} не начислен, ЮKassa повторит`);
+                } catch (err) {}
+                return res.status(500).send('retry');
+            }
+            if (!credited.fresh) return res.status(200).send('OK');
+            try {
+                await db.note('pay', `ЮKassa: +${accepted.credits} кр. пользователю ${accepted.userId}, баланс ${credited.balance}`);
+            } catch (err) {}
+            const paidText = `Оплата получена. Начислено ${accepted.credits} кр. Баланс: ${credited.balance} кр.`;
+            const group = payment.metadata && payment.metadata.vkGroup;
+            try {
                 if (String(accepted.userId).startsWith('-')) {
                     await vk.notify(accepted.userId, paidText, group || '');
                 } else {
-                    try {
-                        await bot.telegram.sendMessage(
-                            accepted.userId,
-                            `🎉 *Оплата успешно получена!*\n\n➕ Начислено: *${accepted.credits} кредитов*\n💳 Баланс: *${newBalance} кредитов*`,
-                            { parse_mode: 'Markdown' }
-                        );
-                    } catch (e) {
-                        await db.note('pay', `ЮKassa: кредиты начислены, сообщение в чат не ушло (${accepted.userId})`);
-                    }
+                    await bot.telegram.sendMessage(
+                        accepted.userId,
+                        `🎉 *Оплата успешно получена!*\n\n➕ Начислено: *${accepted.credits} кредитов*\n💳 Баланс: *${credited.balance} кредитов*`,
+                        { parse_mode: 'Markdown' }
+                    );
                 }
-                res.status(200).send('OK');
-            } catch (error) {
-                await db.note('pay', `ЮKassa: ошибка начисления — ${error.message}`);
-                res.status(500).send('Internal Server Error');
+            } catch (err) {
+                try {
+                    await db.note('pay', `ЮKassa: кредиты начислены, сообщение в чат не ушло (${accepted.userId})`);
+                } catch (e) {}
             }
+            return res.status(200).send('OK');
         });
     }
 

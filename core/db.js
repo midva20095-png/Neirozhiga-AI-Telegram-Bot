@@ -1565,20 +1565,18 @@ async function updateBalance(userId, amount, reason) {
   try {
     await getUser(id);
     const res = await pool.query(
-      `UPDATE users
-       SET balance = GREATEST(0, balance + $1), updated_at = NOW()
-       WHERE user_id = $2
+      `WITH updated AS (
+         UPDATE users
+         SET balance = GREATEST(0, balance + $1), updated_at = NOW()
+         WHERE user_id = $2
+         RETURNING balance
+       )
+       INSERT INTO history (user_id, delta, balance, reason)
+       SELECT $2::bigint, $1::int, balance, $3 FROM updated
        RETURNING balance`,
-      [amount, id]
+      [amount, id, reason || (amount >= 0 ? 'Начисление' : 'Списание')]
     );
-    const balance = res.rows[0] ? parseInt(res.rows[0].balance, 10) : null;
-    if (balance !== null) {
-      await pool.query(
-        'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-        [id, amount, balance, reason || (amount >= 0 ? 'Начисление' : 'Списание')]
-      );
-    }
-    return balance;
+    return res.rows[0] ? parseInt(res.rows[0].balance, 10) : null;
   } catch (err) {
     console.error('❌ updateBalance error:', err.message);
     return null;
@@ -1592,25 +1590,26 @@ async function debitBalance(userId, amount, reason) {
   try {
     await getUser(id);
     const res = await pool.query(
-      `UPDATE users
-       SET balance = balance - $1, updated_at = NOW()
-       WHERE user_id = $2 AND balance >= $1
+      `WITH updated AS (
+         UPDATE users
+         SET balance = balance - $1, updated_at = NOW()
+         WHERE user_id = $2 AND balance >= $1
+         RETURNING balance
+       )
+       INSERT INTO history (user_id, delta, balance, reason)
+       SELECT $2::bigint, (-$1)::int, balance, $3 FROM updated
        RETURNING balance`,
-      [amt, id]
+      [amt, id, reason || 'Списание']
     );
     if (!res.rows[0]) return { ok: false, error: 'balance' };
-    const balance = parseInt(res.rows[0].balance, 10);
-    await pool.query(
-      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-      [id, -amt, balance, reason || 'Списание']
-    );
-    return { ok: true, balance };
+    return { ok: true, balance: parseInt(res.rows[0].balance, 10) };
   } catch (err) {
     console.error('❌ debitBalance error:', err.message);
     return { ok: false, error: 'balance' };
   }
 }
 
+// Не используется вебхуком.
 async function claimPayment(paymentId, userId, credits) {
   const res = await pool.query(
     `INSERT INTO yookassa_payment (payment_id, user_id, credits)
@@ -1622,8 +1621,59 @@ async function claimPayment(paymentId, userId, credits) {
   return !!res.rows[0];
 }
 
+// Не используется вебхуком.
 async function releasePayment(paymentId) {
   await pool.query('DELETE FROM yookassa_payment WHERE payment_id = $1', [String(paymentId)]);
+}
+
+async function creditPayment({ paymentId, userId, credits }) {
+  const id = String(userId);
+  const amount = Math.round(Number(credits) || 0);
+  const client = await pool.connect();
+  let closed = false;
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL statement_timeout = 8000');
+    const ins = await client.query(
+      `INSERT INTO yookassa_payment (payment_id, user_id, credits)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (payment_id) DO NOTHING
+       RETURNING payment_id`,
+      [String(paymentId), id, amount]
+    );
+    if (!ins.rows[0]) {
+      await client.query('COMMIT');
+      closed = true;
+      return { fresh: false };
+    }
+    const updated = await client.query(
+      `UPDATE users
+       SET balance = balance + $1, updated_at = NOW()
+       WHERE user_id = $2
+       RETURNING balance`,
+      [amount, id]
+    );
+    if (!updated.rows[0]) {
+      const missing = new Error('пользователь не найден');
+      missing.code = 'no_user';
+      throw missing;
+    }
+    const balance = parseInt(updated.rows[0].balance, 10);
+    await client.query(
+      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
+      [id, amount, balance, 'Пополнение ЮKassa']
+    );
+    await client.query('COMMIT');
+    closed = true;
+    return { fresh: true, balance };
+  } catch (error) {
+    if (!closed) {
+      try { await client.query('ROLLBACK'); } catch (err) {}
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function findTelegramUser(raw) {
@@ -2123,6 +2173,7 @@ module.exports = {
   debitBalance,
   claimPayment,
   releasePayment,
+  creditPayment,
   findTelegramUser,
   creditIncoming,
   insertSitePull,
