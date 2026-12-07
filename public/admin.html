@@ -3641,6 +3641,7 @@ async function sendBroadcast(subscribers, confirmed){
     return;
   }
   if (!d || !d.ok) {
+    document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = false; });
     if (msg) msg.textContent = (d && d.error) || 'Ошибка';
     return;
   }

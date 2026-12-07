@@ -3,8 +3,67 @@
 const crypto = require('crypto');
 
 const STATE_KEY = 'broadcast_state';
+const LEASE_KEY = 'broadcast_lease';
 const FLUSH_EVERY = 50;
 const REPEAT_MS = 10 * 60 * 1000;
+const LEASE_MS = 60 * 1000;
+const RENEW_MS = 20 * 1000;
+const KEEP_MS = 30 * 60 * 1000;
+
+function pgLease(pool) {
+  return {
+    async capture(owner, at) {
+      const res = await pool.query(
+        `INSERT INTO settings (key, value, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE
+         SET value = EXCLUDED.value, updated_at = NOW()
+         WHERE COALESCE((settings.value->>'expiry')::bigint, 0) <= $3
+            OR settings.value->>'owner' = $4
+         RETURNING key`,
+        [LEASE_KEY, JSON.stringify({ owner, expiry: at + LEASE_MS }), at, owner]
+      );
+      return res.rowCount > 0;
+    },
+    async renew(owner, at) {
+      const res = await pool.query(
+        `UPDATE settings
+         SET value = $2::jsonb, updated_at = NOW()
+         WHERE key = $1 AND value->>'owner' = $3
+         RETURNING key`,
+        [LEASE_KEY, JSON.stringify({ owner, expiry: at + LEASE_MS }), owner]
+      );
+      return res.rowCount > 0;
+    },
+    async release(owner) {
+      await pool.query(
+        `UPDATE settings
+         SET value = '{"owner":"","expiry":0}'::jsonb, updated_at = NOW()
+         WHERE key = $1 AND value->>'owner' = $2`,
+        [LEASE_KEY, owner]
+      );
+    }
+  };
+}
+
+function memoryLease() {
+  let row = { owner: '', expiry: 0 };
+  return {
+    async capture(owner, at) {
+      if (row.owner && row.owner !== owner && row.expiry > at) return false;
+      row = { owner, expiry: at + LEASE_MS };
+      return true;
+    },
+    async renew(owner, at) {
+      if (row.owner !== owner) return false;
+      row = { owner, expiry: at + LEASE_MS };
+      return true;
+    },
+    async release(owner) {
+      if (row.owner === owner) row = { owner: '', expiry: 0 };
+    }
+  };
+}
 
 function sortIds(ids) {
   return (ids || []).map((id) => String(id)).sort((a, b) => {
@@ -54,6 +113,9 @@ function createBroadcast(deps) {
   const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const gapMs = deps.gapMs == null ? 40 : deps.gapMs;
   const now = deps.now || (() => Date.now());
+  const lease = deps.lease || memoryLease();
+  const renewEvery = deps.renewMs == null ? RENEW_MS : deps.renewMs;
+  const owner = crypto.randomUUID();
   const line = deps.line || ((who, action, target, detail) => [who, action, target, detail].filter(Boolean).join(' · '));
 
   function startingView(token) {
@@ -82,6 +144,56 @@ function createBroadcast(deps) {
 
   function releaseSlot(token) {
     if (slot === token) slot = null;
+  }
+
+  function sweep(at) {
+    for (const [id, job] of jobs) {
+      if (job.status !== 'done' && job.status !== 'stopped' && job.status !== 'error') continue;
+      if (!job.finishedAt || at - job.finishedAt <= KEEP_MS) continue;
+      if (slot && slot.job === job) continue;
+      jobs.delete(id);
+    }
+  }
+
+  function armLease() {
+    let closed = false;
+    const timer = renewEvery > 0 ? setInterval(() => {
+      if (closed) return;
+      Promise.resolve(lease.renew(owner, now())).then((ok) => {
+        if (closed || ok !== false) return;
+        if (slot && slot.job && slot.job.status === 'running') slot.job.stop = true;
+      }).catch(() => {});
+    }, renewEvery) : null;
+    if (timer && timer.unref) timer.unref();
+    return async () => {
+      closed = true;
+      if (timer) clearInterval(timer);
+      try { await lease.release(owner); } catch (error) {}
+    };
+  }
+
+  async function occupy(work) {
+    sweep(now());
+    const taken = takeSlot();
+    if (!taken.token) return taken;
+    const token = taken.token;
+    let committed = false;
+    let hold = null;
+    try {
+      if (!(await lease.capture(owner, now()))) {
+        return { status: 409, body: { ok: false, error: 'busy', job: startingView(token) } };
+      }
+      hold = armLease();
+      token.leaseHold = hold;
+      const out = await work(token);
+      committed = !!(token.job && token.job.status === 'running');
+      return out;
+    } catch (error) {
+      return { status: 500, body: { error: 'Рассылка не запустилась' } };
+    } finally {
+      if (!committed && hold) await hold();
+      if (!committed) releaseSlot(token);
+    }
   }
 
   function cancelled(token) {
@@ -172,7 +284,11 @@ function createBroadcast(deps) {
     }
     job.finishedAt = now();
     try { await writeState(job, job.status); } catch (error) {}
+    const hold = slot && slot.job === job ? slot.leaseHold : null;
     if (slot && slot.job === job) slot = null;
+    if (hold) {
+      try { await hold(); } catch (error) {}
+    }
     const word = job.status === 'stopped' ? 'остановка' : job.status === 'error' ? 'сбой' : 'итог';
     await note(job.who, 'рассылка', job.platform, word + ', отправлено ' + job.sent + ' из ' + job.total + ', ошибок ' + job.failed + ', «' + preview(job.text) + '»');
   }
@@ -218,6 +334,7 @@ function createBroadcast(deps) {
         job.finishedAt = now();
         try { await writeState(job, 'stopped'); } catch (error) {}
         await note(job.who, 'рассылка', job.platform, 'остановка, отправлено 0 из ' + job.total + ', ошибок 0, «' + preview(job.text) + '»');
+        jobs.delete(job.id);
         token.job = null;
         return cancelled(token);
       }
@@ -236,11 +353,7 @@ function createBroadcast(deps) {
     async start(input) {
       const text = String((input && input.text) || '').trim();
       if (!text) return { status: 400, body: { error: 'Нужен текст' } };
-      const taken = takeSlot();
-      if (!taken.token) return taken;
-      const token = taken.token;
-      let committed = false;
-      try {
+      return occupy(async (token) => {
         const platform = input && input.platform === 'vk' ? 'vk' : 'tg';
         const subscribers = !!(input && input.subscribers);
         const saved = await readState();
@@ -253,7 +366,7 @@ function createBroadcast(deps) {
         }
         const ids = sortIds(await deps.listIds(platform, subscribers));
         if (token.stop) return cancelled(token);
-        const out = await begin({
+        return begin({
           platform,
           subscribers,
           text,
@@ -263,28 +376,17 @@ function createBroadcast(deps) {
           total: ids.length,
           offset: 0
         }, token);
-        if (out.body && out.body.error === 'stopped') return out;
-        committed = true;
-        return out;
-      } catch (error) {
-        return { status: 500, body: { error: 'Рассылка не запустилась' } };
-      } finally {
-        if (!committed) releaseSlot(token);
-      }
+      });
     },
     async resume(input) {
-      const taken = takeSlot();
-      if (!taken.token) return taken;
-      const token = taken.token;
-      let committed = false;
-      try {
+      return occupy(async (token) => {
         const saved = await readState();
         if (token.stop) return cancelled(token);
         if (!saved || saved.status !== 'running') return { status: 404, body: { error: 'Нет прерванной рассылки' } };
         const ids = sortIds(await deps.listIds(saved.platform, saved.subscribers));
         if (token.stop) return cancelled(token);
         const offset = Math.max(0, Number(saved.offset) || 0);
-        const out = await begin({
+        return begin({
           platform: saved.platform,
           subscribers: saved.subscribers,
           text: String(saved.text || ''),
@@ -298,16 +400,10 @@ function createBroadcast(deps) {
           startedAt: saved.startedAt || token.startedAt,
           resumed: true
         }, token);
-        if (out.body && out.body.error === 'stopped') return out;
-        committed = true;
-        return out;
-      } catch (error) {
-        return { status: 500, body: { error: 'Рассылка не запустилась' } };
-      } finally {
-        if (!committed) releaseSlot(token);
-      }
+      });
     },
     get(id) {
+      sweep(now());
       const job = jobs.get(String(id || ''));
       return job ? publicView(job) : null;
     },
@@ -326,6 +422,7 @@ function createBroadcast(deps) {
       return publicView(job);
     },
     async active() {
+      sweep(now());
       if (slot && !slot.job) return { ok: true, ...startingView(slot) };
       if (slot && slot.job && slot.job.status === 'running') return { ok: true, ...publicView(slot.job) };
       const saved = await readState();
@@ -351,7 +448,9 @@ function createBroadcast(deps) {
 }
 
 function attachBroadcast(app, deps) {
-  const book = deps.book || createBroadcast(deps);
+  const book = deps.book || createBroadcast(Object.assign({}, deps, {
+    lease: deps.lease || pgLease(require('./db').pool)
+  }));
   const guard = deps.requireAdmin;
   function send(res, out) {
     res.status(out.status || 200).json(out.body);
@@ -394,4 +493,7 @@ function attachBroadcast(app, deps) {
   return book;
 }
 
-module.exports = { sortIds, textHash, deliveryPlan, createBroadcast, attachBroadcast, FLUSH_EVERY, REPEAT_MS, STATE_KEY };
+module.exports = {
+  sortIds, textHash, deliveryPlan, createBroadcast, attachBroadcast, pgLease, memoryLease,
+  FLUSH_EVERY, REPEAT_MS, STATE_KEY, LEASE_KEY, LEASE_MS, RENEW_MS, KEEP_MS
+};

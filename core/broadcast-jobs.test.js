@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const jobs = require('./broadcast-jobs');
 
 function memory(extra) {
@@ -369,4 +371,190 @@ test('остановка во время запуска отменяет рас�
   assert.equal(next.status, 200);
   await book.wait(next.body.jobId);
   assert.deepEqual(counter.per(), { '1': 1, '2': 1 });
+});
+
+test('ошибка чтения состояния освобождает резервацию и отвечает 500', async () => {
+  let fail = true;
+  const book = jobs.createBroadcast({
+    readState: async () => {
+      if (fail) throw new Error('settings');
+      return null;
+    },
+    listIds: async () => ['1'],
+    writeState: async () => {},
+    note: () => {},
+    send: async () => true,
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const failed = await book.start({ text: 'сбой', platform: 'tg', who: '7' });
+  assert.equal(failed.status, 500);
+  assert.equal(failed.body.error, 'Рассылка не запустилась');
+  fail = false;
+  assert.equal((await book.active()).status, 'idle');
+  const again = await book.start({ text: 'снова', platform: 'tg', who: '7' });
+  assert.equal(again.status, 200);
+  await book.wait(again.body.jobId);
+  assert.equal(book.get(again.body.jobId).status, 'done');
+});
+
+test('остановка после заметки о старте удаляет задачу', async () => {
+  let releaseNote;
+  const gate = new Promise((resolve) => { releaseNote = resolve; });
+  const counter = countSends();
+  const book = jobs.createBroadcast({
+    readState: async () => null,
+    listIds: async () => ['1', '2'],
+    writeState: async () => {},
+    note: () => gate,
+    send: (id) => counter.hit(id),
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const pending = book.start({ text: 'старт', platform: 'tg', who: '7' });
+  await delay(20);
+  const running = [...book.jobs.values()][0];
+  assert.equal(running.status, 'running');
+  book.stop(running.id);
+  releaseNote();
+  const out = await pending;
+  assert.equal(out.body.error, 'stopped');
+  assert.equal(book.jobs.has(running.id), false);
+  assert.deepEqual(counter.per(), {});
+  assert.equal((await book.active()).status, 'idle');
+});
+
+test('готовые задачи старше 30 минут удаляются', async () => {
+  let clock = 1_700_000_000_000;
+  const box = memory({ now: () => clock, gapMs: 0 });
+  const started = await box.book.start({ text: 'старая', platform: 'tg', who: '7' });
+  await box.book.wait(started.body.jobId);
+  const job = box.book.jobs.get(started.body.jobId);
+  job.finishedAt = clock - jobs.KEEP_MS - 1;
+  assert.equal(box.book.get(started.body.jobId), null);
+  assert.equal(box.book.jobs.has(started.body.jobId), false);
+});
+
+test('ошибка записи аренды освобождает резервацию', async () => {
+  let fail = true;
+  const lease = {
+    async capture() {
+      if (fail) throw new Error('lease');
+      return true;
+    },
+    async renew() { return true; },
+    async release() {}
+  };
+  const book = jobs.createBroadcast({
+    lease,
+    readState: async () => null,
+    listIds: async () => ['1'],
+    writeState: async () => {},
+    note: () => {},
+    send: async () => true,
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const failed = await book.start({ text: 'сбой', platform: 'tg', who: '7' });
+  assert.equal(failed.status, 500);
+  assert.equal((await book.active()).status, 'idle');
+  fail = false;
+  const next = await book.start({ text: 'снова', platform: 'tg', who: '7' });
+  assert.equal(next.status, 200);
+  await book.wait(next.body.jobId);
+});
+
+test('два процесса: живая аренда даёт 409, после снятия и после срока можно занять', async () => {
+  const shared = jobs.memoryLease();
+  let clock = 5_000;
+  const counter = countSends();
+  function book() {
+    return jobs.createBroadcast({
+      lease: shared,
+      now: () => clock,
+      readState: async () => null,
+      listIds: async () => ['1'],
+      writeState: async () => {},
+      note: () => {},
+      send: (id) => counter.hit(id),
+      sleep: async () => {},
+      gapMs: 0,
+      renewMs: 0
+    });
+  }
+  const second = book();
+  let releaseSend;
+  const gate = new Promise((resolve) => { releaseSend = resolve; });
+  const held = jobs.createBroadcast({
+    lease: shared,
+    now: () => clock,
+    readState: async () => null,
+    listIds: async () => ['1'],
+    writeState: async () => {},
+    note: () => {},
+    send: async () => { await gate; return true; },
+    sleep: async () => {},
+    gapMs: 0,
+    renewMs: 0
+  });
+  const started = await held.start({ text: 'держу', platform: 'tg', who: '7' });
+  assert.equal(started.status, 200);
+  const busy = await second.start({ text: 'чужая', platform: 'tg', who: '8' });
+  assert.equal(busy.status, 409);
+  assert.equal(busy.body.error, 'busy');
+  clock += jobs.LEASE_MS + 1;
+  const first = book();
+  const afterExpiry = await first.start({ text: 'срок', platform: 'tg', who: '9' });
+  assert.equal(afterExpiry.status, 200);
+  releaseSend();
+  await held.wait(started.body.jobId);
+  await first.wait(afterExpiry.body.jobId);
+  const released = jobs.memoryLease();
+  const ownerBook = jobs.createBroadcast({
+    lease: released,
+    now: () => 10,
+    readState: async () => null,
+    listIds: async () => ['1'],
+    writeState: async () => {},
+    note: () => {},
+    send: async () => true,
+    sleep: async () => {},
+    gapMs: 0,
+    renewMs: 0
+  });
+  const other = jobs.createBroadcast({
+    lease: released,
+    now: () => 10,
+    readState: async () => null,
+    listIds: async () => ['2'],
+    writeState: async () => {},
+    note: () => {},
+    send: async () => true,
+    sleep: async () => {},
+    gapMs: 0,
+    renewMs: 0
+  });
+  const mine = await ownerBook.start({ text: 'моя', platform: 'tg', who: '1' });
+  await ownerBook.wait(mine.body.jobId);
+  const yours = await other.start({ text: 'твоя', platform: 'tg', who: '2' });
+  assert.equal(yours.status, 200);
+  await other.wait(yours.body.jobId);
+});
+
+test('postgres: аренда рассылки берётся условным обновлением', { skip: process.env.BROADCAST_DATABASE_URL ? false : 'нет BROADCAST_DATABASE_URL' }, () => {
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync(process.execPath, ['core/broadcast-lease.live.js'], {
+    cwd: path.join(__dirname, '..'),
+    env: Object.assign({}, process.env, { DATABASE_URL: process.env.BROADCAST_DATABASE_URL }),
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test('кнопки отправки включаются, если сервер ответил без ok', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/admin.html'), 'utf8');
+  const fn = html.slice(html.indexOf('async function sendBroadcast'), html.indexOf('async function stopBroadcast'));
+  const bad = fn.slice(fn.indexOf('if (!d || !d.ok)'));
+  assert.match(bad, /button\.disabled = false/);
+  assert.match(bad, /\|\| 'Ошибка'/);
 });
