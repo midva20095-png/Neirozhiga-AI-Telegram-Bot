@@ -1,0 +1,153 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const axios = require('axios');
+const catalog = require('./catalog');
+const plugin = require('../ai_plugins/bratukha_plugin');
+
+function model(key) {
+    const found = catalog.getModel(key, { includeDisabled: true });
+    assert.ok(found, key);
+    return found;
+}
+
+// processRequest доходит до axios.post и останавливается подменой. Сети нет.
+async function capture(context) {
+    const posts = [];
+    const prevPost = axios.post;
+    const prevKey = process.env.BRATUKHA_API_KEY;
+    process.env.BRATUKHA_API_KEY = 'test-key';
+    axios.post = async (url, body) => {
+        posts.push({ url, body });
+        throw new Error('mock-stop');
+    };
+    try {
+        await plugin.processRequest(context);
+        assert.fail('подмена должна остановить запрос до сети');
+    } catch (error) {
+        assert.equal(error.message, 'mock-stop');
+    } finally {
+        axios.post = prevPost;
+        if (prevKey === undefined) delete process.env.BRATUKHA_API_KEY;
+        else process.env.BRATUKHA_API_KEY = prevKey;
+    }
+    assert.equal(posts.length, 1);
+    const base = process.env.BRATUKHA_API_URL || 'https://bratuha.ru/api/v1';
+    assert.equal(posts[0].url, `${base}/operations`);
+    return posts[0].body;
+}
+
+test('Suno песня: 30 кредитов, трек со словами', async () => {
+    const suno = model('suno');
+    assert.equal(catalog.quote(suno, { quality: 'song' }), 30);
+    const short = await capture({
+        spec: suno,
+        modelKey: suno.key,
+        quality: 'song',
+        prompt: 'тихая песня про дождь'
+    });
+    assert.equal(short.tool, 'suno');
+    assert.deepEqual(short.input, {
+        suno_generation_type: 'create_track',
+        customMode: 'false',
+        suno_model: 'V6',
+        instrumental: 'false',
+        prompt_simple: 'тихая песня про дождь'
+    });
+    const long = await capture({
+        spec: suno,
+        modelKey: suno.key,
+        quality: 'song',
+        prompt: 'п'.repeat(3001)
+    });
+    assert.equal(long.input.prompt_simple.length, 3000);
+    assert.equal(long.input.instrumental, 'false');
+    assert.equal(catalog.quote(suno, { quality: 'song' }), 30);
+});
+
+test('Suno инструментал: 30 кредитов, тот же трек без слов', async () => {
+    const suno = model('suno');
+    assert.equal(catalog.quote(suno, { quality: 'instrumental' }), 30);
+    const body = await capture({
+        spec: suno,
+        modelKey: suno.key,
+        quality: 'instrumental',
+        prompt: 'пианино'
+    });
+    assert.equal(body.tool, 'suno');
+    assert.equal(body.input.suno_generation_type, 'create_track');
+    assert.equal(body.input.customMode, 'false');
+    assert.equal(body.input.suno_model, 'V6');
+    assert.equal(body.input.instrumental, 'true');
+    assert.equal(body.input.prompt_simple, 'пианино');
+    assert.equal(body.input.sounds_prompt, undefined);
+    const long = await capture({
+        spec: suno,
+        modelKey: suno.key,
+        quality: 'instrumental',
+        prompt: 'и'.repeat(3001)
+    });
+    assert.equal(long.input.prompt_simple.length, 3000);
+    assert.equal(long.input.instrumental, 'true');
+});
+
+test('Suno звуки: 30 кредитов, отдельный тип запроса', async () => {
+    const suno = model('suno');
+    assert.equal(catalog.quote(suno, { quality: 'sounds' }), 30);
+    const body = await capture({
+        spec: suno,
+        modelKey: suno.key,
+        quality: 'sounds',
+        prompt: 'дождь по крыше'
+    });
+    assert.equal(body.tool, 'suno');
+    assert.deepEqual(body.input, {
+        suno_generation_type: 'sounds',
+        sounds_model: 'V6',
+        sounds_prompt: 'дождь по крыше'
+    });
+    const long = await capture({
+        spec: suno,
+        modelKey: suno.key,
+        quality: 'sounds',
+        prompt: 'з'.repeat(501)
+    });
+    assert.equal(long.input.sounds_prompt.length, 500);
+    assert.equal(long.input.suno_generation_type, 'sounds');
+    assert.equal(long.input.prompt_simple, undefined);
+    assert.equal(long.input.instrumental, undefined);
+});
+
+function supplierVoice(slug) {
+    return plugin.BRATUKHA_MODELS.find(item => item.slug === slug) || null;
+}
+
+async function voiceCase(key) {
+    const voice = model(key);
+    assert.equal(voice.site, undefined);
+    assert.equal(voice.cost, 100);
+    assert.equal(catalog.quote(voice, {}), 100);
+    const listed = supplierVoice(key);
+    assert.ok(listed);
+    assert.equal(listed.slug, voice.key);
+    assert.equal(listed.price, 20);
+    assert.equal(listed.unit, '1000 символов');
+    const shortText = 'Короткий текст';
+    const short = await capture({ spec: voice, modelKey: voice.key, prompt: shortText });
+    assert.equal(short.tool, key);
+    assert.deepEqual(short.input, { prompt: shortText, text: shortText });
+    const longText = 'д'.repeat(2500);
+    const long = await capture({ spec: voice, modelKey: voice.key, prompt: longText });
+    assert.equal(long.tool, key);
+    assert.equal(long.input.prompt, longText);
+    assert.equal(long.input.text, longText);
+    assert.equal(long.input.prompt.length, 2500);
+    assert.equal(catalog.quote(voice, {}), 100);
+}
+
+test('qwen3-tts: короткий и длинный текст стоят 100 кредитов', async () => {
+    await voiceCase('qwen3-tts');
+});
+
+test('qwen3-tts-flash: короткий и длинный текст стоят 100 кредитов', async () => {
+    await voiceCase('qwen3-tts-flash');
+});
