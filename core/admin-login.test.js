@@ -50,6 +50,48 @@ test('слабый, короткий и пустой пароль не пуск�
     assert.equal(stranger.token, undefined);
 });
 
+test('длина пароля 7, 8, 11, 12 и 13 решает вход и предупреждение', () => {
+    process.env.BOT_TOKEN = 'login-test-token';
+    const box = auth();
+    box.resetLoginFails();
+    const lengths = [
+        { password: 'abcdefg', length: 7, gate: 'off', warning: false },
+        { password: 'abcdefgh', length: 8, gate: 'short', warning: true },
+        { password: 'abcdefghijk', length: 11, gate: 'short', warning: true },
+        { password: 'abcdefghijkl', length: 12, gate: 'ok', warning: false },
+        { password: 'abcdefghijklm', length: 13, gate: 'ok', warning: false }
+    ];
+    lengths.forEach((item, index) => {
+        assert.equal(item.password.length, item.length);
+        process.env.ADMIN_PASSWORD = item.password;
+        assert.equal(box.passwordGate(), item.gate);
+        const warning = box.passwordStartupWarning();
+        if (item.warning) {
+            assert.match(warning, /короче 12/);
+            assert.equal(warning.includes(item.password), false);
+        } else {
+            assert.equal(warning, '');
+        }
+        const out = box.loginResult(req({ password: item.password }, '5.5.5.' + index), 20_000 + index);
+        if (item.gate === 'off') {
+            assert.equal(out.status, 503);
+            assert.equal(out.token, undefined);
+        } else {
+            assert.ok(out.token);
+            assert.equal(out.status, undefined);
+        }
+    });
+    for (const weak of ['qwertyuiop', 'задайте-длинный-пароль']) {
+        process.env.ADMIN_PASSWORD = weak;
+        assert.ok(weak.length >= 8);
+        assert.equal(box.passwordGate(), 'off');
+        assert.equal(box.passwordStartupWarning(), '');
+        const out = box.loginResult(req({ password: weak }, '5.5.5.9'), 30_000);
+        assert.equal(out.status, 503);
+        assert.equal(out.token, undefined);
+    }
+});
+
 test('пять ошибок с одного адреса дают 429, успешный пароль сбрасывает счётчик', () => {
     process.env.BOT_TOKEN = 'login-test-token';
     process.env.ADMIN_PASSWORD = 'long-enough-password';
