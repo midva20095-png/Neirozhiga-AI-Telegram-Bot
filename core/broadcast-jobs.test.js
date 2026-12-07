@@ -211,12 +211,86 @@ test('тот же текст и платформа в течение 10 мину
   assert.equal(again.status, 409);
   assert.equal(again.body.error, 'repeat');
   assert.equal(again.body.needConfirm, true);
-  const confirmed = await box.book.start({ text: 'повтор', platform: 'vk', confirm: true, who: '7' });
+  assert.equal(typeof again.body.confirmToken, 'string');
+  const denied = await box.book.start({ text: 'повтор', platform: 'vk', confirm: true, who: '7' });
+  assert.equal(denied.status, 400);
+  assert.equal(denied.body.error, 'Подтверждение не принято');
+  const wrong = await box.book.start({
+    text: 'чужой',
+    platform: 'vk',
+    confirmToken: again.body.confirmToken,
+    requestId: 'confirm-wrong-1',
+    who: '7'
+  });
+  assert.equal(wrong.status, 400);
+  const confirmed = await box.book.start({
+    text: 'повтор',
+    platform: 'vk',
+    confirmToken: again.body.confirmToken,
+    requestId: 'confirm-once-1',
+    who: '7'
+  });
   assert.equal(confirmed.status, 200);
   await box.book.wait(confirmed.body.jobId);
+  const reused = await box.book.start({
+    text: 'повтор',
+    platform: 'vk',
+    confirmToken: again.body.confirmToken,
+    requestId: 'confirm-once-2',
+    who: '7'
+  });
+  assert.equal(reused.status, 400);
+  assert.equal(reused.body.error, 'Подтверждение не принято');
   const other = await box.book.start({ text: 'повтор', platform: 'tg', who: '7' });
   assert.equal(other.status, 200);
   await box.book.wait(other.body.jobId);
+  const fresh = await box.book.start({ text: 'другой текст', platform: 'vk', who: '7' });
+  assert.equal(fresh.status, 200);
+  await box.book.wait(fresh.body.jobId);
+});
+
+test('один и тот же номер запроса не запускает рассылку второй раз', async () => {
+  const box = memory({ listIds: async () => ['1'] });
+  const first = await box.book.start({ text: 'раз', platform: 'tg', requestId: 'request-id-1', who: '7' });
+  assert.equal(first.status, 200);
+  await box.book.wait(first.body.jobId);
+  const again = await box.book.start({ text: 'раз', platform: 'tg', requestId: 'request-id-1', who: '7' });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.jobId, first.body.jobId);
+  assert.equal(box.sent.length, 1);
+  assert.equal(box.notes.length, 2);
+});
+
+test('два одновременных запроса с одним номером шлют один раз', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const sent = [];
+  const box = memory({
+    listIds: async () => ['1'],
+    send: async (id) => { sent.push(String(id)); await gate; return true; }
+  });
+  const [first, second] = await Promise.all([
+    box.book.start({ text: 'раз', platform: 'tg', requestId: 'request-id-2', who: '7' }),
+    box.book.start({ text: 'раз', platform: 'tg', requestId: 'request-id-2', who: '7' })
+  ]);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal(second.body.jobId, first.body.jobId);
+  release();
+  await box.book.wait(first.body.jobId);
+  assert.deepEqual(sent, ['1']);
+});
+
+test('номер запроса старше 10 минут не мешает новой рассылке', async () => {
+  let clock = 1_700_000_000_000;
+  const box = memory({ listIds: async () => ['1'], now: () => clock });
+  const first = await box.book.start({ text: 'раз', platform: 'tg', requestId: 'request-old-1', who: '7' });
+  await box.book.wait(first.body.jobId);
+  clock += 10 * 60 * 1000 + 1;
+  const again = await box.book.start({ text: 'другой', platform: 'tg', requestId: 'request-old-1', who: '7' });
+  assert.equal(again.status, 200);
+  assert.notEqual(again.body.jobId, first.body.jobId);
+  assert.equal(box.sent.length, 2);
 });
 
 function delay(ms) {

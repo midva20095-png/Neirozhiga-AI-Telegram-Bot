@@ -109,6 +109,9 @@ function publicView(job) {
 
 function createBroadcast(deps) {
   const jobs = new Map();
+  const seen = new Map();
+  const flight = new Map();
+  const tickets = new Map();
   let slot = null;
   const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const gapMs = deps.gapMs == null ? 40 : deps.gapMs;
@@ -348,35 +351,112 @@ function createBroadcast(deps) {
     return { status: 200, body: { ok: true, jobId: job.id, total: job.total, offset: job.offset } };
   }
 
+  function cleanRequestId(value) {
+    const id = String(value == null ? '' : value).trim();
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) return '';
+    return id;
+  }
+
+  function pruneMarks(at) {
+    for (const [id, row] of seen) {
+      if (at - row.at > REPEAT_MS) seen.delete(id);
+    }
+    for (const [id, row] of tickets) {
+      if (at - row.at > REPEAT_MS) tickets.delete(id);
+    }
+  }
+
+  function remember(requestId, result) {
+    if (!requestId || !result || result.status === 500) return result;
+    if (result.body && result.body.error === 'busy') return result;
+    seen.set(requestId, { at: now(), result });
+    return result;
+  }
+
+  function issueTicket(text, platform, subscribers) {
+    const id = crypto.randomBytes(16).toString('hex');
+    tickets.set(id, {
+      textHash: textHash(text),
+      platform,
+      subscribers: !!subscribers,
+      at: now()
+    });
+    return id;
+  }
+
+  function claimTicket(id, text, platform, subscribers) {
+    const key = String(id || '').trim();
+    const row = tickets.get(key);
+    if (!row) return false;
+    if (now() - row.at > REPEAT_MS) {
+      tickets.delete(key);
+      return false;
+    }
+    if (row.textHash !== textHash(text) || row.platform !== platform || row.subscribers !== !!subscribers) return false;
+    tickets.delete(key);
+    return true;
+  }
+
+  async function runStart(input, text, requestId) {
+    return occupy(async (token) => {
+      pruneMarks(now());
+      if (requestId && seen.has(requestId)) return seen.get(requestId).result;
+      const platform = input && input.platform === 'vk' ? 'vk' : 'tg';
+      const subscribers = !!(input && input.subscribers);
+      const confirmToken = String((input && input.confirmToken) || '').trim();
+      if (input && input.confirm && !confirmToken) {
+        return remember(requestId, { status: 400, body: { ok: false, error: 'Подтверждение не принято' } });
+      }
+      const saved = await readState();
+      if (token.stop) return cancelled(token);
+      const stamp = now();
+      const repeat = !!(saved && saved.finishedAt && (saved.status === 'done' || saved.status === 'stopped')
+        && stamp - Number(saved.finishedAt) <= REPEAT_MS
+        && saved.textHash === textHash(text) && saved.platform === platform);
+      if (confirmToken) {
+        if (!claimTicket(confirmToken, text, platform, subscribers)) {
+          return remember(requestId, { status: 400, body: { ok: false, error: 'Подтверждение не принято' } });
+        }
+      } else if (repeat) {
+        return remember(requestId, {
+          status: 409,
+          body: {
+            ok: false,
+            error: 'repeat',
+            needConfirm: true,
+            confirmToken: issueTicket(text, platform, subscribers)
+          }
+        });
+      }
+      const ids = sortIds(await deps.listIds(platform, subscribers));
+      if (token.stop) return cancelled(token);
+      return remember(requestId, await begin({
+        platform,
+        subscribers,
+        text,
+        textHash: textHash(text),
+        who: input.who || 'пароль',
+        ids,
+        total: ids.length,
+        offset: 0
+      }, token));
+    });
+  }
+
   return {
     jobs,
     async start(input) {
       const text = String((input && input.text) || '').trim();
       if (!text) return { status: 400, body: { error: 'Нужен текст' } };
-      return occupy(async (token) => {
-        const platform = input && input.platform === 'vk' ? 'vk' : 'tg';
-        const subscribers = !!(input && input.subscribers);
-        const saved = await readState();
-        if (token.stop) return cancelled(token);
-        const stamp = now();
-        if (!input.confirm && saved && saved.finishedAt && (saved.status === 'done' || saved.status === 'stopped')
-          && stamp - Number(saved.finishedAt) <= REPEAT_MS
-          && saved.textHash === textHash(text) && saved.platform === platform) {
-          return { status: 409, body: { ok: false, error: 'repeat', needConfirm: true } };
-        }
-        const ids = sortIds(await deps.listIds(platform, subscribers));
-        if (token.stop) return cancelled(token);
-        return begin({
-          platform,
-          subscribers,
-          text,
-          textHash: textHash(text),
-          who: input.who || 'пароль',
-          ids,
-          total: ids.length,
-          offset: 0
-        }, token);
+      const requestId = cleanRequestId(input && input.requestId);
+      pruneMarks(now());
+      if (requestId && seen.has(requestId)) return seen.get(requestId).result;
+      if (requestId && flight.has(requestId)) return flight.get(requestId);
+      const run = runStart(input, text, requestId).finally(() => {
+        if (requestId) flight.delete(requestId);
       });
+      if (requestId) flight.set(requestId, run);
+      return run;
     },
     async resume(input) {
       return occupy(async (token) => {
@@ -487,6 +567,8 @@ function attachBroadcast(app, deps) {
       platform,
       subscribers: !!body.subscribers,
       confirm: !!body.confirm,
+      confirmToken: body.confirmToken,
+      requestId: body.requestId,
       who: deps.who ? deps.who(req) : 'пароль'
     }));
   });

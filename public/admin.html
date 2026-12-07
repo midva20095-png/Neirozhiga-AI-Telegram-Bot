@@ -3631,17 +3631,24 @@ async function refreshBroadcast(){
     broadcastTimer = null;
   }
 }
-async function sendBroadcast(subscribers, confirmed){
+let broadcastSending = false;
+function broadcastRequestId(){
+  if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return 'req-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+}
+async function sendBroadcast(subscribers){
+  if (broadcastSending) return;
   const area = document.getElementById('bcast');
   const text = area ? area.value.trim() : '';
   if (!text) return alert('Введите текст');
   if (!broadcastAudience) return alert('Сначала дождитесь числа получателей');
   const total = subscribers ? broadcastAudience.subscribers : broadcastAudience.total;
   const who = subscribers ? 'подписавшимся' : ('клиентам '+placeName());
-  if (!confirmed && !confirm('Отправить рассылку '+total+' '+who+'?')) return;
-  const body = { text: text, platform: place };
+  broadcastSending = true;
+  try {
+  if (!confirm('Отправить рассылку '+total+' '+who+'?')) return;
+  const body = { text: text, platform: place, requestId: broadcastRequestId() };
   if (subscribers) body.subscribers = true;
-  if (confirmed) body.confirm = true;
   document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = true; });
   let d;
   try {
@@ -3652,12 +3659,21 @@ async function sendBroadcast(subscribers, confirmed){
     if (failed) failed.textContent = e.message || 'Ошибка';
     return;
   }
-  if (d && d.error === 'repeat' && d.needConfirm) {
+  if (d && d.error === 'repeat' && d.needConfirm && d.confirmToken) {
     if (!confirm('Такая рассылка уже была')) {
       document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = false; });
       return;
     }
-    return sendBroadcast(subscribers, true);
+    const again = { text: text, platform: place, requestId: broadcastRequestId(), confirmToken: d.confirmToken };
+    if (subscribers) again.subscribers = true;
+    try {
+      d = await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify(again)});
+    } catch (e) {
+      document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = false; });
+      const failed = document.getElementById('bmsg');
+      if (failed) failed.textContent = e.message || 'Ошибка';
+      return;
+    }
   }
   if (d && d.error === 'stopped') {
     document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = false; });
@@ -3678,7 +3694,10 @@ async function sendBroadcast(subscribers, confirmed){
     return;
   }
   if (msg) msg.textContent = 'Отправка…';
-  watchBroadcast();
+  await watchBroadcast();
+  } finally {
+    broadcastSending = false;
+  }
 }
 async function stopBroadcast(){
   const id = broadcastJob && broadcastJob.jobId;
@@ -3815,7 +3834,7 @@ document.addEventListener('click', function(event){
     setService(provider, node.getAttribute('data-on') === '1');
     return;
   }
-  if (act === 'broadcast-send') { sendBroadcast(node.getAttribute('data-subscribers') === '1'); return; }
+  if (act === 'broadcast-send') { if (node.disabled) return; sendBroadcast(node.getAttribute('data-subscribers') === '1'); return; }
   if (act === 'broadcast-stop') { stopBroadcast(); return; }
   if (act === 'broadcast-resume') { resumeBroadcast(); return; }
 });

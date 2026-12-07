@@ -56,6 +56,66 @@ function call(server, method, path, options) {
   });
 }
 
+test('повторный POST с тем же номером не шлёт второй раз, а confirm без метки отклоняется', async () => {
+  const sent = [];
+  const store = { value: null };
+  const box = jobs.createBroadcast({
+    listIds: async () => ['1'],
+    send: async (id) => { sent.push(String(id)); return true; },
+    readState: async () => store.value,
+    writeState: async (value) => { store.value = value; },
+    sleep: async () => {},
+    gapMs: 0
+  });
+  const server = await listen(appWith(box));
+  try {
+    const first = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'привет', platform: 'tg', requestId: 'http-request-1' }
+    });
+    assert.equal(first.status, 200);
+    await box.wait(first.json.jobId);
+    const replay = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'привет', platform: 'tg', requestId: 'http-request-1' }
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.json.jobId, first.json.jobId);
+    const bare = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'привет', platform: 'tg', confirm: true, requestId: 'http-request-2' }
+    });
+    assert.equal(bare.status, 400);
+    assert.equal(bare.json.error, 'Подтверждение не принято');
+    const challenge = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'привет', platform: 'tg', requestId: 'http-request-3' }
+    });
+    assert.equal(challenge.status, 409);
+    assert.equal(challenge.json.error, 'repeat');
+    const once = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'привет', platform: 'tg', requestId: 'http-request-4', confirmToken: challenge.json.confirmToken }
+    });
+    assert.equal(once.status, 200);
+    await box.wait(once.json.jobId);
+    const twice = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'привет', platform: 'tg', requestId: 'http-request-5', confirmToken: challenge.json.confirmToken }
+    });
+    assert.equal(twice.status, 400);
+    const other = await call(server, 'POST', '/api/admin/broadcast', {
+      token: 'test-token',
+      body: { text: 'другой', platform: 'tg', requestId: 'http-request-6' }
+    });
+    assert.equal(other.status, 200);
+    await box.wait(other.json.jobId);
+    assert.deepEqual(sent, ['1', '1', '1']);
+  } finally {
+    server.close();
+  }
+});
+
 test('без токена рассылка отвечает 401', async () => {
   const box = jobs.createBroadcast({
     listIds: async () => ['1'],
