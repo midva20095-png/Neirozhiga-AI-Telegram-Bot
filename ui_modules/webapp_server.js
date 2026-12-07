@@ -1802,15 +1802,9 @@ function startWebApp() {
     });
 
     app.post('/api/admin/login', (req, res) => {
-        const { password, initData } = req.body || {};
-        if (initData) {
-            const user = auth.validateInitData(initData);
-            if (user && auth.isAdminId(user.id)) return res.json({ token: auth.issueAdminToken(user.id) });
-        }
-        if (password && auth.checkAdminPassword(password)) {
-            return res.json({ token: auth.issueAdminToken('password') });
-        }
-        return res.status(401).json({ error: 'Неверный пароль' });
+        const out = auth.loginResult(req);
+        if (out.token) return res.json({ token: out.token });
+        return res.status(out.status).json({ error: out.error });
     });
 
     app.get('/api/admin/me', requireAdmin, (req, res) => res.json({ ok: true }));
@@ -2821,7 +2815,13 @@ function startWebApp() {
 
     app.get('/api/admin/journal', requireAdmin, async (req, res) => {
         try {
-            res.json({ items: await db.listJournal(200) });
+            const query = req.query || {};
+            const limit = query.limit == null || query.limit === '' ? 200 : query.limit;
+            const filter = {};
+            if (query.kind) filter.kind = query.kind;
+            if (query.q) filter.q = query.q;
+            if (query.before) filter.before = query.before;
+            res.json({ items: await db.listJournal(limit, filter) });
         } catch (e) {
             res.status(500).json({ error: 'Журнал недоступен' });
         }
@@ -2862,6 +2862,9 @@ function startWebApp() {
         }
         catch (e) { res.status(500).json({ error: e.message }); }
     });
+
+    const passwordWarning = auth.passwordStartupWarning();
+    if (passwordWarning) db.note('sys', passwordWarning).catch(() => {});
 
     const PORT = process.env.PORT || 10000;
     app.listen(PORT, '0.0.0.0', () => {

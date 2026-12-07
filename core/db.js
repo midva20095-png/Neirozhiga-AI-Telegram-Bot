@@ -896,22 +896,54 @@ async function listDonutLog(groupId, limit) {
   return res.rows;
 }
 
+function journalSelect(limit, filter) {
+  const n = Math.min(200, Math.max(1, Number(limit) || 80));
+  const where = [];
+  const params = [];
+  const kind = String((filter && filter.kind) || '').trim().slice(0, 20);
+  const q = String((filter && filter.q) || '').trim().slice(0, 100);
+  const before = Number(filter && filter.before);
+  if (kind) {
+    params.push(kind);
+    where.push(`kind = $${params.length}`);
+  }
+  if (q) {
+    params.push(`%${q.replace(/[!%_]/g, '!$&')}%`);
+    where.push(`message ILIKE $${params.length} ESCAPE '!'`);
+  }
+  if (Number.isInteger(before) && before > 0) {
+    params.push(before);
+    where.push(`id < $${params.length}`);
+  }
+  params.push(n);
+  return {
+    text: `SELECT id, kind, message, created_at FROM journal${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT $${params.length}`,
+    params
+  };
+}
+
 async function note(kind, message) {
   const line = String(message || '').replace(/\s+/g, ' ').trim().slice(0, 500);
   if (!line) return;
   console.log(`[${kind}] ${line}`);
   try {
     await pool.query('INSERT INTO journal (kind, message) VALUES ($1, $2)', [String(kind || 'sys').slice(0, 20), line]);
-    await pool.query('DELETE FROM journal WHERE id NOT IN (SELECT id FROM journal ORDER BY id DESC LIMIT 200)');
+    await pool.query(
+      `DELETE FROM journal
+       WHERE created_at < NOW() - INTERVAL '90 days'
+          OR id NOT IN (
+            SELECT id FROM journal
+            WHERE created_at >= NOW() - INTERVAL '90 days'
+            ORDER BY id DESC
+            LIMIT 5000
+          )`
+    );
   } catch (e) {}
 }
 
-async function listJournal(limit) {
-  const n = Math.min(200, Math.max(1, Number(limit) || 80));
-  const res = await pool.query(
-    'SELECT id, kind, message, created_at FROM journal ORDER BY id DESC LIMIT $1',
-    [n]
-  );
+async function listJournal(limit, filter) {
+  const query = journalSelect(limit, filter || {});
+  const res = await pool.query(query.text, query.params);
   return res.rows;
 }
 
@@ -2185,6 +2217,7 @@ module.exports = {
   listLessonMemory,
   note,
   listJournal,
+  journalSelect,
   touchUser,
   recordGeneration,
   recordGenDuration,

@@ -2,6 +2,16 @@ const crypto = require('crypto');
 
 const INIT_DATA_MAX_AGE_SEC = 7 * 24 * 3600;
 const ADMIN_TOKEN_TTL_SEC = 7 * 24 * 3600;
+const PASSWORD_TOKEN_TTL_SEC = 24 * 3600;
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_FAILS = 5;
+const WEAK_PASSWORDS = new Set([
+    'admin123', 'admin1234', 'password', 'password1', 'password123',
+    '12345678', '123456789', '1234567890', 'qwerty123', 'qwertyui', 'qwertyuiop',
+    'letmein', 'welcome1', 'iloveyou', 'adminadmin', 'passw0rd', 'abc12345',
+    '11111111', '00000000', '87654321', 'задайте-длинный-пароль'
+]);
+const loginFails = new Map();
 
 let fallbackSecret = null;
 
@@ -218,20 +228,22 @@ async function vkUserForAppToken(access, fetchImpl) {
 }
 
 function issueAdminToken(subject) {
-    const exp = Math.floor(Date.now() / 1000) + ADMIN_TOKEN_TTL_SEC;
+    const ttl = String(subject) === 'password' ? PASSWORD_TOKEN_TTL_SEC : ADMIN_TOKEN_TTL_SEC;
+    const exp = Math.floor(Date.now() / 1000) + ttl;
     const body = Buffer.from(JSON.stringify({ sub: String(subject), exp })).toString('base64url');
     const sig = hmac(`admin:${secretBase()}`, body).toString('base64url');
     return `${body}.${sig}`;
 }
 
-function verifyAdminToken(token) {
+function verifyAdminToken(token, nowSec) {
     const [body, sig] = String(token || '').split('.');
     if (!body || !sig) return null;
     const expected = hmac(`admin:${secretBase()}`, body).toString('base64url');
     if (!safeEqual(expected, sig)) return null;
     try {
         const data = JSON.parse(Buffer.from(body, 'base64url').toString());
-        if (!data.exp || data.exp < Date.now() / 1000) return null;
+        const now = Number.isFinite(nowSec) ? nowSec : Date.now() / 1000;
+        if (!data.exp || data.exp < now) return null;
         if (data.sub !== 'password' && !isAdminId(data.sub)) return null;
         return data;
     } catch (e) {
@@ -239,10 +251,102 @@ function verifyAdminToken(token) {
     }
 }
 
+function configuredPassword() {
+    const raw = process.env.ADMIN_PASSWORD;
+    if (raw == null) return '';
+    return String(raw).trim();
+}
+
+function passwordGate() {
+    const value = configuredPassword();
+    if (!value || value.length < 8 || WEAK_PASSWORDS.has(value.toLowerCase())) return 'off';
+    if (value.length < 12) return 'short';
+    return 'ok';
+}
+
+function passwordStartupWarning() {
+    if (passwordGate() !== 'short') return '';
+    return 'Пароль входа короче 12 символов. Лучше задать более длинный.';
+}
+
 function checkAdminPassword(password) {
-    const expected = process.env.ADMIN_PASSWORD || 'admin123';
-    if (!expected || !password) return false;
+    const expected = configuredPassword();
+    if (passwordGate() === 'off' || !password) return false;
     return safeEqual(hmac('pw', String(password)).toString('hex'), hmac('pw', expected).toString('hex'));
+}
+
+// Сколько прокси перед приложением дописывают адрес справа в X-Forwarded-For.
+// 1 — правый адрес, как у одного прокси Railway. Левее этого места адрес мог прислать клиент.
+function proxyHops() {
+    const raw = String(process.env.ADMIN_PROXY_HOPS == null ? '' : process.env.ADMIN_PROXY_HOPS).trim();
+    const n = raw === '' ? 1 : Number(raw);
+    if (!Number.isInteger(n) || n < 1) return 1;
+    return Math.min(n, 5);
+}
+
+function clientAddress(req) {
+    const header = req && req.headers ? req.headers['x-forwarded-for'] : '';
+    const parts = String(header || '').split(',').map(part => part.trim()).filter(Boolean);
+    const at = parts.length - proxyHops();
+    const socket = String((req && req.socket && req.socket.remoteAddress) || '');
+    const raw = at >= 0 ? parts[at] : socket;
+    return raw.replace(/^::ffff:/, '').slice(0, 80) || 'unknown';
+}
+
+function sweepLoginFails(now) {
+    for (const [ip, row] of loginFails) {
+        if (!row || row.until <= now) loginFails.delete(ip);
+    }
+}
+
+function loginFailCount() {
+    return loginFails.size;
+}
+
+function loginBlock(ip, now) {
+    const row = loginFails.get(ip);
+    if (!row || row.until <= now || row.count < LOGIN_FAILS) return 0;
+    return Math.max(1, Math.ceil((row.until - now) / 60000));
+}
+
+function loginFailure(ip, now) {
+    let row = loginFails.get(ip);
+    if (!row || row.until <= now) row = { count: 0, until: now + LOGIN_WINDOW_MS };
+    row.count += 1;
+    loginFails.set(ip, row);
+    if (row.count < LOGIN_FAILS) return 0;
+    return Math.max(1, Math.ceil((row.until - now) / 60000));
+}
+
+function loginSuccess(ip) {
+    loginFails.delete(ip);
+}
+
+function resetLoginFails() {
+    loginFails.clear();
+}
+
+function loginResult(req, nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    sweepLoginFails(now);
+    const body = (req && req.body) || {};
+    if (body.initData) {
+        const user = validateInitData(body.initData);
+        if (user && isAdminId(user.id)) return { token: issueAdminToken(user.id) };
+    }
+    if (passwordGate() === 'off') {
+        return { status: 503, error: 'Пароль входа не настроен или слишком простой' };
+    }
+    const ip = clientAddress(req);
+    const blocked = loginBlock(ip, now);
+    if (blocked) return { status: 429, error: `Слишком много попыток, подождите ${blocked} минут` };
+    if (body.password && checkAdminPassword(body.password)) {
+        loginSuccess(ip);
+        return { token: issueAdminToken('password') };
+    }
+    const wait = loginFailure(ip, now);
+    if (wait) return { status: 429, error: `Слишком много попыток, подождите ${wait} минут` };
+    return { status: 401, error: 'Неверный пароль' };
 }
 
 module.exports = {
@@ -258,5 +362,13 @@ module.exports = {
     vkUserForAppToken,
     issueAdminToken,
     verifyAdminToken,
-    checkAdminPassword
+    checkAdminPassword,
+    passwordGate,
+    passwordStartupWarning,
+    clientAddress,
+    loginResult,
+    resetLoginFails,
+    loginFailCount,
+    PASSWORD_TOKEN_TTL_SEC,
+    ADMIN_TOKEN_TTL_SEC
 };
