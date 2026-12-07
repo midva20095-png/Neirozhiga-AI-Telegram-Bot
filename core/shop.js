@@ -290,14 +290,49 @@ async function finishOrder(groupId, orderId) {
 }
 
 async function takeCreditOrder(groupId, orderId) {
-    const res = await database().pool.query(
-        `UPDATE vk_shop_order SET status = 'done'
-         WHERE id = $1 AND group_id = $2 AND status = 'new' AND kind = 'credit'
-         RETURNING id, user_id::text AS user_id, credits, bonuses`,
-        [Math.round(Number(orderId) || 0), groupOf(groupId)]
-    );
-    if (!res.rows[0]) return { ok: false, error: 'Заявку уже закрыли.' };
-    return { ok: true, order: { id: Number(res.rows[0].id), userId: String(res.rows[0].user_id), credits: Number(res.rows[0].credits) || 0, bonuses: Number(res.rows[0].bonuses) || 0 } };
+    const group = groupOf(groupId);
+    const id = Math.round(Number(orderId) || 0);
+    try {
+        return await withTx(async client => {
+            await client.query('SET LOCAL statement_timeout = 8000');
+            const res = await client.query(
+                `UPDATE vk_shop_order SET status = 'done'
+                 WHERE id = $1 AND group_id = $2 AND status = 'new' AND kind = 'credit'
+                 RETURNING id, user_id::text AS user_id, credits, bonuses`,
+                [id, group]
+            );
+            if (!res.rows[0]) return { ok: false, error: 'Заявку уже закрыли.' };
+            const order = {
+                id: Number(res.rows[0].id),
+                userId: String(res.rows[0].user_id),
+                credits: Number(res.rows[0].credits) || 0,
+                bonuses: Number(res.rows[0].bonuses) || 0
+            };
+            const reason = `Магазин · ${order.credits} кр. за ${order.bonuses} б.`;
+            await client.query(
+                `INSERT INTO users (user_id, balance, current_model)
+                 VALUES ($1, 0, 'flash')
+                 ON CONFLICT (user_id) DO NOTHING`,
+                [order.userId]
+            );
+            const updated = await client.query(
+                `UPDATE users
+                 SET balance = GREATEST(0, balance + $1), updated_at = NOW()
+                 WHERE user_id = $2
+                 RETURNING balance`,
+                [order.credits, order.userId]
+            );
+            if (!updated.rows[0]) throw new Error('user');
+            const balance = parseInt(updated.rows[0].balance, 10);
+            await client.query(
+                'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
+                [order.userId, order.credits, balance, reason]
+            );
+            return { ok: true, order, balance };
+        });
+    } catch (error) {
+        return { ok: false, error: 'Кредиты не начислились, заявка осталась открытой.' };
+    }
 }
 
 async function reopenOrder(orderId) {
