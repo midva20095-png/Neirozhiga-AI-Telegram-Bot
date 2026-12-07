@@ -2248,15 +2248,10 @@ function startWebApp() {
             if (action === 'credit') {
                 const taken = await shop.takeCreditOrder(group, body.id);
                 if (!taken.ok) return res.json(taken);
-                const balance = await db.updateBalance(taken.order.userId, taken.order.credits, `Магазин · ${taken.order.credits} кр. за ${taken.order.bonuses} б.`);
-                if (balance === null) {
-                    await shop.reopenOrder(taken.order.id);
-                    return res.json({ ok: false, error: 'Кредиты не начислились, заявка осталась открытой.' });
-                }
                 try {
-                    await tellClient(taken.order.userId, `Обмен бонусов: ${taken.order.credits} кредитов.\nБаланс: ${balance} кр.`);
+                    await tellClient(taken.order.userId, `Обмен бонусов: ${taken.order.credits} кредитов.\nБаланс: ${taken.balance} кр.`);
                 } catch (e) {}
-                return res.json({ ok: true, credits: taken.order.credits, balance });
+                return res.json({ ok: true, credits: taken.order.credits, balance: taken.balance });
             }
             res.json({ ok: false, error: 'Неизвестное действие.' });
         } catch (e) {
