@@ -16,20 +16,88 @@ function amountOf(raw) {
     return n;
 }
 
+function accountIds(fromId, toId) {
+    const ids = [...new Set([String(fromId), String(toId)])];
+    ids.sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0));
+    return ids;
+}
+
 async function moveCredits(db, { fromId, toId, amount, takeReason, giveReason }) {
-    const dest = await db.findUser(toId);
-    if (!dest) return { ok: false, error: 'Такого аккаунта ещё нет. Пусть человек сначала откроет своего бота и нажмёт «Начать».' };
-    if (dest.blocked) return { ok: false, error: 'Этот аккаунт закрыт.' };
-    const debit = await db.debitBalance(fromId, amount, takeReason);
-    if (!debit.ok) {
-        return { ok: false, error: debit.error === 'balance' ? 'Недостаточно кредитов.' : 'Сумма не подошла.' };
-    }
-    const credited = await db.updateBalance(toId, amount, giveReason);
-    if (credited === null) {
-        await db.updateBalance(fromId, amount, 'Возврат переноса');
+    const amt = Math.round(Number(amount));
+    if (!(amt > 0)) return { ok: false, error: 'Сумма не подошла.' };
+    const from = String(fromId);
+    const to = String(toId);
+    let client;
+    try {
+        client = await db.pool.connect();
+    } catch (err) {
         return { ok: false, error: 'Перенос не завершился. Кредиты остались на месте.' };
     }
-    return { ok: true, balance: debit.balance, destBalance: credited };
+    let closed = false;
+    try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL statement_timeout = 8000');
+        const locked = await client.query(
+            `SELECT user_id, blocked, balance
+             FROM users
+             WHERE user_id = ANY($1::bigint[])
+             ORDER BY user_id
+             FOR UPDATE`,
+            [accountIds(from, to)]
+        );
+        const rows = new Map(locked.rows.map((row) => [String(row.user_id), row]));
+        const dest = rows.get(to);
+        if (!dest) {
+            await client.query('ROLLBACK');
+            closed = true;
+            return { ok: false, error: 'Такого аккаунта ещё нет. Пусть человек сначала откроет своего бота и нажмёт «Начать».' };
+        }
+        if (dest.blocked) {
+            await client.query('ROLLBACK');
+            closed = true;
+            return { ok: false, error: 'Этот аккаунт закрыт.' };
+        }
+        const debited = await client.query(
+            `UPDATE users
+             SET balance = balance - $1, updated_at = NOW()
+             WHERE user_id = $2 AND balance >= $1
+             RETURNING balance`,
+            [amt, from]
+        );
+        if (!debited.rows[0]) {
+            await client.query('ROLLBACK');
+            closed = true;
+            return { ok: false, error: 'Недостаточно кредитов.' };
+        }
+        const balance = parseInt(debited.rows[0].balance, 10);
+        await client.query(
+            'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
+            [from, -amt, balance, takeReason || 'Списание']
+        );
+        const credited = await client.query(
+            `UPDATE users
+             SET balance = GREATEST(0, balance + $1), updated_at = NOW()
+             WHERE user_id = $2
+             RETURNING balance`,
+            [amt, to]
+        );
+        if (!credited.rows[0]) throw new Error('получатель пропал');
+        const destBalance = parseInt(credited.rows[0].balance, 10);
+        await client.query(
+            'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
+            [to, amt, destBalance, giveReason || 'Начисление']
+        );
+        await client.query('COMMIT');
+        closed = true;
+        return { ok: true, balance, destBalance };
+    } catch (err) {
+        if (!closed) {
+            try { await client.query('ROLLBACK'); } catch (e) {}
+        }
+        return { ok: false, error: 'Перенос не завершился. Кредиты остались на месте.' };
+    } finally {
+        client.release();
+    }
 }
 
 module.exports = { vkAccount, amountOf, moveCredits };
