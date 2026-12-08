@@ -343,7 +343,7 @@ async function deliverSavedWork(req, row, bot, budgetMs) {
         await bot.telegram.sendPhoto(req.userId, file);
     } else if (mime === 'video/mp4') {
         await bot.telegram.sendVideo(req.userId, file);
-    } else if (mime === 'audio/mpeg') {
+    } else if (mime === 'audio/mpeg' || mime === 'audio/mp4') {
         await bot.telegram.sendAudio(req.userId, file);
     } else {
         await bot.telegram.sendDocument(req.userId, file);

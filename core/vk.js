@@ -17,6 +17,7 @@ const lesson = require('./vk-lesson');
 const share = require('./share');
 const maintenance = require('./maintenance');
 const videoWait = require('./video-wait');
+const works = require('./works');
 let gigaPlugin = null;
 try { gigaPlugin = require('../ai_plugins/gigachat_plugin'); } catch (e) {}
 
@@ -1524,10 +1525,10 @@ function mediaFile(kind, buffer) {
     if (!buffer) return null;
     if (kind === 'video') return { buffer, filename: 'neuroyaga.mp4', type: 'video/mp4', title: 'Видео.mp4' };
     if (kind === 'audio') {
-        const head = buffer.slice(0, 12).toString('ascii');
-        if (head.startsWith('OggS')) return { buffer, filename: 'neuroyaga.ogg', type: 'audio/ogg', title: 'Аудио.ogg' };
-        if (head.startsWith('RIFF') && buffer.slice(8, 12).toString('ascii') === 'WAVE') return { buffer, filename: 'neuroyaga.wav', type: 'audio/wav', title: 'Аудио.wav' };
-        return { buffer, filename: 'neuroyaga.mp3', type: 'audio/mpeg', title: 'Аудио.mp3' };
+        const facts = works.audioFacts(buffer);
+        if (!facts) return null;
+        const title = facts.ext === 'wav' ? 'Аудио.wav' : facts.ext === 'ogg' ? 'Аудио.ogg' : facts.ext === 'm4a' ? 'Аудио.m4a' : 'Аудио.mp3';
+        return { buffer, filename: facts.filename, type: facts.mime, title };
     }
     return null;
 }

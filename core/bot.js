@@ -602,7 +602,7 @@ async function sendAudioFile(ctx, buffer, caption) {
         await ctx.replyWithDocument(file, caption ? { caption } : {});
         return;
     }
-    if (facts && facts.mime === 'audio/mpeg') {
+    if (facts && (facts.mime === 'audio/mpeg' || facts.mime === 'audio/mp4')) {
         await ctx.replyWithAudio(file, caption ? { caption } : {});
         return;
     }

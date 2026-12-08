@@ -1,6 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const works = require('./works');
+
+function sample(name) {
+    return fs.readFileSync(path.join(__dirname, 'fixtures', name));
+}
 
 test('в память попадает картинка, слишком большой файл и текст — нет', () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -22,24 +28,29 @@ test('ролик крупнее 16 МБ остаётся в истории', () 
 });
 
 test('mp3 и wav узнаются по байтам, случайный буфер не звук', () => {
-    const mp3 = Buffer.alloc(16);
-    mp3.write('ID3', 0, 'ascii');
+    const mp3 = sample('tone-noid3.mp3');
+    const id3 = sample('tone-id3.mp3');
+    const wav = sample('tone.wav');
+    const junk = sample('tone-junk.wav');
     const edge = Buffer.alloc(works.LIMITS.audio);
-    edge.write('ID3', 0, 'ascii');
+    mp3.copy(edge);
     const over = Buffer.alloc(works.LIMITS.audio + 1);
-    over.write('ID3', 0, 'ascii');
-    const wav = Buffer.alloc(12);
-    wav.write('RIFF', 0, 'ascii');
-    wav.write('WAVE', 8, 'ascii');
-    const savedMp3 = works.prepareWork({ kind: 'audio', buffer: mp3 });
-    const savedEdge = works.prepareWork({ kind: 'audio', buffer: edge });
-    const savedWav = works.prepareWork({ kind: 'audio', buffer: wav });
-    assert.equal(savedMp3.mime, 'audio/mpeg');
-    assert.equal(savedEdge.mime, 'audio/mpeg');
-    assert.equal(savedEdge.buffer.length, works.LIMITS.audio);
+    mp3.copy(over);
+    assert.equal(works.prepareWork({ kind: 'audio', buffer: mp3 }).mime, 'audio/mpeg');
+    assert.equal(works.prepareWork({ kind: 'audio', buffer: id3 }).mime, 'audio/mpeg');
+    assert.equal(works.audioFacts(works.prepareWork({ kind: 'audio', buffer: edge }).buffer).ext, 'mp3');
+    assert.equal(works.prepareWork({ kind: 'audio', buffer: edge }).buffer.length, works.LIMITS.audio);
     assert.equal(works.prepareWork({ kind: 'audio', buffer: over }), null);
-    assert.equal(savedWav.mime, 'audio/wav');
-    assert.equal(works.audioFacts(wav).ext, 'wav');
+    assert.equal(works.prepareWork({ kind: 'audio', buffer: wav }).mime, 'audio/wav');
+    assert.equal(works.audioFacts(junk).ext, 'wav');
+    assert.equal(works.audioFacts(sample('tone.ogg')).ext, 'ogg');
+    assert.equal(works.audioFacts(sample('tone.m4a')).ext, 'm4a');
+    assert.equal(works.audioMime(Buffer.from('ID3')), '');
+    const shortRiff = Buffer.alloc(12);
+    shortRiff.write('RIFF', 0, 'ascii');
+    shortRiff.write('WAVE', 8, 'ascii');
+    assert.equal(works.audioMime(shortRiff), '');
+    assert.equal(works.audioMime(Buffer.from([0xff, 0xe0, 0x00, 0x00])), '');
     assert.equal(works.prepareWork({ kind: 'audio', buffer: Buffer.from('не звук, просто текст') }), null);
     const frame = Buffer.from([0xff, 0xfb, 0x90, 0x00, 1, 2, 3, 4]);
     assert.equal(works.audioMime(frame), 'audio/mpeg');

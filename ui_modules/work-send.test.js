@@ -68,9 +68,7 @@ test('повторная доставка сохранённой компози�
 });
 
 test('старый wav с меткой mp3 уходит документом без перекодирования', async () => {
-    const wav = Buffer.alloc(12);
-    wav.write('RIFF', 0, 'ascii');
-    wav.write('WAVE', 8, 'ascii');
+    const wav = require('fs').readFileSync(require('path').join(__dirname, '../core/fixtures/tone.wav'));
     const calls = [];
     const bot = {
         telegram: {
