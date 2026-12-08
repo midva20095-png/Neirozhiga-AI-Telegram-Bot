@@ -285,6 +285,21 @@ function cabinetLink(account, pkgId, groupId) {
     return appCabinetUrl(account, { pkgId, groupId: groupId || currentGroup() });
 }
 
+function worksOpenUrl(account, groupId) {
+    if (account == null) return '';
+    const cabinet = appCabinetUrl(account, { groupId: groupId || currentGroup() });
+    if (!cabinet.includes('/vk.html?')) return '';
+    return cabinet + '&goal=hist';
+}
+
+function worksOpenKeyboard(account, peerId, groupId) {
+    const button = linkButton('Мои работы', worksOpenUrl(account, groupId));
+    if (!button) return '';
+    const menu = JSON.parse(mainMenu(peerId, groupId));
+    menu.buttons.unshift([button]);
+    return JSON.stringify(menu);
+}
+
 function linkButton(label, link) {
     const safe = String(link || '').trim();
     if (!/^https:\/\/\S+$/i.test(safe) || safe.length > 400) return null;
@@ -1874,6 +1889,11 @@ function workSaved(id) {
     return false;
 }
 
+function confirmedSaves(result) {
+    if (Array.isArray(result && result.saved)) return result.saved.some(workSaved);
+    return workSaved(result && result.workId);
+}
+
 function keptCount(ids) {
     const seen = new Set();
     (Array.isArray(ids) ? ids : []).forEach(id => {
@@ -1972,7 +1992,7 @@ function trackState(error) {
     return false;
 }
 
-async function deliverAudioTracks(token, peerId, result) {
+async function deliverAudioTracks(token, peerId, result, groupId) {
     const pieces = pieceList(result);
     const deadline = trackDeadline(result);
     const sent = [];
@@ -1987,9 +2007,12 @@ async function deliverAudioTracks(token, peerId, result) {
             noteTrack(i, error);
         }
     }
-    const text = musicDeliveryText(result, sent, pieces.map(piece => piece.id));
+    const ids = pieces.map(piece => piece.id);
+    const text = musicDeliveryText(result, sent, ids);
     if (text && pieces.length > 1) {
-        try { await sendText(token, peerId, text); }
+        const failed = sent.some(flag => flag !== true);
+        const keyboard = failed && keptCount(ids) > 0 ? worksOpenKeyboard(accountId(peerId), peerId, groupId || currentGroup()) : '';
+        try { await sendText(token, peerId, text, keyboard || undefined); }
         catch (error) { noteTrack(0, error); }
     }
     return sent;
@@ -2056,7 +2079,7 @@ async function runJob(token, peerId, account, job) {
                 }
                 if (!sent) throw lastError || new Error('vk photo');
             } else if (result.buffer && result.type === 'audio' && pieceList(result).length > 1) {
-                await deliverAudioTracks(token, peerId, result);
+                await deliverAudioTracks(token, peerId, result, job.groupId);
             } else if (result.buffer && (result.type === 'video' || result.type === 'audio')) {
                 const files = [result.buffer].concat(result.extra || []).filter(Boolean);
                 for (let i = 0; i < files.length; i++) {
@@ -2068,7 +2091,13 @@ async function runJob(token, peerId, account, job) {
             }
         } catch (sendError) {
             const kept = result.type === 'video' ? 'Видео' : result.type === 'audio' ? 'Аудио' : 'Картинка';
-            await sendText(token, peerId, `${done} ${kept} в чат не вставилось, оно лежит в кабинете на вкладке «История».`);
+            const keyboard = confirmedSaves(result)
+                ? worksOpenKeyboard(account, peerId, job.groupId)
+                : mainMenu(peerId, job.groupId);
+            const where = confirmedSaves(result)
+                ? `${kept} в чат не вставилось, оно лежит в кабинете на вкладке «История».`
+                : 'Отправку файла в чат подтвердить не удалось.';
+            await sendText(token, peerId, `${done} ${where}`, keyboard);
         }
         return;
     } catch (error) {
@@ -4088,5 +4117,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };

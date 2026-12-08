@@ -316,6 +316,26 @@ test('второе сообщество считается отдельно и �
     process.env.WEBAPP_URL = 'https://bot.example';
     assert.match(vk.cabinetLink(-10, '', '555'), /https:\/\/bot\.example\/vk\.html\?tk=-10\./);
     assert.match(vk.cabinetLink(-10, '', '555'), /vk_group_id=555/);
+    assert.equal(vk.cabinetLink(-10, '', '555').includes('go=hist'), false);
+    const works = vk.worksOpenUrl(-10, '555');
+    assert.equal(works.startsWith('https://bot.example/vk.html?tk=-10.'), true);
+    assert.equal(works.includes('vk_group_id=555'), true);
+    assert.equal(works.endsWith('&goal=hist'), true);
+    assert.equal(works.includes('go=hist'), false);
+    assert.equal(works.length <= 400, true);
+    assert.equal(works.includes('workId'), false);
+    const other = vk.worksOpenUrl(-10, '230706467');
+    assert.equal(other.includes('vk_group_id=230706467'), true);
+    assert.equal(other.endsWith('&goal=hist'), true);
+    assert.equal(other.includes('vk_group_id=555'), false);
+    const board = JSON.parse(vk.worksOpenKeyboard(-10, 10, '555'));
+    assert.equal(board.buttons[0][0].action.label, 'Мои работы');
+    assert.equal(board.buttons[0][0].action.link.endsWith('&goal=hist'), true);
+    assert.equal(board.buttons[0][0].action.link.includes('vk_group_id=555'), true);
+    assert.equal(board.buttons.some(row => row.some(button => button.action.label === 'Кабинет' && button.action.link.includes('/vk.html') && !button.action.link.includes('go=') && !button.action.link.includes('goal='))), true);
+    assert.equal(vk.worksOpenKeyboard(null), '');
+    assert.equal(vk.confirmedSaves({ saved: [null, 4] }), true);
+    assert.equal(vk.confirmedSaves({ saved: [null], workId: 9 }), false);
     process.env.VK_GROUP_ID_2 = '';
     process.env.VK_GROUP_TOKEN_2 = '';
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467']);
@@ -1396,22 +1416,45 @@ function summary(sends) {
     return sends.filter(item => !item.attachment).map(item => item.message).at(-1) || '';
 }
 
-function assertCabinet(keyboard) {
+function keyboardFacts(keyboard) {
     const board = JSON.parse(keyboard);
     const labels = [];
     const links = [];
     board.buttons.forEach(row => row.forEach(button => {
         labels.push(button.action && button.action.label);
-        if (button.action && button.action.link) links.push(button.action.link);
+        if (button.action && button.action.link) links.push({ label: button.action.label, link: button.action.link });
     }));
-    assert.equal(labels.includes('Кабинет'), true);
-    assert.equal(labels.includes('Мои работы'), false);
-    assert.equal(links.length > 0, true);
-    links.forEach(link => {
-        assert.equal(link.includes('/vk.html'), true);
-        assert.equal(link.includes('go='), false);
-        assert.equal(link.includes('hist'), false);
+    return { labels, links };
+}
+
+function assertCabinet(keyboard) {
+    const facts = keyboardFacts(keyboard);
+    assert.equal(facts.labels.includes('Кабинет'), true);
+    assert.equal(facts.labels.includes('Мои работы'), false);
+    assert.equal(facts.links.length > 0, true);
+    facts.links.forEach(item => {
+        assert.equal(item.link.includes('/vk.html'), true);
+        assert.equal(item.link.includes('go='), false);
+        assert.equal(item.link.includes('hist'), false);
     });
+}
+
+function assertWorksCabinet(keyboard) {
+    const facts = keyboardFacts(keyboard);
+    assert.equal(facts.labels.includes('Кабинет'), true);
+    assert.equal(facts.labels.filter(label => label === 'Мои работы').length, 1);
+    const works = facts.links.filter(item => item.label === 'Мои работы');
+    const cabinet = facts.links.filter(item => item.label === 'Кабинет');
+    assert.equal(works.length, 1);
+    assert.equal(cabinet.length, 1);
+    assert.equal(works[0].link.length <= 400, true);
+    assert.equal(works[0].link.includes('/vk.html?'), true);
+    assert.equal(works[0].link.endsWith('&goal=hist'), true);
+    assert.equal(works[0].link.includes('go=hist'), false);
+    assert.equal(works[0].link.includes('workId'), false);
+    assert.equal(cabinet[0].link.includes('/vk.html'), true);
+    assert.equal(cabinet[0].link.includes('go='), false);
+    assert.equal(cabinet[0].link.includes('goal='), false);
 }
 
 test('обе музыкальные композиции доставлены документом mp3', async () => {
@@ -1449,7 +1492,8 @@ test('отказ первой композиции не мешает второ�
         assert.equal(text.startsWith(ONE_KEPT), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
         assert.equal(text.includes('Кнопка «Кабинет»'), true);
-        assertCabinet(docs.sends.at(-1).keyboard);
+        assertWorksCabinet(docs.sends.at(-1).keyboard);
+        assert.equal(logs.some(line => line.includes('go=hist') || line.includes('#tk=')), false);
         assert.equal(logs.some(line => line.includes('композиция 1') && line.includes('этап postFile') && line.includes('HTTP 400')), true);
     });
 });
@@ -1460,7 +1504,7 @@ test('отказ второй композиции не отменяет уже 
         assert.deepEqual(sent, [true, false]);
         assert.equal(docs.sends.filter(item => item.attachment).length, 1);
         assert.equal(summary(docs.sends).startsWith(ONE_KEPT), true);
-        assertCabinet(docs.sends.at(-1).keyboard);
+        assertWorksCabinet(docs.sends.at(-1).keyboard);
     });
 });
 
@@ -1471,7 +1515,7 @@ test('обе композиции не доставлены, обе сохран
         const text = summary(docs.sends);
         assert.equal(text.startsWith(NONE_KEPT), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
-        assertCabinet(docs.sends.at(-1).keyboard);
+        assertWorksCabinet(docs.sends.at(-1).keyboard);
     });
 });
 
@@ -1541,12 +1585,14 @@ test('неопределённый messages.send не повторяется и 
 
 test('подтверждено сохранение только одной композиции', async () => {
     await withDocs({ uploads: [400, 400] }, async (docs) => {
-        await vk.deliverAudioTracks('music-one', 42, musicPair({ saved: [5, null] }));
+        await vk.deliverAudioTracks('music-one', 42, musicPair({ saved: [5, null] }), '230706467');
         const text = summary(docs.sends);
         assert.equal(text.includes('Обе доступны'), false);
         assert.equal(text.includes('подтверждена 1 композиция'), true);
         assert.equal(text.includes('Списано 30 кр.'), true);
-        assertCabinet(docs.sends.at(-1).keyboard);
+        assertWorksCabinet(docs.sends.at(-1).keyboard);
+        const savedLink = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Мои работы').link;
+        assert.equal(savedLink.includes('vk_group_id=230706467'), true);
     });
 });
 
@@ -1648,11 +1694,42 @@ test('одиночные фото, видео и озвучка остаются
         await withDocs({ uploads: [400] }, async (docs) => {
             gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
             gen.run = async () => ({ type: 'audio', buffer: Buffer.from('ID3voice'), cost: 100, balance: 5, workId: 6 });
-            await vk.runJob('voice-fail-token', 84, 'music-voice-fail', { modelKey: 'qwen3-tts', prompt: 'текст' });
+            await vk.runJob('voice-fail-token', 84, 'music-voice-fail', { modelKey: 'qwen3-tts', prompt: 'текст', groupId: '214554778' });
             const text = summary(docs.sends);
             assert.equal(text.includes('Аудио в чат не вставилось, оно лежит в кабинете на вкладке «История».'), true);
             assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
             assert.equal(text.includes('не принял файлы'), false);
+            assert.equal(text.includes('Возврат'), false);
+            assertWorksCabinet(docs.sends.at(-1).keyboard);
+            const savedLink = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Мои работы').link;
+            assert.equal(savedLink.includes('vk_group_id=214554778'), true);
+            assert.equal(savedLink.includes('/vk.html?'), true);
+        });
+        await withDocs({ uploads: [400] }, async (docs) => {
+            const logs = [];
+            const prevError = console.error;
+            console.error = (line) => { logs.push(String(line)); };
+            try {
+                gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
+                gen.run = async () => ({ type: 'audio', buffer: Buffer.from('ID3voice'), cost: 100, balance: 5, saved: [], workId: null });
+                await vk.runJob('voice-miss-token', 85, 'music-voice-miss', { modelKey: 'qwen3-tts', prompt: 'текст', groupId: '230706467' });
+            } finally {
+                console.error = prevError;
+            }
+            const text = summary(docs.sends);
+            assert.equal(text.includes('Отправку файла в чат подтвердить не удалось.'), true);
+            assert.equal(text.includes('лежит'), false);
+            assert.equal(text.includes('История'), false);
+            assert.equal(text.includes('Возврат'), false);
+            assert.equal(text.includes('не принял'), false);
+            assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
+            assertCabinet(docs.sends.at(-1).keyboard);
+            const cabinet = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Кабинет').link;
+            assert.equal(cabinet.includes('vk_group_id=230706467'), true);
+            assert.equal(cabinet.includes('goal='), false);
+            const joined = logs.join('\n');
+            assert.equal(joined.includes('tk='), false);
+            assert.equal(joined.includes('goal=hist'), false);
         });
     } finally {
         gen.prepare = saved.prepare;
@@ -1697,7 +1774,7 @@ test('три композиции сообщают число доставлен
         assert.equal(text.includes('Все доступны'), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 40.'), true);
         assert.equal(text.includes('не принял'), false);
-        assertCabinet(docs.sends.at(-1).keyboard);
+        assertWorksCabinet(docs.sends.at(-1).keyboard);
     });
     const partial = vk.musicDeliveryText({ cost: 0 }, [true, true, true], [1, null, 3]);
     assert.equal(partial.includes('отправлено 3 из 3 композиций'), true);

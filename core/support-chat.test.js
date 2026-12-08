@@ -345,6 +345,14 @@ test('go=help открывает вкладку помощи и не режет 
     assert.equal(launchGoal('', '?go=help').tab, 'help');
     assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij', '').tab, '');
     assert.equal(launchGoal('#help', '').tab, 'help');
+    assert.equal(launchGoal('#hist', '').tab, 'hist');
+    assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij&go=hist', '').tab, 'hist');
+    assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij&go=hist', '').tk, '15.abcDEF0123456789_-abcdefghij');
+    assert.equal(launchGoal('', '?go=hist').tab, 'hist');
+    assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij&go=shop', '').tab, '');
+    assert.equal(launchGoal('#rate', '').tab, 'rate');
+    assert.equal(page.includes("if (window.__vkGoal === 'hist')"), true);
+    assert.equal(page.includes('data-t="hist"'), true);
 });
 
 test('чат поддержки открывается в приложении ВК через #help, страница без кэша', () => {
@@ -357,6 +365,8 @@ test('чат поддержки открывается в приложении �
     assert.match(page, /tab = 'help'/);
     assert.match(page, /id="supchat"/);
     assert.match(host, /goal === 'help'/);
+    const bridge = fs.readFileSync(path.join(root, 'public/vk.html'), 'utf8');
+    assert.match(bridge, /goal === 'rate' \|\| goal === 'site' \|\| goal === 'sub' \|\| goal === 'help' \|\| goal === 'hist'/);
     assert.match(server, /Cache-Control', 'no-cache'/);
     assert.match(server, /sendFile\(path\.join\(publicPath, 'index\.html'\)\)/);
 });
