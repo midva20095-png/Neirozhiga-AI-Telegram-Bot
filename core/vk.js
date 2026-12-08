@@ -3085,12 +3085,19 @@ function readTokenOf(item) {
     return { token: String(item || '').trim(), type: 'неизвестный' };
 }
 
-function tokenPauseKey(groupId, token) {
-    return String(groupId || '').replace(/\D/g, '') + '\n' + String(token || '');
+function tokenPauseKey(groupId, token, method) {
+    return String(groupId || '').replace(/\D/g, '') + '\n' + String(token || '') + '\n' + String(method || '');
 }
 
-function tokenPaused(groupId, token) {
-    const key = tokenPauseKey(groupId, token);
+function sweepReadPause() {
+    const now = Date.now();
+    for (const [key, until] of lessonTokenPause) {
+        if (until <= now) lessonTokenPause.delete(key);
+    }
+}
+
+function tokenPaused(groupId, token, method) {
+    const key = tokenPauseKey(groupId, token, method);
     const until = lessonTokenPause.get(key) || 0;
     if (!until) return false;
     if (until <= Date.now()) {
@@ -3100,8 +3107,23 @@ function tokenPaused(groupId, token) {
     return true;
 }
 
-function pauseReadToken(groupId, token) {
-    lessonTokenPause.set(tokenPauseKey(groupId, token), Date.now() + lessonReadPauseMs);
+function pauseReadToken(groupId, token, method) {
+    sweepReadPause();
+    lessonTokenPause.set(tokenPauseKey(groupId, token, method), Date.now() + lessonReadPauseMs);
+}
+
+function lessonReadPauseCount() {
+    sweepReadPause();
+    return lessonTokenPause.size;
+}
+
+function lessonReadPauseLeft(groupId, token, method) {
+    const until = lessonTokenPause.get(tokenPauseKey(groupId, token, method)) || 0;
+    return Math.max(0, until - Date.now());
+}
+
+function lessonWatchTimerCount() {
+    return lessonWatchTimer.size;
 }
 
 function clearTokenPause(groupId) {
@@ -3111,10 +3133,10 @@ function clearTokenPause(groupId) {
     }
 }
 
-function nextTokenPause(groupId, list) {
+function nextTokenPause(groupId, list, method) {
     let soonest = 0;
     list.forEach(item => {
-        const until = lessonTokenPause.get(tokenPauseKey(groupId, item.token)) || 0;
+        const until = lessonTokenPause.get(tokenPauseKey(groupId, item.token, method)) || 0;
         if (until > Date.now() && (!soonest || until < soonest)) soonest = until;
     });
     return soonest;
@@ -3130,7 +3152,7 @@ function noteReadPause(groupId, error) {
     const method = error && error.vkMethod ? error.vkMethod : 'wall';
     const type = error && error.vkTokenType ? error.vkTokenType : 'неизвестный';
     const stage = error && error.vkStage ? error.vkStage : 'чтение';
-    console.error('ВК ' + groupId + ': этап ' + stage + ', метод ' + method + ', тип ключа ' + type + (code ? ', код ' + code : '') + '. Пауза чтения.');
+    console.error('ВК ' + groupId + ': этап ' + stage + ', метод ' + method + ', тип ключа ' + type + (code ? ', код ' + code : '') + '. Пауза этого метода.');
 }
 
 function tagReadError(error, method, stage, type) {
@@ -3158,24 +3180,24 @@ async function readWithTokens(tokens, groupId, method, stage, attempts) {
     const list = (Array.isArray(tokens) ? tokens : []).map(readTokenOf).filter(item => item.token);
     let last = null;
     for (const item of list) {
-        if (tokenPaused(groupId, item.token)) continue;
+        if (tokenPaused(groupId, item.token, method)) continue;
         for (const params of attempts) {
             try {
                 return await call(item.token, method, params);
             } catch (error) {
                 last = tagReadError(error, method, stage, item.type);
                 if (authReadCode(error)) {
-                    pauseReadToken(groupId, item.token);
+                    pauseReadToken(groupId, item.token, method);
                     noteReadPause(groupId, last);
                     break;
                 }
             }
         }
     }
-    if (list.length && list.every(item => tokenPaused(groupId, item.token))) {
+    if (list.length && list.every(item => tokenPaused(groupId, item.token, method))) {
         const error = last && typeof last === 'object' ? last : new Error('vk read paused');
         error.paused = true;
-        error.until = nextTokenPause(groupId, list);
+        error.until = nextTokenPause(groupId, list, method);
         throw error;
     }
     throw last || new Error(method);
@@ -4066,5 +4088,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };
