@@ -104,8 +104,9 @@ function buildSiteInput(spec, opts) {
     const kind = spec.kind;
 
     if (kind === 'audio' && tool === 'suno') {
+        const text = assertSunoText(o.prompt, quality);
         if (quality === 'sounds') {
-            return { tool, input: { suno_generation_type: 'sounds', sounds_model: 'V6', sounds_prompt: String(o.prompt || '').slice(0, 500) } };
+            return { tool, input: { suno_generation_type: 'sounds', sounds_model: 'V6', sounds_prompt: text } };
         }
         return {
             tool,
@@ -114,7 +115,7 @@ function buildSiteInput(spec, opts) {
                 customMode: 'false',
                 suno_model: 'V6',
                 instrumental: quality === 'instrumental' ? 'true' : 'false',
-                prompt_simple: String(o.prompt || '').slice(0, 3000)
+                prompt_simple: text
             }
         };
     }
@@ -327,4 +328,25 @@ function collectResultUrls(opData, kind) {
     return images.length ? images : found;
 }
 
-module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls };
+function sunoTextLength(text) {
+    let count = 0;
+    for (const _ch of String(text || '')) count += 1;
+    return count;
+}
+
+function sunoTextLimit(quality) {
+    return quality === 'sounds' ? 500 : 3000;
+}
+
+function assertSunoText(prompt, quality) {
+    const limit = sunoTextLimit(quality);
+    const length = sunoTextLength(prompt);
+    if (length > limit) {
+        const error = new Error('Текст длиннее лимита: ' + length + ' символов, можно ' + limit + '.');
+        error.code = 'user';
+        throw error;
+    }
+    return String(prompt || '');
+}
+
+module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoTextLength, sunoTextLimit, assertSunoText };

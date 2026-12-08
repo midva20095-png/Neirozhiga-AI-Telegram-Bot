@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const db = require('./db');
 const catalog = require('./catalog');
+const siteInput = require('./bratukha_input');
 
 let googlePlugin = null;
 try { googlePlugin = require('../ai_plugins/google_gemini_plugin'); } catch (e) {}
@@ -122,6 +123,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             ? Math.max(0, Math.round(Number(charge)))
             : catalog.quote(model, { duration, quality, seconds: audioSeconds });
         const why = reason || `Генерация · ${model.name}`;
+        if (model.key === 'suno') siteInput.assertSunoText(prompt, quality);
         let balance = null;
         let chargeId = null;
         if (cost > 0) {

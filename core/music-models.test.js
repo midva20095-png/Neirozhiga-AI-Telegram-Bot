@@ -36,6 +36,25 @@ async function capture(context) {
     return posts[0].body;
 }
 
+async function rejectLong(context, check) {
+    const posts = [];
+    const prevPost = axios.post;
+    const prevKey = process.env.BRATUKHA_API_KEY;
+    process.env.BRATUKHA_API_KEY = 'test-key';
+    axios.post = async (url, body) => {
+        posts.push({ url, body });
+        throw new Error('mock-stop');
+    };
+    try {
+        await assert.rejects(() => plugin.processRequest(context), check);
+        assert.equal(posts.length, 0);
+    } finally {
+        axios.post = prevPost;
+        if (prevKey === undefined) delete process.env.BRATUKHA_API_KEY;
+        else process.env.BRATUKHA_API_KEY = prevKey;
+    }
+}
+
 test('Suno песня: 30 кредитов, трек со словами', async () => {
     const suno = model('suno');
     assert.equal(catalog.quote(suno, { quality: 'song' }), 30);
@@ -53,14 +72,19 @@ test('Suno песня: 30 кредитов, трек со словами', async
         instrumental: 'false',
         prompt_simple: 'тихая песня про дождь'
     });
-    const long = await capture({
+    await rejectLong({
         spec: suno,
         modelKey: suno.key,
         quality: 'song',
         prompt: 'п'.repeat(3001)
+    }, error => error.code === 'user' && error.message.includes('3001') && error.message.includes('3000'));
+    const edge = await capture({
+        spec: suno,
+        modelKey: suno.key,
+        quality: 'song',
+        prompt: 'п'.repeat(3000)
     });
-    assert.equal(long.input.prompt_simple.length, 3000);
-    assert.equal(long.input.instrumental, 'false');
+    assert.equal(edge.input.prompt_simple.length, 3000);
     assert.equal(catalog.quote(suno, { quality: 'song' }), 30);
 });
 
@@ -80,14 +104,12 @@ test('Suno инструментал: 30 кредитов, тот же трек �
     assert.equal(body.input.instrumental, 'true');
     assert.equal(body.input.prompt_simple, 'пианино');
     assert.equal(body.input.sounds_prompt, undefined);
-    const long = await capture({
+    await rejectLong({
         spec: suno,
         modelKey: suno.key,
         quality: 'instrumental',
         prompt: 'и'.repeat(3001)
-    });
-    assert.equal(long.input.prompt_simple.length, 3000);
-    assert.equal(long.input.instrumental, 'true');
+    }, error => error.code === 'user' && error.message.includes('3001'));
 });
 
 test('Suno звуки: 30 кредитов, отдельный тип запроса', async () => {
@@ -105,16 +127,20 @@ test('Suno звуки: 30 кредитов, отдельный тип запро
         sounds_model: 'V6',
         sounds_prompt: 'дождь по крыше'
     });
-    const long = await capture({
+    const edge = await capture({
+        spec: suno,
+        modelKey: suno.key,
+        quality: 'sounds',
+        prompt: 'з'.repeat(500)
+    });
+    assert.equal(edge.input.sounds_prompt.length, 500);
+    assert.equal(edge.input.suno_generation_type, 'sounds');
+    await rejectLong({
         spec: suno,
         modelKey: suno.key,
         quality: 'sounds',
         prompt: 'з'.repeat(501)
-    });
-    assert.equal(long.input.sounds_prompt.length, 500);
-    assert.equal(long.input.suno_generation_type, 'sounds');
-    assert.equal(long.input.prompt_simple, undefined);
-    assert.equal(long.input.instrumental, undefined);
+    }, error => error.code === 'user' && error.message.includes('501') && error.message.includes('500'));
 });
 
 function supplierVoice(slug) {
