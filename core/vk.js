@@ -1200,7 +1200,12 @@ async function deliverFile(token, peerId, caption, attachment, deadline) {
         keyboard: mainMenu(peerId)
     };
     if (caption) params.message = String(caption).slice(0, 3500);
-    await sendMessage(token, params, deadline);
+    try {
+        await sendMessage(token, params, deadline);
+    } catch (error) {
+        if (error && typeof error === 'object' && !error.stage) error.stage = 'messages.send';
+        throw error;
+    }
 }
 
 async function messagePhoto(file, width) {
@@ -1574,11 +1579,22 @@ async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
             console.log('ВК: в чат ушло видео этой генерации.');
             return;
         } catch (error) {
-            if (communityByToken(token) && videoSaveDenied(error)) videoSaveBlocked.add(token);
-            if (videoSaveDenied(error)) noteVideoRefuse(token, peerId, error);
+            const onSend = error && error.stage === 'messages.send';
+            const uncertainSend = onSend && !error.notStarted && !knownVkCode(error);
+            if (!onSend && communityByToken(token) && videoSaveDenied(error)) videoSaveBlocked.add(token);
+            if (!onSend && videoSaveDenied(error)) noteVideoRefuse(token, peerId, error);
             if (error && (error.uploadsExhausted || error.deadlineSpent || Date.now() >= limit)) {
                 noteFileMiss(token, peerId, error.uploadsExhausted || error.deadlineSpent ? 'postFile' : 'video.save', error);
                 throw error;
+            }
+            if (uncertainSend) {
+                console.error(missHead(token, peerId) + ': метод messages.send, результат не подтверждён. Документом не отправляю.');
+                if (typeof error === 'object') error.logged = true;
+                throw error;
+            }
+            if (onSend) {
+                const code = knownVkCode(error);
+                console.error(missHead(token, peerId) + ': метод messages.send, код ' + code + ', отказ подтверждён. Отправляю документом.');
             }
             documentFallback = true;
         }

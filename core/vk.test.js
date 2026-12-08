@@ -2145,3 +2145,107 @@ test('код 28 блокирует только свой ключ сообщес
         restoreEnv(saved);
     }
 });
+
+test('потерянный ответ messages.send не отправляет то же видео документом', async () => {
+    const axios = require('axios');
+    const originalPost = axios.post;
+    const logs = [];
+    const originalError = console.error;
+    const originalLog = console.log;
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    console.log = (...args) => { logs.push(args.join(' ')); };
+    const saved = communityEnv([{ id: '515000008', token: 'community-lost-send' }]);
+    try {
+        let saves = 0;
+        let sends = 0;
+        let docs = 0;
+        axios.post = async (url, body) => {
+            const href = String(url);
+            if (href.includes('video.save')) {
+                saves += 1;
+                return { data: { response: { upload_url: 'https://upload.example/video?sig=lost-send', video_id: 21, owner_id: -515000008, access_key: 'secret-access' } } };
+            }
+            if (href.includes('docs.getMessagesUploadServer')) {
+                docs += 1;
+                return { data: { response: { upload_url: 'https://upload.example/doc?sig=lost-doc' } } };
+            }
+            if (href.includes('upload.example')) return { data: { size: 1 } };
+            if (href.includes('messages.send')) {
+                sends += 1;
+                const error = new Error('socket hang up');
+                error.code = 'ECONNRESET';
+                throw error;
+            }
+            throw new Error('unexpected ' + href);
+        };
+        assert.equal(await vk.sendToUser(-230706467, Buffer.from('mp4'), 'video/mp4', 'ролик', '515000008'), false);
+        assert.equal(saves, 1);
+        assert.equal(sends, 1);
+        assert.equal(docs, 0);
+        assert.equal(logs.some(line => line.includes('метод messages.send, результат не подтверждён')), true);
+        assert.equal(logs.some(line => line.includes('отказ подтверждён')), false);
+        assert.equal(logs.some(line => line.includes('резерв документом отправлен')), false);
+        logs.forEach(line => {
+            assert.equal(line.includes('community-lost-send'), false);
+            assert.equal(line.includes('sig='), false);
+            assert.equal(line.includes('secret-access'), false);
+            assert.equal(line.includes('upload.example'), false);
+        });
+    } finally {
+        axios.post = originalPost;
+        console.error = originalError;
+        console.log = originalLog;
+        restoreEnv(saved);
+    }
+});
+
+test('подтверждённый отказ messages.send отправляет видео документом один раз', async () => {
+    const axios = require('axios');
+    const originalPost = axios.post;
+    const logs = [];
+    const originalError = console.error;
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    const saved = communityEnv([{ id: '515000009', token: 'community-send-refused' }]);
+    try {
+        let saves = 0;
+        let uploads = 0;
+        const sent = [];
+        axios.post = async (url, body) => {
+            const href = String(url);
+            const params = typeof body === 'string' ? new URLSearchParams(body) : null;
+            if (href.includes('video.save')) {
+                saves += 1;
+                return { data: { response: { upload_url: 'https://upload.example/video?sig=refused-send', video_id: 22, owner_id: -515000009 } } };
+            }
+            if (href.includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc?sig=refused-doc' } } };
+            if (href.includes('upload.example')) {
+                uploads += 1;
+                if (uploads === 1) return { data: { size: 1 } };
+                return { data: { file: 'abc' } };
+            }
+            if (href.includes('docs.save')) return { data: { response: { doc: { id: 22, owner_id: -515000009 } } } };
+            if (href.includes('messages.send')) {
+                const attachment = params ? params.get('attachment') || '' : '';
+                sent.push(attachment);
+                if (attachment.startsWith('video')) return { data: { error: { error_code: 901, error_msg: 'message rejected' } } };
+                return { data: { response: 1 } };
+            }
+            throw new Error('unexpected ' + href);
+        };
+        assert.equal(await vk.sendToUser(-230706467, Buffer.from('mp4'), 'video/mp4', 'ролик', '515000009'), true);
+        assert.equal(saves, 1);
+        assert.equal(sent.filter(item => item.startsWith('video')).length, 2);
+        assert.equal(sent.filter(item => item.startsWith('doc')).length, 1);
+        assert.equal(logs.some(line => line.includes('метод messages.send, код 901, отказ подтверждён')), true);
+        assert.equal(logs.some(line => line.includes('результат не подтверждён')), false);
+        logs.forEach(line => {
+            assert.equal(line.includes('community-send-refused'), false);
+            assert.equal(line.includes('sig='), false);
+            assert.equal(line.includes('upload.example'), false);
+        });
+    } finally {
+        axios.post = originalPost;
+        console.error = originalError;
+        restoreEnv(saved);
+    }
+});
