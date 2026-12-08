@@ -2362,6 +2362,14 @@ function startWebApp() {
         }
     });
 
+    app.get('/api/admin/gen-failures', requireAdmin, async (req, res) => {
+        try {
+            res.json(await db.adminGenFailures(req.query));
+        } catch (e) {
+            res.status(500).json({ error: 'gen_failures' });
+        }
+    });
+
     app.get('/api/admin/stats', requireAdmin, async (req, res) => {
         try { res.json({ stats: await db.getStats(adminPlatform(req.query.platform) || undefined, req.query.group) }); }
         catch (e) { res.status(500).json({ error: e.message }); }

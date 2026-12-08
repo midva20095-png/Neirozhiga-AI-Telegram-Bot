@@ -2715,6 +2715,112 @@ async function releaseGiga(userId, model) {
   );
 }
 
+const GEN_FAIL_LABEL = {
+  refund_due: 'возврат ожидается',
+  refunded: 'возвращено',
+  open: 'исход неизвестен'
+};
+
+function genFailLimit(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) return 20;
+  return Math.min(n, 50);
+}
+
+function genFailOffset(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0) return 0;
+  return Math.min(n, 5000);
+}
+
+function genFailureScope(query) {
+  const input = query || {};
+  if (/^\d+$/.test(String(input.group || ''))) return { available: false, reason: 'no_community_column' };
+  if (input.platform && input.platform !== 'all') return { available: false, reason: 'no_platform_column' };
+  const status = String(input.status || '');
+  return {
+    available: true,
+    status: Object.prototype.hasOwnProperty.call(GEN_FAIL_LABEL, status) ? status : '',
+    search: String(input.q || input.search || '').trim().slice(0, 80),
+    limit: genFailLimit(input.limit),
+    offset: genFailOffset(input.offset)
+  };
+}
+
+async function listGenFailures(scope, runner) {
+  const q = runner || pool;
+  const statuses = scope.status ? [scope.status] : ['refund_due', 'refunded', 'open'];
+  const params = [statuses, scope.limit, scope.offset];
+  let where = 'status = ANY($1::text[])';
+  if (scope.search) {
+    params.push('%' + scope.search.replace(/[\\%_]/g, ch => '\\' + ch) + '%');
+    where += ` AND (id::text ILIKE $${params.length} ESCAPE '\\' OR user_id::text ILIKE $${params.length} ESCAPE '\\' OR reason ILIKE $${params.length} ESCAPE '\\')`;
+  }
+  const res = await q.query(
+    `SELECT id::text AS id, user_id::text AS user_id, amount, reason, status, created_at,
+            FLOOR(EXTRACT(EPOCH FROM (NOW() - created_at)))::int AS age_seconds
+     FROM gen_charge
+     WHERE ${where}
+     ORDER BY created_at DESC
+     LIMIT $2 OFFSET $3`,
+    params
+  );
+  return res.rows.map(row => ({
+    id: row.id,
+    userId: row.user_id,
+    amount: Number(row.amount),
+    reason: row.reason,
+    status: row.status,
+    statusLabel: GEN_FAIL_LABEL[row.status] || row.status,
+    createdAt: row.created_at,
+    ageSeconds: Number(row.age_seconds)
+  }));
+}
+
+async function listUnlinkedDebits(limit, runner) {
+  const q = runner || pool;
+  const res = await q.query(
+    `SELECT h.id, h.user_id::text AS user_id, h.delta, h.reason, h.created_at
+     FROM history h
+     WHERE h.delta < 0
+       AND h.created_at < COALESCE((SELECT MIN(created_at) FROM gen_charge), NOW())
+     ORDER BY h.created_at DESC
+     LIMIT $1`,
+    [genFailLimit(limit)]
+  );
+  return res.rows.map(row => ({
+    historyId: Number(row.id),
+    userId: row.user_id,
+    amount: Math.abs(Number(row.delta)),
+    reason: row.reason,
+    createdAt: row.created_at,
+    link: 'none'
+  }));
+}
+
+async function adminGenFailures(query, runner) {
+  const scope = genFailureScope(query);
+  if (!scope.available) {
+    return {
+      available: false,
+      reason: scope.reason,
+      rows: [],
+      suspicious: [],
+      suspiciousNote: 'В gen_charge нет колонки сообщества или платформы. Чужие операции не показываются.'
+    };
+  }
+  const rows = await listGenFailures(scope, runner);
+  const suspicious = await listUnlinkedDebits(20, runner);
+  return {
+    available: true,
+    rows,
+    limit: scope.limit,
+    offset: scope.offset,
+    suspicious,
+    suspiciousNote: 'Записи журнала баланса до первой операции gen_charge. UUID нет. Совпадение по времени не проверялось и не доказывает сбой.'
+  };
+}
+
 module.exports = {
   initDB,
   getUser,
@@ -2775,6 +2881,8 @@ module.exports = {
   markGenRefundDue,
   markGenSucceeded,
   refundGenCharge,
+  genFailureScope,
+  adminGenFailures,
   recoverGenRefunds,
   settleRefundRows,
   scheduleGenMark,
