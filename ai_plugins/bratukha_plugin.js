@@ -8,8 +8,8 @@ const BRATUKHA_API_URL = process.env.BRATUKHA_API_URL || 'https://bratuha.ru/api
 // Каталог актуальных моделей (видео строго ограничены вашим списком)
 const BRATUKHA_MODELS = [
     // 🎵 Аудио
-    { slug: 'qwen3-tts', name: 'Qwen3 TTS', category: 'audio', price: 20, unit: '1000 символов' },
-    { slug: 'qwen3-tts-flash', name: 'Qwen3 TTS Flash', category: 'audio', price: 20, unit: '1000 символов' },
+    { slug: 'qwen3-tts', name: 'Qwen3 TTS', category: 'audio', price: 10, currency: 'RUB', unit: 'начатые 1000 символов' },
+    { slug: 'qwen3-tts-flash', name: 'Qwen3 TTS Flash', category: 'audio', price: 10, currency: 'RUB', unit: 'начатые 1000 символов' },
     
     // 🖼 Картинки и апскейл
     { slug: 'phota-enhance', name: 'Phota Enhance', category: 'image', price: 44, unit: 'запуск' },
