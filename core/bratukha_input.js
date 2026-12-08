@@ -104,8 +104,10 @@ function buildSiteInput(spec, opts) {
     const kind = spec.kind;
 
     if (kind === 'audio' && tool === 'suno') {
-        if (quality === 'sounds') {
-            return { tool, input: { suno_generation_type: 'sounds', sounds_model: 'V6', sounds_prompt: String(o.prompt || '').slice(0, 500) } };
+        const mode = sunoMode(o.quality);
+        const text = assertSunoText(o.prompt, mode);
+        if (mode === 'sounds') {
+            return { tool, input: { suno_generation_type: 'sounds', sounds_model: 'V6', sounds_prompt: text } };
         }
         return {
             tool,
@@ -113,8 +115,8 @@ function buildSiteInput(spec, opts) {
                 suno_generation_type: 'create_track',
                 customMode: 'false',
                 suno_model: 'V6',
-                instrumental: quality === 'instrumental' ? 'true' : 'false',
-                prompt_simple: String(o.prompt || '').slice(0, 3000)
+                instrumental: mode === 'instrumental' ? 'true' : 'false',
+                prompt_simple: text
             }
         };
     }
@@ -327,4 +329,30 @@ function collectResultUrls(opData, kind) {
     return images.length ? images : found;
 }
 
-module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls };
+function sunoTextLength(text) {
+    let count = 0;
+    for (const _ch of String(text || '')) count += 1;
+    return count;
+}
+
+function sunoMode(quality) {
+    if (quality === 'song' || quality === 'instrumental' || quality === 'sounds') return quality;
+    return 'song';
+}
+
+function sunoTextLimit(quality) {
+    return sunoMode(quality) === 'sounds' ? 500 : 3000;
+}
+
+function assertSunoText(prompt, quality) {
+    const limit = sunoTextLimit(quality);
+    const length = sunoTextLength(prompt);
+    if (length > limit) {
+        const error = new Error('Текст длиннее лимита: ' + length + ' символов, можно ' + limit + '.');
+        error.code = 'user';
+        throw error;
+    }
+    return String(prompt || '');
+}
+
+module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoMode, sunoTextLength, sunoTextLimit, assertSunoText };
