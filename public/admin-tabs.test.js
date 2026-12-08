@@ -11,14 +11,14 @@ test('вкладки админки стоят согласованными гр
         ['Обзор', ['stats']],
         ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
         ['Каталог', ['tpl', 'models', 'packages']],
-        ['Система', ['journal', 'settings']]
+        ['Система', ['journal', 'settings', 'genfail']]
     ]);
     assert.deepEqual(admin.groupsFor('vk', 'shared'), [
         ['Обзор', ['stats']],
         ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
         ['Каталог', ['tpl', 'models', 'packages']],
         ['Кафедра', ['assist']],
-        ['Система', ['journal', 'settings']]
+        ['Система', ['journal', 'settings', 'genfail']]
     ]);
     const community = admin.groupsFor('vk', '214554778');
     assert.deepEqual(community, admin.groupsFor('vk', '230706467'));
@@ -27,7 +27,9 @@ test('вкладки админки стоят согласованными гр
         ['Сообщество', ['rate', 'shop', 'donut', 'assist']],
         ['Клиенты', ['users', 'ban', 'tickets']]
     ]);
-    assert.deepEqual(admin.tabsFor('tg', ''), ['stats', 'users', 'ban', 'tickets', 'broadcast', 'tpl', 'models', 'packages', 'journal', 'settings']);
+    assert.deepEqual(admin.tabsFor('tg', ''), ['stats', 'users', 'ban', 'tickets', 'broadcast', 'tpl', 'models', 'packages', 'journal', 'settings', 'genfail']);
+    assert.equal(admin.tabLabel('genfail'), 'Сбои генерации');
+    assert.equal(admin.tabsFor('vk', '214554778').includes('genfail'), false);
     assert.equal(admin.tabFromHash('#models', 'tg', ''), 'models');
     assert.equal(admin.tabFromHash('#assist', 'tg', ''), 'stats');
     assert.equal(admin.tabFromHash('#assist', 'vk', 'shared'), 'assist');
@@ -50,4 +52,9 @@ test('донат оставляет свои карточки, общие ост
     });
     assert.equal(html.includes('<span class="tabhead">'), true);
     assert.equal(html.includes('pointer-events:none'), true);
+    const stats = html.slice(html.indexOf('async function loadStats'), html.indexOf('async function loadBan'));
+    assert.equal(home.includes('paintGenFailures'), false);
+    assert.equal(stats.includes('paintGenFailures'), false);
+    assert.equal(html.includes("else if (k==='genfail')"), true);
+    assert.equal(html.includes('Старые списания'), false);
 });

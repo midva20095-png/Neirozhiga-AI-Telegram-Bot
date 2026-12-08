@@ -389,6 +389,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   <div id="section-tpl"></div>
   <div id="section-models"></div>
   <div id="section-journal"></div>
+  <div id="section-genfail"></div>
   <div id="section-packages"></div>
   <div id="section-tickets"></div>
   <div id="section-broadcast"></div>
@@ -750,6 +751,7 @@ const TAB_COPY = {
   tickets: ['Поддержка', 'Открытые диалоги и ответы.'],
   broadcast: ['Рассылка', 'Сообщение клиентам этого входа.'],
   journal: ['Журнал', 'События обоих чатов.'],
+  genfail: ['Сбои генерации', 'Общий журнал gen_charge, не статистика одного входа.'],
   settings: ['Настройки', 'Модель по умолчанию и сайт.']
 };
 function paintTopbar(){
@@ -795,7 +797,7 @@ function go(k){
   document.body.classList.toggle('tickets-on', k==='tickets');
   paintTopbar();
   renderTabs();
-  ['home','stats','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings'].forEach(t=>{
+  ['home','stats','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
     const node = document.getElementById('section-'+t);
     if (node) node.style.display = t===k ? 'block' : 'none';
   });
@@ -861,6 +863,7 @@ async function loadSection(k){
     else if (k==='tpl') await loadTpl();
     else if (k==='models') await loadModels();
     else if (k==='journal') await loadJournal();
+    else if (k==='genfail') await loadGenFail();
     else if (k==='packages') await loadPackages();
     else if (k==='tickets') await loadTickets(ticketFilter || 'open');
     else if (k==='broadcast') await renderBroadcast();
@@ -875,6 +878,77 @@ async function loadSection(k){
     if (!node.getAttribute('data-ready')) node.innerHTML = card;
     else node.insertAdjacentHTML('afterbegin', card);
   }
+}
+let genFailPage = 0;
+let genFailStatus = '';
+let genFailQuery = '';
+function genAge(seconds) {
+  const n = Number(seconds);
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n < 60) return n + ' с';
+  if (n < 3600) return Math.floor(n / 60) + ' мин';
+  if (n < 86400) return Math.floor(n / 3600) + ' ч';
+  return Math.floor(n / 86400) + ' дн';
+}
+function genFailureCard(data) {
+  if (!data || data.available === false) {
+    return '<h3>Сбои генерации</h3><p class="note">'+esc((data && data.scopeNote) || 'Для этого разреза колонки нет.')+'</p>';
+  }
+  const rows = data.rows || [];
+  return '<h3>Сбои генерации</h3><p class="note">'+esc(data.scopeNote || '')+'</p>'+
+    '<p class="note">open моложе 15 минут не показывается: генерация может ещё выполняться.</p>'+
+    '<form id="genFailForm" class="row">'+
+    '<input id="genFailQ" placeholder="UUID, клиент или причина">'+
+    '<select id="genFailStatus"><option value="">Все сбои</option><option value="refund_due">Возврат ожидается</option><option value="refunded">Возвращено</option><option value="open">Исход неизвестен</option></select>'+
+    '<button type="submit">Найти</button></form>'+
+    '<table><tr><th>UUID</th><th>Время</th><th>Клиент</th><th>Сумма</th><th>Причина</th><th>Статус</th><th>Возраст</th></tr>'+
+    rows.map(row => '<tr><td>'+esc(row.id)+'</td><td>'+esc(row.createdAt ? new Date(row.createdAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '')+'</td><td>'+esc(row.userId)+'</td><td>'+esc(row.amount)+'</td><td>'+esc(row.reason)+'</td><td>'+esc(row.statusLabel || row.status)+'</td><td>'+esc(genAge(row.ageSeconds))+'</td></tr>').join('')+
+    (rows.length ? '' : '<tr><td colspan="7" class="note">Таких сбоев нет.</td></tr>')+
+    '</table>'+
+    '<div class="row"><button type="button" id="genFailPrev" class="ghost">Назад</button><button type="button" id="genFailNext" class="ghost">Дальше</button></div>';
+}
+async function paintGenFailures(host) {
+  let box = document.getElementById('gen-failures');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'gen-failures';
+    box.className = 'card';
+    host.appendChild(box);
+  }
+  box.innerHTML = '<h3>Сбои генерации</h3><p class="note">Смотрю…</p>';
+  const params = new URLSearchParams();
+  params.set('platform', 'all');
+  if (genFailStatus) params.set('status', genFailStatus);
+  if (genFailQuery) params.set('q', genFailQuery);
+  params.set('limit', '20');
+  params.set('offset', String(genFailPage * 20));
+  try {
+    const data = await api('/api/admin/gen-failures?' + params.toString());
+    box.innerHTML = genFailureCard(data);
+    const q = box.querySelector('#genFailQ');
+    const st = box.querySelector('#genFailStatus');
+    if (q) q.value = genFailQuery;
+    if (st) st.value = genFailStatus;
+    const form = box.querySelector('#genFailForm');
+    if (form) form.onsubmit = (event) => {
+      event.preventDefault();
+      genFailQuery = q ? q.value : '';
+      genFailStatus = st ? st.value : '';
+      genFailPage = 0;
+      paintGenFailures(host);
+    };
+    const prev = box.querySelector('#genFailPrev');
+    const next = box.querySelector('#genFailNext');
+    if (prev) prev.onclick = () => { if (genFailPage > 0) { genFailPage -= 1; paintGenFailures(host); } };
+    if (next) next.onclick = () => { if ((data.rows || []).length === 20) { genFailPage += 1; paintGenFailures(host); } };
+  } catch (e) {
+    box.innerHTML = '<h3>Сбои генерации</h3><p class="bad">'+esc(e.message)+'</p>';
+  }
+}
+async function loadGenFail() {
+  const el = document.getElementById('section-genfail');
+  el.innerHTML = '';
+  await paintGenFailures(el);
 }
 async function loadHome(){
   const el = document.getElementById('section-home');

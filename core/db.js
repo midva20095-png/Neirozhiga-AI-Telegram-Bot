@@ -2715,6 +2715,105 @@ async function releaseGiga(userId, model) {
   );
 }
 
+const GEN_FAIL_LABEL = {
+  refund_due: 'возврат ожидается',
+  refunded: 'возвращено',
+  open: 'исход неизвестен'
+};
+const GEN_FAIL_FRESH_SECONDS = 15 * 60;
+const GEN_FAIL_NOTE = 'Общесистемный журнал gen_charge. Это не статистика Telegram, ВК или одного сообщества.';
+
+function genFailLimit(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) return 20;
+  return Math.min(n, 50);
+}
+
+function genFailOffset(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0) return 0;
+  return Math.min(n, 5000);
+}
+
+function genFailureScope(query) {
+  const input = query || {};
+  const group = String(input.group == null ? '' : input.group);
+  if (group) {
+    if (/^\d+$/.test(group)) return { available: false, reason: 'no_community_column' };
+    return { available: false, reason: 'bad_group' };
+  }
+  const platform = String(input.platform == null ? '' : input.platform);
+  if (platform && platform !== 'all') {
+    if (platform === 'tg' || platform === 'vk') return { available: false, reason: 'no_platform_column' };
+    return { available: false, reason: 'bad_platform' };
+  }
+  const status = String(input.status || '');
+  return {
+    available: true,
+    scope: 'system',
+    status: Object.prototype.hasOwnProperty.call(GEN_FAIL_LABEL, status) ? status : '',
+    search: String(input.q || input.search || '').trim().slice(0, 80),
+    limit: genFailLimit(input.limit),
+    offset: genFailOffset(input.offset)
+  };
+}
+
+async function listGenFailures(scope, runner) {
+  const q = runner || pool;
+  const statuses = scope.status ? [scope.status] : ['refund_due', 'refunded', 'open'];
+  const params = [statuses, scope.limit, scope.offset, GEN_FAIL_FRESH_SECONDS];
+  let where = `status = ANY($1::text[]) AND NOT (status = 'open' AND created_at > NOW() - ($4::int * INTERVAL '1 second'))`;
+  if (scope.search) {
+    params.push('%' + scope.search.replace(/[\\%_]/g, ch => '\\' + ch) + '%');
+    where += ` AND (id::text ILIKE $${params.length} ESCAPE '\\' OR user_id::text ILIKE $${params.length} ESCAPE '\\' OR reason ILIKE $${params.length} ESCAPE '\\')`;
+  }
+  const res = await q.query(
+    `SELECT id::text AS id, user_id::text AS user_id, amount, reason, status, created_at,
+            FLOOR(EXTRACT(EPOCH FROM (NOW() - created_at)))::int AS age_seconds
+     FROM gen_charge
+     WHERE ${where}
+     ORDER BY created_at DESC, id DESC
+     LIMIT $2 OFFSET $3`,
+    params
+  );
+  return res.rows.map(row => ({
+    id: row.id,
+    userId: row.user_id,
+    amount: Number(row.amount),
+    reason: row.reason,
+    status: row.status,
+    statusLabel: GEN_FAIL_LABEL[row.status] || row.status,
+    createdAt: row.created_at,
+    ageSeconds: Number(row.age_seconds)
+  }));
+}
+
+function genFailureRefusal(reason) {
+  const known = reason === 'no_community_column' || reason === 'no_platform_column';
+  return {
+    available: false,
+    reason,
+    scope: '',
+    rows: [],
+    scopeNote: known ? 'Для этого разреза колонки нет. Общий журнал здесь не показывается.' : 'Параметр не принят. Строки не показаны.'
+  };
+}
+
+async function adminGenFailures(query, runner) {
+  const scope = genFailureScope(query);
+  if (!scope.available) return genFailureRefusal(scope.reason);
+  const rows = await listGenFailures(scope, runner);
+  return {
+    available: true,
+    scope: 'system',
+    scopeNote: GEN_FAIL_NOTE,
+    rows,
+    limit: scope.limit,
+    offset: scope.offset,
+    openHiddenSeconds: GEN_FAIL_FRESH_SECONDS
+  };
+}
+
 module.exports = {
   initDB,
   getUser,
@@ -2775,6 +2874,8 @@ module.exports = {
   markGenRefundDue,
   markGenSucceeded,
   refundGenCharge,
+  genFailureScope,
+  adminGenFailures,
   recoverGenRefunds,
   settleRefundRows,
   scheduleGenMark,
