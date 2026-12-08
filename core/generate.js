@@ -123,7 +123,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             ? Math.max(0, Math.round(Number(charge)))
             : catalog.quote(model, { duration, quality, seconds: audioSeconds });
         const why = reason || `Генерация · ${model.name}`;
-        if (model.key === 'suno') siteInput.assertSunoText(prompt, quality);
+        if (model.key === 'suno') siteInput.assertSunoText(prompt, siteInput.sunoMode(quality));
         let balance = null;
         let chargeId = null;
         if (cost > 0) {

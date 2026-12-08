@@ -112,6 +112,43 @@ test('длина Suno считается по символам Юникода и
         assert.deepEqual(box.charges, [30]);
         assert.equal(calls, 2);
         assert.equal(catalog.quote(model, { quality: 'instrumental' }), 30);
+
+        ['', null, undefined, 'SOUNDS', 'song ', 0].forEach(quality => {
+            assert.equal(input.sunoMode(quality), 'song');
+            assert.equal(input.sunoTextLimit(quality), 3000);
+            const built = input.buildSiteInput(model, { prompt: 'а'.repeat(501), quality });
+            assert.equal(built.input.suno_generation_type, 'create_track');
+            assert.equal(built.input.instrumental, 'false');
+            assert.equal(built.input.prompt_simple.length, 501);
+        });
+        assert.equal(input.sunoMode('instrumental'), 'instrumental');
+        assert.equal(input.sunoTextLimit('sounds'), 500);
+        const instrumental = input.buildSiteInput(model, { prompt: 'и'.repeat(3000), quality: 'instrumental' });
+        assert.equal(instrumental.input.instrumental, 'true');
+        assert.equal(instrumental.input.prompt_simple.length, 3000);
+        await assert.rejects(async () => input.buildSiteInput(model, { prompt: 'я'.repeat(3000) + '😀', quality: 'song' }), error => {
+            return error.code === 'user' && gen.userMessage(error) === error.message && error.message.includes('3001');
+        });
+        await assert.rejects(() => gen.run({
+            userId: '7700105',
+            prompt: 'а'.repeat(3001),
+            model,
+            plugin,
+            charge: 30
+        }), error => error.code === 'user' && gen.userMessage(error).includes('3001'));
+        assert.equal(box.charges.length, 1);
+        assert.equal(calls, 2);
+        const unknown = await gen.run({
+            userId: '7700106',
+            prompt: 'а'.repeat(500),
+            model,
+            plugin,
+            quality: 'SOUNDS',
+            charge: 30
+        });
+        assert.equal(unknown.cost, 30);
+        assert.deepEqual(box.charges, [30, 30]);
+        assert.equal(calls, 3);
     } finally {
         box.restore();
     }

@@ -104,8 +104,9 @@ function buildSiteInput(spec, opts) {
     const kind = spec.kind;
 
     if (kind === 'audio' && tool === 'suno') {
-        const text = assertSunoText(o.prompt, quality);
-        if (quality === 'sounds') {
+        const mode = sunoMode(o.quality);
+        const text = assertSunoText(o.prompt, mode);
+        if (mode === 'sounds') {
             return { tool, input: { suno_generation_type: 'sounds', sounds_model: 'V6', sounds_prompt: text } };
         }
         return {
@@ -114,7 +115,7 @@ function buildSiteInput(spec, opts) {
                 suno_generation_type: 'create_track',
                 customMode: 'false',
                 suno_model: 'V6',
-                instrumental: quality === 'instrumental' ? 'true' : 'false',
+                instrumental: mode === 'instrumental' ? 'true' : 'false',
                 prompt_simple: text
             }
         };
@@ -334,8 +335,13 @@ function sunoTextLength(text) {
     return count;
 }
 
+function sunoMode(quality) {
+    if (quality === 'song' || quality === 'instrumental' || quality === 'sounds') return quality;
+    return 'song';
+}
+
 function sunoTextLimit(quality) {
-    return quality === 'sounds' ? 500 : 3000;
+    return sunoMode(quality) === 'sounds' ? 500 : 3000;
 }
 
 function assertSunoText(prompt, quality) {
@@ -349,4 +355,4 @@ function assertSunoText(prompt, quality) {
     return String(prompt || '');
 }
 
-module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoTextLength, sunoTextLimit, assertSunoText };
+module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoMode, sunoTextLength, sunoTextLimit, assertSunoText };
