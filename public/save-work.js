@@ -173,7 +173,7 @@
     }
 
     function attachmentName(name, ext) {
-        const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mp3'].includes(ext) ? ext : 'bin';
+        const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mp3', 'wav'].includes(ext) ? ext : 'bin';
         const base = String(name || '').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
         return (base || 'neuroyaga') + '.' + safeExt;
     }

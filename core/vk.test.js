@@ -13,6 +13,11 @@ test('видео и аудио для чата ВК уходят файлом с
     const audio = vk.mediaFile('audio', ogg);
     assert.equal(audio.filename, 'neuroyaga.ogg');
     assert.equal(vk.mediaFile('audio', Buffer.from('ID3')).filename, 'neuroyaga.mp3');
+    const wav = Buffer.alloc(12);
+    wav.write('RIFF', 0, 'ascii');
+    wav.write('WAVE', 8, 'ascii');
+    assert.equal(vk.mediaFile('audio', wav).filename, 'neuroyaga.wav');
+    assert.equal(vk.mediaFile('audio', wav).type, 'audio/wav');
     assert.equal(vk.mediaFile('image', mp4), null);
 });
 

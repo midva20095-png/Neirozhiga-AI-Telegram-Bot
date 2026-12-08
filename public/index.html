@@ -6880,8 +6880,9 @@ async function sendVkMove(){
     if (msg) msg.textContent = 'Перенос не выполнился. Кредиты остались здесь.';
   }
 }
-function workFileName(id, kind){
-  const ext = kind==='video' ? 'mp4' : kind==='audio' ? 'mp3' : 'png';
+function workFileName(id, kind, mime){
+  const type = String(mime || '').split(';')[0];
+  const ext = type === 'audio/wav' ? 'wav' : kind==='video' ? 'mp4' : kind==='audio' ? 'mp3' : 'png';
   return 'neuroyaga-'+id+'.'+ext;
 }
 function workWatchUrl(id){
@@ -6947,6 +6948,7 @@ async function saveBlob(id, name){
   if (!r.ok) throw new Error(r.status === 404 ? 'Файл не найден' : 'Не удалось скачать файл');
   const blob = await r.blob();
   if (!blob || !blob.size) throw new Error('Файл пустой');
+  if (String(blob.type || '').split(';')[0] === 'audio/wav') name = String(name || '').replace(/\.mp3$/i, '.wav');
   const href = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = href;
@@ -7015,7 +7017,7 @@ async function fetchWorkFile(id, kind, onProgress, signal){
   const mime = String(res.headers.get('content-type') || '').split(';')[0];
   if (!res.body || !res.body.getReader) {
     const blob = await res.blob();
-    return new File([blob], workFileName(id, kind), { type: blob.type || mime });
+    return new File([blob], workFileName(id, kind, mime), { type: blob.type || mime });
   }
   const reader = res.body.getReader();
   const chunks = [];
@@ -7028,7 +7030,7 @@ async function fetchWorkFile(id, kind, onProgress, signal){
     if (onProgress) onProgress(loaded, total);
   }
   const blob = new Blob(chunks, { type: mime });
-  return new File([blob], workFileName(id, kind), { type: mime });
+  return new File([blob], workFileName(id, kind, mime), { type: mime });
 }
 function finishPrepared(id, file, tapped){
   const tile = workTile(id);

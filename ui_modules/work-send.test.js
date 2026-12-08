@@ -67,6 +67,28 @@ test('повторная доставка сохранённой компози�
     }
 });
 
+test('старый wav с меткой mp3 уходит документом без перекодирования', async () => {
+    const wav = Buffer.alloc(12);
+    wav.write('RIFF', 0, 'ascii');
+    wav.write('WAVE', 8, 'ascii');
+    const calls = [];
+    const bot = {
+        telegram: {
+            sendAudio: async (id, file) => { calls.push(['audio', id, file.filename]); },
+            sendDocument: async (id, file) => { calls.push(['document', id, file.filename]); },
+            sendPhoto: async () => { calls.push(['photo']); },
+            sendVideo: async () => { calls.push(['video']); }
+        }
+    };
+    const out = await works.deliverSavedWork(
+        { userId: '5', body: {} },
+        { bytes: wav, mime: 'audio/mpeg', kind: 'audio' },
+        bot
+    );
+    assert.equal(out.ok, true);
+    assert.deepEqual(calls, [['document', '5', 'neuroyaga.wav']]);
+});
+
 test('повторная отправка работы не уходит второй раз', async () => {
     works.clearWorkSendJobs();
     let calls = 0;

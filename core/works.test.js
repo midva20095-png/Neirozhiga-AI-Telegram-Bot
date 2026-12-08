@@ -21,6 +21,30 @@ test('ролик крупнее 16 МБ остаётся в истории', () 
     assert.ok(works.LIMITS.video >= 48 * 1024 * 1024);
 });
 
+test('mp3 и wav узнаются по байтам, случайный буфер не звук', () => {
+    const mp3 = Buffer.alloc(16);
+    mp3.write('ID3', 0, 'ascii');
+    const edge = Buffer.alloc(works.LIMITS.audio);
+    edge.write('ID3', 0, 'ascii');
+    const over = Buffer.alloc(works.LIMITS.audio + 1);
+    over.write('ID3', 0, 'ascii');
+    const wav = Buffer.alloc(12);
+    wav.write('RIFF', 0, 'ascii');
+    wav.write('WAVE', 8, 'ascii');
+    const savedMp3 = works.prepareWork({ kind: 'audio', buffer: mp3 });
+    const savedEdge = works.prepareWork({ kind: 'audio', buffer: edge });
+    const savedWav = works.prepareWork({ kind: 'audio', buffer: wav });
+    assert.equal(savedMp3.mime, 'audio/mpeg');
+    assert.equal(savedEdge.mime, 'audio/mpeg');
+    assert.equal(savedEdge.buffer.length, works.LIMITS.audio);
+    assert.equal(works.prepareWork({ kind: 'audio', buffer: over }), null);
+    assert.equal(savedWav.mime, 'audio/wav');
+    assert.equal(works.audioFacts(wav).ext, 'wav');
+    assert.equal(works.prepareWork({ kind: 'audio', buffer: Buffer.from('не звук, просто текст') }), null);
+    const frame = Buffer.from([0xff, 0xfb, 0x90, 0x00, 1, 2, 3, 4]);
+    assert.equal(works.audioMime(frame), 'audio/mpeg');
+});
+
 test('jpeg и mp4 узнаются по началу файла', () => {
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
     assert.equal(works.prepareWork({ kind: 'image', buffer: jpeg }).mime, 'image/jpeg');

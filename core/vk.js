@@ -1526,7 +1526,7 @@ function mediaFile(kind, buffer) {
     if (kind === 'audio') {
         const head = buffer.slice(0, 12).toString('ascii');
         if (head.startsWith('OggS')) return { buffer, filename: 'neuroyaga.ogg', type: 'audio/ogg', title: 'Аудио.ogg' };
-        if (head.startsWith('RIFF')) return { buffer, filename: 'neuroyaga.wav', type: 'audio/wav', title: 'Аудио.wav' };
+        if (head.startsWith('RIFF') && buffer.slice(8, 12).toString('ascii') === 'WAVE') return { buffer, filename: 'neuroyaga.wav', type: 'audio/wav', title: 'Аудио.wav' };
         return { buffer, filename: 'neuroyaga.mp3', type: 'audio/mpeg', title: 'Аудио.mp3' };
     }
     return null;

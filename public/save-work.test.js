@@ -30,6 +30,7 @@ test('ответ ВК на скачивание читается и имя фа�
     assert.equal(save.attachmentName('neuroyaga-12.png', 'jpg'), 'neuroyaga-12.jpg');
     assert.equal(save.attachmentName('../secret.png', 'png'), 'secret.png');
     assert.equal(save.attachmentName('', 'mp4'), 'neuroyaga.mp4');
+    assert.equal(save.attachmentName('neuroyaga-4.mp3', 'wav'), 'neuroyaga-4.wav');
 });
 
 test('платформа ВК выбирает маршрут скачивания', () => {
