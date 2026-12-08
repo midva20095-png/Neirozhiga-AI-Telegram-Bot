@@ -4,9 +4,41 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.adminCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
-  const TG_TABS = ['stats', 'users', 'ban', 'tpl', 'models', 'packages', 'tickets', 'broadcast', 'journal', 'settings'];
-  const VK_TABS = ['stats', 'users', 'ban', 'tpl', 'models', 'assist', 'packages', 'tickets', 'broadcast', 'journal', 'settings'];
-  const HOME_TABS = ['home', 'rate', 'shop', 'donut', 'assist', 'users', 'ban', 'tickets'];
+  const TAB_LABEL = {
+    stats: 'Статистика',
+    users: 'Клиенты',
+    ban: 'ЧС',
+    tickets: 'Поддержка',
+    broadcast: 'Рассылка',
+    tpl: 'Шаблоны',
+    models: 'Модели',
+    packages: 'Пакеты',
+    journal: 'Журнал',
+    settings: 'Настройки',
+    assist: 'Кафедра',
+    home: 'Обзор',
+    rate: 'Рейтинг',
+    shop: 'Магазин',
+    donut: 'Донат'
+  };
+  const TG_GROUPS = [
+    ['Обзор', ['stats']],
+    ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
+    ['Каталог', ['tpl', 'models', 'packages']],
+    ['Система', ['journal', 'settings']]
+  ];
+  const VK_GROUPS = [
+    ['Обзор', ['stats']],
+    ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
+    ['Каталог', ['tpl', 'models', 'packages']],
+    ['Кафедра', ['assist']],
+    ['Система', ['journal', 'settings']]
+  ];
+  const HOME_GROUPS = [
+    ['Обзор', ['home']],
+    ['Сообщество', ['rate', 'shop', 'donut', 'assist']],
+    ['Клиенты', ['users', 'ban', 'tickets']]
+  ];
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -24,11 +56,29 @@
     return Number.isSafeInteger(number) ? number : null;
   }
 
-  function tabsFor(place, home) {
-    if (place === 'vk' && /^\d+$/.test(String(home || ''))) return HOME_TABS.slice();
-    if (place === 'vk') return VK_TABS.slice();
-    return TG_TABS.slice();
+  function copyGroups(groups) {
+    return groups.map(group => [group[0], group[1].slice()]);
   }
+
+  function groupsFor(place, home) {
+    if (place === 'vk' && /^\d+$/.test(String(home || ''))) return copyGroups(HOME_GROUPS);
+    if (place === 'vk') return copyGroups(VK_GROUPS);
+    return copyGroups(TG_GROUPS);
+  }
+
+  function tabsFor(place, home) {
+    const keys = [];
+    groupsFor(place, home).forEach(group => group[1].forEach(key => keys.push(key)));
+    return keys;
+  }
+
+  function tabLabel(key) {
+    return TAB_LABEL[key] || key;
+  }
+
+  const TG_TABS = tabsFor('tg', '');
+  const VK_TABS = tabsFor('vk', 'shared');
+  const HOME_TABS = tabsFor('vk', '1');
 
   function tabFromHash(hash, place, home) {
     const name = String(hash || '').replace(/^#/, '').split('&')[0];
@@ -83,6 +133,6 @@
 
   return {
     TG_TABS, VK_TABS, HOME_TABS,
-    esc, numId, tabsFor, tabFromHash, restorePlace, guardDirty, adminWho, scrub, adminLine
+    esc, numId, groupsFor, tabLabel, tabsFor, tabFromHash, restorePlace, guardDirty, adminWho, scrub, adminLine
   };
 });

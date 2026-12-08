@@ -1,0 +1,53 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const admin = require('./admin-core');
+
+test('вкладки админки стоят согласованными группами', () => {
+    assert.deepEqual(admin.groupsFor('tg', ''), [
+        ['Обзор', ['stats']],
+        ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
+        ['Каталог', ['tpl', 'models', 'packages']],
+        ['Система', ['journal', 'settings']]
+    ]);
+    assert.deepEqual(admin.groupsFor('vk', 'shared'), [
+        ['Обзор', ['stats']],
+        ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
+        ['Каталог', ['tpl', 'models', 'packages']],
+        ['Кафедра', ['assist']],
+        ['Система', ['journal', 'settings']]
+    ]);
+    const community = admin.groupsFor('vk', '214554778');
+    assert.deepEqual(community, admin.groupsFor('vk', '230706467'));
+    assert.deepEqual(community, [
+        ['Обзор', ['home']],
+        ['Сообщество', ['rate', 'shop', 'donut', 'assist']],
+        ['Клиенты', ['users', 'ban', 'tickets']]
+    ]);
+    assert.deepEqual(admin.tabsFor('tg', ''), ['stats', 'users', 'ban', 'tickets', 'broadcast', 'tpl', 'models', 'packages', 'journal', 'settings']);
+    assert.equal(admin.tabFromHash('#models', 'tg', ''), 'models');
+    assert.equal(admin.tabFromHash('#assist', 'tg', ''), 'stats');
+    assert.equal(admin.tabFromHash('#assist', 'vk', 'shared'), 'assist');
+    assert.equal(admin.tabFromHash('#donut', 'vk', '214554778'), 'donut');
+    assert.equal(admin.tabLabel('broadcast'), 'Рассылка');
+});
+
+test('донат оставляет свои карточки, общие остаются на обзоре', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+    const donut = html.slice(html.indexOf('async function loadDonut'), html.indexOf('async function loadRate'));
+    const home = html.slice(html.indexOf('async function loadHome'), html.indexOf('async function loadDonut'));
+    ['Участники', 'Не доны', 'Людей в рейтинге'].forEach(label => {
+        assert.equal(donut.includes('>' + label + '<'), false);
+        assert.equal(home.includes('>' + label + '<'), true);
+    });
+    assert.equal(donut.includes('class="l">Доны сейчас'), false);
+    assert.equal(donut.includes('Баллы ·'), false);
+    ['Новые подписки', 'Продления', 'Отписки', 'Доны сейчас', 'Отписались', 'Журнал подписок'].forEach(label => {
+        assert.equal(donut.includes(label), true);
+    });
+    assert.equal(html.includes('<span class="tabhead">'), true);
+    assert.equal(html.includes('pointer-events:none'), true);
+});

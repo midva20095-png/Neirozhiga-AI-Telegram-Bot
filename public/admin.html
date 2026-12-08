@@ -39,6 +39,7 @@ th{color:var(--mut);font-size:12px}
 .tabs button.off{background:transparent;border:0;color:#a79cc4}
 .tabs .count{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.22);font-size:11px;line-height:1;vertical-align:1px}
 .tabs button.off .count{background:rgba(157,78,221,.35);color:#fff}
+.tabs .tabhead{flex:0 0 auto;align-self:center;padding:8px 4px;font-size:11px;line-height:1;color:#8d879b;pointer-events:none}
 @keyframes nyblink{50%{box-shadow:0 0 0 3px #ff2d95;background:#ff2d95;color:#fff}}
 .tabs button.alarm,.homes button.alarm,#dropAlarm button.alarm{animation:nyblink 1s steps(2) infinite}
 #dropAlarm{position:sticky;top:8px;z-index:40}
@@ -250,6 +251,7 @@ body:has(#panel[style*="block"]) .head-links{flex-direction:row;align-items:cent
 body:has(#panel[style*="block"]) .head-links a,body:has(#panel[style*="block"]) .head-links button{width:auto;justify-content:center;padding:8px 12px}
 body:has(#panel[style*="block"]) #tabs{display:flex;flex-direction:column;flex-wrap:nowrap;overflow-x:hidden;overflow-y:auto;white-space:normal;gap:2px;margin:0;padding:4px 10px 12px;background:transparent;border:0;border-radius:0}
 body:has(#panel[style*="block"]) #tabs button{display:flex;align-items:center;gap:10px;width:100%;flex:0 0 auto;text-align:left;justify-content:flex-start;padding:7px 10px}
+body:has(#panel[style*="block"]) #tabs .tabhead{display:block;width:100%;padding:14px 10px 2px;font-size:11px;line-height:1.2;color:#8d879b}
 body:has(#panel[style*="block"]) #tabs button::before{content:"";width:18px;height:18px;flex:0 0 auto;background:center / 18px no-repeat}
 body:has(#panel[style*="block"]) #tabs .count{margin-left:auto}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('home')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Cpath d='M4 10.5 12 4l8 6.5V20H4z'/%3E%3C/svg%3E")}
@@ -305,6 +307,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   body:has(#panel[style*="block"]) [id^="section-"]{overflow:visible;max-height:none}
   body:has(#panel[style*="block"]) #tabs{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;width:100%;min-width:0;max-width:100%;margin:0 0 12px;padding:6px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:14px}
   body:has(#panel[style*="block"]) #tabs button{width:auto;flex:0 0 auto}
+  body:has(#panel[style*="block"]) #tabs .tabhead{display:inline;width:auto;padding:8px 6px}
   body:has(#panel[style*="block"]) [id^="section-"]{width:100%}
   body.tickets-on:has(#panel[style*="block"]){display:flex;height:100dvh;overflow:hidden}
   body.tickets-on #work{flex:1;min-height:0;overflow:hidden}
@@ -395,11 +398,6 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
 
 <script src="/admin-core.js"></script>
 <script>
-const TABS = [
-  ['stats','Статистика'],['users','Клиенты'],['ban','ЧС'],['tpl','Шаблоны'],['models','Модели'],
-  ['assist','Кафедра'],
-  ['packages','Пакеты'],['tickets','Поддержка'],['broadcast','Рассылка'],['journal','Журнал'],['settings','Настройки']
-];
 let token = sessionStorage.getItem('ny_admin_token') || null;
 let place = sessionStorage.getItem('ny_admin_place') || '';
 let vkHome = sessionStorage.getItem('ny_admin_home') || '';
@@ -704,10 +702,14 @@ function openCabinet(tab){
   armTicketWatch();
 }
 
-function currentTabs(){
-  if (inCommunity()) return [['home','Обзор'],['rate','Рейтинг'],['shop','Магазин'],['donut','Донат'],['assist','Кафедра'],['users','Клиенты'],['ban','ЧС'],['tickets','Поддержка']];
-  if (place !== 'vk') return TABS.filter(item => item[0] !== 'assist');
-  return TABS.slice();
+function tabButton(k, l){
+  const assist = k==='assist' && assistNeed;
+  const ended = k==='donut' && dropNeed;
+  const fresh = k==='tickets' && ticketUnread;
+  const n = assist ? assistNeed : (ended ? dropNeed : (fresh ? ticketUnread : 0));
+  const mark = n ? '<span class="count">'+n+'</span>' : '';
+  const alarm = assist || ended || fresh ? ' alarm' : '';
+  return '<button class="'+(k===cur?'':'off')+alarm+'" onclick="go(\''+k+'\')">'+l+mark+'</button>';
 }
 function rateFace(row){
   const photo = String(row.photo||'');
@@ -715,14 +717,8 @@ function rateFace(row){
   return '<span class="ava">'+esc((row.name||'?').trim().charAt(0))+'</span>';
 }
 function renderTabs(){
-  document.getElementById('tabs').innerHTML = currentTabs().map(([k,l])=>{
-    const assist = k==='assist' && assistNeed;
-    const ended = k==='donut' && dropNeed;
-    const fresh = k==='tickets' && ticketUnread;
-    const n = assist ? assistNeed : (ended ? dropNeed : (fresh ? ticketUnread : 0));
-    const mark = n ? '<span class="count">'+n+'</span>' : '';
-    const alarm = assist || ended || fresh ? ' alarm' : '';
-    return '<button class="'+(k===cur?'':'off')+alarm+'" onclick="go(\''+k+'\')">'+l+mark+'</button>';
+  document.getElementById('tabs').innerHTML = adminCore.groupsFor(place, vkHome).map(([title, keys]) => {
+    return '<span class="tabhead">'+adminCore.esc(title)+'</span>'+keys.map(key => tabButton(key, adminCore.tabLabel(key))).join('');
   }).join('');
 }
 async function watchAssist(){
@@ -1816,15 +1812,9 @@ async function loadDonut(){
     const joins = events.filter(item => item.kind === 'create').length;
     const renews = events.filter(item => item.kind === 'prolong').length;
     const drops = events.filter(item => item.kind === 'cancel' || item.kind === 'expire').length;
-    const others = report.donorError ? '—' : Math.max(0, (report.members || 0) - (report.donorTotal || 0));
     const person = item => rateFace(item)+esc(item.name || ('ВК '+item.id));
     el.innerHTML = '<div class="card"><h3>Донат · '+esc(placeName())+'</h3>'+
       '<div class="grid">'+
-      '<div class="stat"><div class="n">'+(report.members||0)+'</div><div class="l">Участники</div></div>'+
-      '<div class="stat"><div class="n">'+(report.donorTotal||0)+'</div><div class="l">Доны сейчас</div></div>'+
-      '<div class="stat"><div class="n">'+others+'</div><div class="l">Не доны</div></div>'+
-      '<div class="stat"><div class="n">'+(report.weekPoints||0)+'</div><div class="l">Баллы · '+esc(report.week||'')+'</div></div>'+
-      '<div class="stat"><div class="n">'+(report.weekPeople||0)+'</div><div class="l">Людей в рейтинге</div></div>'+
       '<div class="stat"><div class="n">'+joins+'</div><div class="l">Новые подписки</div></div>'+
       '<div class="stat"><div class="n">'+renews+'</div><div class="l">Продления</div></div>'+
       '<div class="stat"><div class="n">'+drops+'</div><div class="l">Отписки</div></div>'+
