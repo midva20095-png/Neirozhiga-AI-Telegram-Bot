@@ -44,6 +44,22 @@ async function initDB() {
     )
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS gen_charge (
+      id UUID PRIMARY KEY,
+      user_id BIGINT NOT NULL,
+      amount INTEGER NOT NULL CHECK (amount > 0),
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('open', 'refund_due', 'refunded', 'succeeded')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS gen_charge_refund_due
+    ON gen_charge (created_at)
+    WHERE status = 'refund_due'
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS templates (
       id SERIAL PRIMARY KEY,
       title TEXT NOT NULL,
@@ -1716,6 +1732,406 @@ async function creditPayment({ paymentId, userId, credits }) {
   }
 }
 
+const CHARGE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const GEN_REFUND_REASON = 'Возврат · генерация не вышла';
+const chargeLogSeen = new Set();
+const genMarkTimers = new Map();
+let genMarkDelays = [2000, 4000, 8000, 16000, 60000];
+let genRecoveryTimer = null;
+let genRecoveryRunning = false;
+let genRecoveryDown = false;
+
+function chargeUuid(value) {
+  const id = String(value || '').trim();
+  if (!CHARGE_UUID.test(id)) {
+    const error = new Error('некорректный номер операции');
+    error.code = 'charge_id';
+    throw error;
+  }
+  return id;
+}
+
+function logCharge(stage, id, amount, error) {
+  const code = String(error && error.code || '').replace(/[^\w]/g, '').slice(0, 20);
+  const key = `${stage}:${id}:${code}`;
+  if (chargeLogSeen.has(key)) return;
+  chargeLogSeen.add(key);
+  if (chargeLogSeen.size > 400) chargeLogSeen.clear();
+  const numeric = Number(amount);
+  const sum = amount == null || amount === '' || !Number.isFinite(numeric) ? '' : String(Math.round(numeric));
+  console.error(`gen_charge ${stage} id=${id} amount=${sum} code=${code}`);
+}
+
+function sameCharge(row, userId, amount, reason) {
+  return !!row
+    && String(row.user_id) === String(userId)
+    && Number(row.amount) === Number(amount)
+    && String(row.reason) === String(reason);
+}
+
+async function lookupCharge(id) {
+  const res = await pool.query(
+    `SELECT id::text AS id, user_id::text AS user_id, amount, reason, status
+     FROM gen_charge WHERE id = $1`,
+    [id]
+  );
+  return res.rows[0] || null;
+}
+
+async function userBalance(userId) {
+  const res = await pool.query('SELECT balance FROM users WHERE user_id = $1', [String(userId)]);
+  return res.rows[0] ? parseInt(res.rows[0].balance, 10) : null;
+}
+
+async function confirmBegin(id, userId, amount, reason, inserted) {
+  let row = null;
+  try {
+    row = await lookupCharge(id);
+  } catch (error) {
+    logCharge('begin-read', id, amount, error);
+    return { ok: false, code: 'uncertain' };
+  }
+  if (!row) {
+    return inserted
+      ? { ok: false, code: 'rolled_back' }
+      : { ok: false, code: 'uncertain' };
+  }
+  if (!sameCharge(row, userId, amount, reason)) {
+    return { ok: false, code: 'mismatch', status: row.status };
+  }
+  let balance = null;
+  try {
+    balance = await userBalance(userId);
+  } catch (error) {
+    logCharge('begin-balance', id, amount, error);
+    return { ok: false, code: 'uncertain', status: row.status };
+  }
+  if (inserted && row.status === 'open') {
+    return { ok: true, created: true, status: 'open', balance, recovered: true };
+  }
+  return { ok: true, created: false, status: row.status, balance };
+}
+
+async function beginGenCharge({ id, userId, amount, reason }) {
+  const charge = chargeUuid(id);
+  const uid = String(userId);
+  const sum = Math.round(Number(amount));
+  const why = String(reason || '').trim();
+  if (!(sum > 0) || !why) return { ok: false, code: 'amount' };
+  await getUser(uid);
+  const client = await pool.connect();
+  let inserted = false;
+  let finished = false;
+  try {
+    await client.query('BEGIN');
+    const ins = await client.query(
+      `INSERT INTO gen_charge (id, user_id, amount, reason, status)
+       VALUES ($1, $2, $3, $4, 'open')
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
+      [charge, uid, sum, why]
+    );
+    if (!ins.rows[0]) {
+      const row = (await client.query(
+        `SELECT id::text AS id, user_id::text AS user_id, amount, reason, status
+         FROM gen_charge WHERE id = $1`,
+        [charge]
+      )).rows[0];
+      await client.query('COMMIT');
+      finished = true;
+      if (!row || !sameCharge(row, uid, sum, why)) {
+        return { ok: false, code: row ? 'mismatch' : 'uncertain', status: row && row.status };
+      }
+      return { ok: true, created: false, status: row.status, balance: await userBalance(uid) };
+    }
+    inserted = true;
+    const updated = await client.query(
+      `UPDATE users
+       SET balance = balance - $1, updated_at = NOW()
+       WHERE user_id = $2 AND balance >= $1
+       RETURNING balance`,
+      [sum, uid]
+    );
+    if (!updated.rows[0]) {
+      await client.query('ROLLBACK');
+      finished = true;
+      return { ok: false, code: 'no_credits' };
+    }
+    const balance = parseInt(updated.rows[0].balance, 10);
+    await client.query(
+      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1, $2, $3, $4)',
+      [uid, -sum, balance, why]
+    );
+    await client.query('COMMIT');
+    finished = true;
+    return { ok: true, created: true, status: 'open', balance };
+  } catch (error) {
+    if (!finished) {
+      try { await client.query('ROLLBACK'); } catch (err) {}
+    }
+    logCharge('begin', charge, sum, error);
+    return confirmBegin(charge, uid, sum, why, inserted);
+  } finally {
+    client.release();
+  }
+}
+
+async function readChargeStatus(client, id) {
+  const res = await client.query(
+    `SELECT id::text AS id, user_id::text AS user_id, amount, reason, status
+     FROM gen_charge WHERE id = $1`,
+    [id]
+  );
+  return res.rows[0] || null;
+}
+
+async function markGenStatus(id, fromStatus, toStatus, stage) {
+  const charge = chargeUuid(id);
+  const client = await pool.connect();
+  let finished = false;
+  try {
+    await client.query('BEGIN');
+    const upd = await client.query(
+      `UPDATE gen_charge
+       SET status = $2, updated_at = NOW()
+       WHERE id = $1 AND status = $3
+       RETURNING id::text AS id, amount, user_id::text AS user_id`,
+      [charge, toStatus, fromStatus]
+    );
+    if (upd.rows[0]) {
+      await client.query('COMMIT');
+      finished = true;
+      return { ok: true, status: toStatus, amount: Number(upd.rows[0].amount) };
+    }
+    const row = await readChargeStatus(client, charge);
+    await client.query('COMMIT');
+    finished = true;
+    if (!row) return { ok: false, code: 'missing' };
+    return { ok: row.status === toStatus, status: row.status, amount: Number(row.amount), unchanged: true };
+  } catch (error) {
+    if (!finished) {
+      try { await client.query('ROLLBACK'); } catch (err) {}
+    }
+    try {
+      const row = await lookupCharge(charge);
+      logCharge(stage, charge, row ? row.amount : '', error);
+      if (!row) return { ok: false, code: 'uncertain' };
+      return {
+        ok: row.status === toStatus,
+        status: row.status,
+        amount: Number(row.amount),
+        recovered: true
+      };
+    } catch (err) {
+      logCharge(stage, charge, '', error);
+      logCharge(stage + '-read', charge, '', err);
+      return { ok: false, code: 'uncertain' };
+    }
+  } finally {
+    client.release();
+  }
+}
+
+function markGenRefundDue(id) {
+  return markGenStatus(id, 'open', 'refund_due', 'refund_due');
+}
+
+function markGenSucceeded(id) {
+  return markGenStatus(id, 'open', 'succeeded', 'succeeded');
+}
+
+async function refundGenCharge(id) {
+  const charge = chargeUuid(id);
+  const client = await pool.connect();
+  let finished = false;
+  let amount = null;
+  try {
+    await client.query('BEGIN');
+    const locked = await client.query(
+      `SELECT id::text AS id, user_id::text AS user_id, amount, reason, status
+       FROM gen_charge WHERE id = $1 FOR UPDATE`,
+      [charge]
+    );
+    const row = locked.rows[0];
+    if (!row) {
+      await client.query('COMMIT');
+      finished = true;
+      return { ok: false, code: 'missing' };
+    }
+    amount = Number(row.amount);
+    if (row.status === 'refunded') {
+      await client.query('COMMIT');
+      finished = true;
+      return { ok: true, already: true, status: 'refunded', amount };
+    }
+    if (row.status !== 'refund_due') {
+      await client.query('COMMIT');
+      finished = true;
+      return { ok: false, code: 'status', status: row.status, amount };
+    }
+    const updated = await client.query(
+      `UPDATE users
+       SET balance = balance + $1, updated_at = NOW()
+       WHERE user_id = $2
+       RETURNING balance`,
+      [amount, row.user_id]
+    );
+    if (!updated.rows[0]) {
+      const missing = new Error('пользователь не найден');
+      missing.code = 'no_user';
+      throw missing;
+    }
+    const balance = parseInt(updated.rows[0].balance, 10);
+    await client.query(
+      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1, $2, $3, $4)',
+      [row.user_id, amount, balance, GEN_REFUND_REASON]
+    );
+    const flipped = await client.query(
+      `UPDATE gen_charge
+       SET status = 'refunded', updated_at = NOW()
+       WHERE id = $1 AND status = 'refund_due'
+       RETURNING id`,
+      [charge]
+    );
+    if (!flipped.rows[0]) {
+      const changed = new Error('статус изменился');
+      changed.code = 'status';
+      throw changed;
+    }
+    await client.query('COMMIT');
+    finished = true;
+    return { ok: true, status: 'refunded', balance, amount };
+  } catch (error) {
+    if (!finished) {
+      try { await client.query('ROLLBACK'); } catch (err) {}
+    }
+    logCharge('refund', charge, amount, error);
+    try {
+      const row = await lookupCharge(charge);
+      if (row && row.status === 'refunded') {
+        return { ok: true, already: true, status: 'refunded', amount: Number(row.amount) };
+      }
+      if (row && row.status === 'refund_due') {
+        return { ok: false, code: 'pending', status: 'refund_due', amount: Number(row.amount) };
+      }
+      if (row) return { ok: false, code: 'status', status: row.status, amount: Number(row.amount) };
+    } catch (err) {
+      logCharge('refund-read', charge, amount, err);
+    }
+    return { ok: false, code: 'uncertain' };
+  } finally {
+    client.release();
+  }
+}
+
+async function listRefundDue(limit) {
+  const size = Math.min(20, Math.max(1, Math.round(Number(limit) || 20)));
+  const res = await pool.query(
+    `SELECT id::text AS id, amount
+     FROM gen_charge
+     WHERE status = 'refund_due'
+     ORDER BY created_at
+     LIMIT $1`,
+    [size]
+  );
+  return res.rows;
+}
+
+async function settleRefundRows(rows, refund) {
+  const out = [];
+  for (const row of rows || []) {
+    try {
+      out.push(await refund(row.id));
+    } catch (error) {
+      logCharge('recover', row.id, row.amount, error);
+      out.push({ ok: false, id: row.id, code: 'error' });
+    }
+  }
+  return out;
+}
+
+async function recoverGenRefunds(limit) {
+  const rows = await listRefundDue(limit);
+  return settleRefundRows(rows, refundGenCharge);
+}
+
+function scheduleGenMark(id, kind) {
+  const charge = chargeUuid(id);
+  const mode = kind === 'succeeded' ? 'succeeded' : 'refund_due';
+  const key = `${charge}:${mode}`;
+  if (genMarkTimers.has(key)) return;
+  let step = 0;
+  const attempt = async () => {
+    genMarkTimers.delete(key);
+    try {
+      if (mode === 'succeeded') {
+        const result = await markGenSucceeded(charge);
+        if (result && result.status === 'succeeded') return;
+        if (result && result.status && result.status !== 'open') return;
+      } else {
+        const result = await markGenRefundDue(charge);
+        if (result && result.status === 'succeeded') return;
+        if (result && (result.status === 'refunded' || (result.ok && result.status === 'refund_due'))) {
+          if (result.status === 'refunded') return;
+          const paid = await refundGenCharge(charge);
+          if (paid && (paid.ok || paid.already || paid.status === 'refunded')) return;
+        }
+      }
+    } catch (error) {
+      logCharge(mode, charge, '', error);
+    }
+    step += 1;
+    if (step >= genMarkDelays.length) return;
+    const timer = setTimeout(attempt, genMarkDelays[step]);
+    if (timer.unref) timer.unref();
+    genMarkTimers.set(key, timer);
+  };
+  const timer = setTimeout(attempt, genMarkDelays[0]);
+  if (timer.unref) timer.unref();
+  genMarkTimers.set(key, timer);
+}
+
+function setGenMarkDelays(list) {
+  genMarkDelays = Array.isArray(list) && list.length ? list.map(item => Math.max(0, Number(item) || 0)) : [2000, 4000, 8000, 16000, 60000];
+}
+
+function clearGenMarks() {
+  for (const timer of genMarkTimers.values()) clearTimeout(timer);
+  genMarkTimers.clear();
+}
+
+async function genRecoveryTick() {
+  if (genRecoveryRunning) return;
+  genRecoveryRunning = true;
+  try {
+    await recoverGenRefunds(20);
+    genRecoveryDown = false;
+  } catch (error) {
+    if (!genRecoveryDown) {
+      logCharge('recover-unavailable', 'batch', '', error);
+      genRecoveryDown = true;
+    }
+  } finally {
+    genRecoveryRunning = false;
+  }
+}
+
+function startGenRefundRecovery() {
+  if (genRecoveryTimer) return;
+  const timer = setInterval(() => {
+    genRecoveryTick().catch(() => {});
+  }, 60000);
+  if (timer.unref) timer.unref();
+  genRecoveryTimer = timer;
+  genRecoveryTick().catch(() => {});
+}
+
+function stopGenRefundRecovery() {
+  if (genRecoveryTimer) clearInterval(genRecoveryTimer);
+  genRecoveryTimer = null;
+  genRecoveryRunning = false;
+}
+
 async function findTelegramUser(raw) {
   const text = String(raw || '').trim();
   if (/^\d{5,20}$/.test(text)) {
@@ -2215,6 +2631,17 @@ module.exports = {
   claimPayment,
   releasePayment,
   creditPayment,
+  beginGenCharge,
+  markGenRefundDue,
+  markGenSucceeded,
+  refundGenCharge,
+  recoverGenRefunds,
+  settleRefundRows,
+  scheduleGenMark,
+  setGenMarkDelays,
+  clearGenMarks,
+  startGenRefundRecovery,
+  stopGenRefundRecovery,
   findTelegramUser,
   creditIncoming,
   insertSitePull,

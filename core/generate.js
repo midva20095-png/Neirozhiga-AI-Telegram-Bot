@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const db = require('./db');
 const catalog = require('./catalog');
 
@@ -31,6 +32,39 @@ class GenError extends Error {
 }
 
 const { userMessage, QUIET_ERROR } = require('./user_message');
+const PAY_UNCONFIRMED = 'Не получилось. Состояние оплаты не подтверждено.';
+const REFUND_UNCONFIRMED = 'Не получилось. Возврат кредитов не подтверждён.';
+
+function payUnconfirmed() {
+    throw new GenError(PAY_UNCONFIRMED, 'pay_unconfirmed');
+}
+
+function refundUnconfirmed() {
+    throw new GenError(REFUND_UNCONFIRMED, 'refund_unconfirmed');
+}
+
+async function settleProviderFailure(chargeId) {
+    try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const marked = await db.markGenRefundDue(chargeId);
+            if (marked && marked.status === 'succeeded') return 'blocked';
+            if (marked && (marked.status === 'refund_due' || marked.status === 'refunded')) {
+                const paid = await db.refundGenCharge(chargeId);
+                if (paid && (paid.ok || paid.already || paid.status === 'refunded')) return 'refunded';
+            }
+        }
+    } catch (error) {}
+    if (typeof db.scheduleGenMark === 'function') db.scheduleGenMark(chargeId, 'refund_due');
+    return 'pending';
+}
+
+async function settleSuccess(chargeId) {
+    try {
+        const marked = await db.markGenSucceeded(chargeId);
+        if (marked && marked.status === 'succeeded') return;
+    } catch (error) {}
+    if (typeof db.scheduleGenMark === 'function') db.scheduleGenMark(chargeId, 'succeeded');
+}
 
 // Общая проверка перед генерацией: возвращает подготовленные данные либо кидает GenError.
 function limitMessage(slot) {
@@ -89,10 +123,16 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             : catalog.quote(model, { duration, quality, seconds: audioSeconds });
         const why = reason || `Генерация · ${model.name}`;
         let balance = null;
+        let chargeId = null;
         if (cost > 0) {
-            const debit = await db.debitBalance(id, cost, why);
-            if (!debit.ok) throw new GenError('Недостаточно кредитов. Пополните баланс.', 'no_credits');
-            balance = debit.balance;
+            chargeId = crypto.randomUUID();
+            const args = { id: chargeId, userId: id, amount: cost, reason: why };
+            let charge = await db.beginGenCharge(args);
+            if (charge && charge.code === 'rolled_back') charge = await db.beginGenCharge(args);
+            if (!charge) payUnconfirmed();
+            if (charge.code === 'no_credits') throw new GenError('Недостаточно кредитов. Пополните баланс.', 'no_credits');
+            if (!charge.ok || charge.code === 'uncertain' || charge.code === 'mismatch' || !charge.created) payUnconfirmed();
+            balance = charge.balance;
         }
 
         let result;
@@ -113,11 +153,13 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
                 spec: model
             });
         } catch (error) {
-            if (cost > 0) {
-                try { await db.updateBalance(id, cost, 'Возврат · генерация не вышла'); } catch (err) {}
+            if (cost > 0 && chargeId) {
+                const settled = await settleProviderFailure(chargeId);
+                if (settled !== 'refunded') refundUnconfirmed();
             }
             throw error;
         }
+        if (cost > 0 && chargeId) await settleSuccess(chargeId);
 
         if (balance === null) balance = await db.updateBalance(id, 0, why);
         await db.recordGeneration(id, cost);

@@ -618,6 +618,8 @@ async function startBot(app) {
     } catch (e) {
         console.error('❌ Критическая ошибка инициализации БД:', e.message);
     }
+    try { db.startGenRefundRecovery(); }
+    catch (e) { console.error('gen_charge recovery start'); }
     await catalog.load(db);
 
     try {

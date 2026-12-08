@@ -1,6 +1,7 @@
 const USER_CODES = new Set([
     'blocked', 'no_model', 'no_plugin', 'need_image', 'no_image', 'need_audio',
-    'need_text', 'limit', 'no_credits', 'busy', 'image', 'user'
+    'need_text', 'limit', 'no_credits', 'busy', 'image', 'user',
+    'pay_unconfirmed', 'refund_unconfirmed'
 ]);
 const QUIET_ERROR = 'Не получилось. Кредиты не списаны. Попробуйте ещё раз.';
 

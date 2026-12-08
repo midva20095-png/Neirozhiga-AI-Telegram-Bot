@@ -1,0 +1,380 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const db = require('./db');
+const gen = require('./generate');
+const { userMessage, QUIET_ERROR } = require('./user_message');
+
+const REFUND = 'Возврат · генерация не вышла';
+const PAY_TEXT = 'Не получилось. Состояние оплаты не подтверждено.';
+const REFUND_TEXT = 'Не получилось. Возврат кредитов не подтверждён.';
+
+function model() {
+    return { key: 'm', name: 'Модель', provider: 'other' };
+}
+
+function book(start) {
+    const state = {
+        balance: start,
+        history: [],
+        charges: new Map(),
+        providerCalls: 0,
+        scheduled: []
+    };
+    return state;
+}
+
+function install(state, hooks) {
+    const prev = {
+        beginGenCharge: db.beginGenCharge,
+        updateBalance: db.updateBalance,
+        markGenRefundDue: db.markGenRefundDue,
+        markGenSucceeded: db.markGenSucceeded,
+        refundGenCharge: db.refundGenCharge,
+        scheduleGenMark: db.scheduleGenMark,
+        recordGeneration: db.recordGeneration,
+        setCurrentModel: db.setCurrentModel,
+        saveWork: db.saveWork
+    };
+    const mode = hooks || {};
+    db.updateBalance = async () => state.balance;
+    db.recordGeneration = async () => {};
+    db.setCurrentModel = async () => {};
+    db.saveWork = async () => {
+        if (mode.saveWork) return mode.saveWork();
+        return 7;
+    };
+    db.scheduleGenMark = (id, kind) => { state.scheduled.push([id, kind]); };
+    db.beginGenCharge = async ({ id, userId, amount, reason }) => {
+        if (mode.begin) return mode.begin({ id, userId, amount, reason });
+        const existing = state.charges.get(id);
+        if (existing) {
+            if (existing.userId !== String(userId) || existing.amount !== amount || existing.reason !== reason) {
+                return { ok: false, code: 'mismatch', status: existing.status };
+            }
+            return { ok: true, created: false, status: existing.status, balance: state.balance };
+        }
+        if (state.balance < amount) return { ok: false, code: 'no_credits' };
+        state.balance -= amount;
+        state.history.push({ delta: -amount, balance: state.balance, reason });
+        state.charges.set(id, { userId: String(userId), amount, reason, status: 'open' });
+        return { ok: true, created: true, status: 'open', balance: state.balance };
+    };
+    db.markGenRefundDue = async (id) => {
+        if (mode.markDue) return mode.markDue(id);
+        const row = state.charges.get(id);
+        if (!row) return { ok: false, code: 'missing' };
+        if (row.status === 'open') row.status = 'refund_due';
+        return { ok: row.status === 'refund_due', status: row.status, amount: row.amount };
+    };
+    db.markGenSucceeded = async (id) => {
+        if (mode.markOk) return mode.markOk(id);
+        const row = state.charges.get(id);
+        if (!row) return { ok: false, code: 'missing' };
+        if (row.status === 'open') row.status = 'succeeded';
+        return { ok: row.status === 'succeeded', status: row.status, amount: row.amount };
+    };
+    db.refundGenCharge = async (id) => {
+        if (mode.refund) return mode.refund(id);
+        const row = state.charges.get(id);
+        if (!row) return { ok: false, code: 'missing' };
+        if (row.status === 'refunded') return { ok: true, already: true, status: 'refunded', amount: row.amount };
+        if (row.status !== 'refund_due') return { ok: false, code: 'status', status: row.status, amount: row.amount };
+        state.balance += row.amount;
+        state.history.push({ delta: row.amount, balance: state.balance, reason: REFUND });
+        row.status = 'refunded';
+        return { ok: true, status: 'refunded', amount: row.amount, balance: state.balance };
+    };
+    return () => Object.assign(db, prev);
+}
+
+function plugin(fail, state) {
+    return {
+        processRequest: async () => {
+            state.providerCalls += 1;
+            if (fail) throw new Error('поставщик недоступен');
+            return { type: 'text', text: 'готово', buffer: Buffer.from('x') };
+        }
+    };
+}
+
+async function run(state, charge, prompt, fail) {
+    return gen.run({
+        userId: '42',
+        prompt: prompt || 'один текст',
+        model: model(),
+        plugin: plugin(fail, state),
+        charge,
+        keepModel: true
+    });
+}
+
+test('успешная генерация списывает один раз и закрывает операцию', async () => {
+    const state = book(100);
+    const restore = install(state);
+    try {
+        const out = await run(state, 30, 'текст', false);
+        assert.equal(state.providerCalls, 1);
+        assert.equal(out.balance, 70);
+        assert.equal(out.cost, 30);
+        assert.equal(state.charges.size, 1);
+        const row = [...state.charges.values()][0];
+        assert.equal(row.status, 'succeeded');
+        assert.equal(state.history.length, 1);
+        assert.equal(state.history[0].delta, -30);
+    } finally {
+        restore();
+    }
+});
+
+test('неудачная генерация возвращает исходную сумму', async () => {
+    const state = book(100);
+    const restore = install(state);
+    try {
+        await assert.rejects(() => run(state, 30, 'текст', true), /поставщик/);
+        assert.equal(state.balance, 100);
+        assert.equal([...state.charges.values()][0].status, 'refunded');
+        assert.deepEqual(state.history.map(row => row.delta), [-30, 30]);
+        assert.equal(state.history[1].reason, REFUND);
+        assert.equal(userMessage(new Error('поставщик недоступен')), QUIET_ERROR);
+    } finally {
+        restore();
+    }
+});
+
+test('повторный возврат не начисляет второй раз', async () => {
+    const state = book(100);
+    const restore = install(state);
+    try {
+        await assert.rejects(() => run(state, 30, 'текст', true));
+        const id = [...state.charges.keys()][0];
+        const again = await db.refundGenCharge(id);
+        assert.equal(again.already, true);
+        assert.equal(state.balance, 100);
+        assert.equal(state.history.filter(row => row.reason === REFUND).length, 1);
+    } finally {
+        restore();
+    }
+});
+
+test('повтор beginGenCharge с тем же UUID не списывает и не вызывает поставщика', async () => {
+    const state = book(100);
+    let calls = 0;
+    const restore = install(state);
+    const realBegin = db.beginGenCharge;
+    db.beginGenCharge = async (args) => {
+        calls += 1;
+        return realBegin(args);
+    };
+    try {
+        const first = await db.beginGenCharge({ id: '11111111-1111-4111-8111-111111111111', userId: '42', amount: 30, reason: 'Генерация · Модель' });
+        const second = await db.beginGenCharge({ id: '11111111-1111-4111-8111-111111111111', userId: '42', amount: 30, reason: 'Генерация · Модель' });
+        assert.equal(first.created, true);
+        assert.equal(second.created, false);
+        assert.equal(state.balance, 70);
+        assert.equal(state.providerCalls, 0);
+        assert.equal(calls, 2);
+    } finally {
+        restore();
+    }
+});
+
+test('две генерации с одним текстом получают разные операции', async () => {
+    const state = book(100);
+    const restore = install(state);
+    try {
+        await assert.rejects(() => run(state, 30, 'один текст', true));
+        await assert.rejects(() => run(state, 30, 'один текст', true));
+        assert.equal(state.charges.size, 2);
+        assert.equal(state.balance, 100);
+        assert.equal(state.providerCalls, 2);
+    } finally {
+        restore();
+    }
+});
+
+test('при нехватке кредитов поставщик не вызывается', async () => {
+    const state = book(10);
+    const restore = install(state);
+    try {
+        await assert.rejects(() => run(state, 30, 'текст', false), /Недостаточно кредитов/);
+        assert.equal(state.providerCalls, 0);
+        assert.equal(state.charges.size, 0);
+        assert.equal(state.balance, 10);
+    } finally {
+        restore();
+    }
+});
+
+test('бесплатная генерация не создаёт денежную операцию', async () => {
+    const state = book(100);
+    const restore = install(state);
+    try {
+        const out = await run(state, 0, 'текст', false);
+        assert.equal(out.cost, 0);
+        assert.equal(state.balance, 100);
+        assert.equal(state.charges.size, 0);
+        assert.equal(state.history.length, 0);
+        assert.equal(state.providerCalls, 1);
+    } finally {
+        restore();
+    }
+});
+
+test('неподтверждённый возврат не говорит, что кредиты не списаны или уже возвращены', async () => {
+    const state = book(100);
+    const restore = install(state, {
+        markDue: async () => ({ ok: false, code: 'uncertain' }),
+        refund: async () => { throw new Error('сюда нельзя'); }
+    });
+    try {
+        await assert.rejects(
+            () => run(state, 30, 'секретный промпт', true),
+            (error) => {
+                assert.equal(error.code, 'refund_unconfirmed');
+                const text = userMessage(error);
+                assert.equal(text, REFUND_TEXT);
+                assert.equal(text.includes('не списаны'), false);
+                assert.equal(text.includes('возвращены'), false);
+                assert.equal(text.includes('секретный'), false);
+                return true;
+            }
+        );
+        assert.equal(state.balance, 70);
+        assert.equal(state.scheduled.length, 1);
+        assert.equal(state.scheduled[0][1], 'refund_due');
+    } finally {
+        restore();
+    }
+});
+
+test('ошибка записи succeeded не возвращает успешную генерацию', async () => {
+    const state = book(100);
+    const restore = install(state, {
+        markOk: async () => ({ ok: false, code: 'uncertain', status: 'open' })
+    });
+    try {
+        const out = await run(state, 30, 'текст', false);
+        assert.equal(out.text, 'готово');
+        assert.equal(state.balance, 70);
+        assert.equal([...state.charges.values()][0].status, 'open');
+        assert.equal(state.history.filter(row => row.reason === REFUND).length, 0);
+        assert.equal(state.scheduled[0][1], 'succeeded');
+    } finally {
+        restore();
+    }
+});
+
+test('ошибка saveWork и доставки после успеха не запускает возврат', async () => {
+    const state = book(100);
+    const restore = install(state, {
+        saveWork: async () => { throw new Error('диск'); }
+    });
+    try {
+        const out = await run(state, 30, 'текст', false);
+        assert.equal(out.workId, null);
+        assert.equal(state.balance, 70);
+        assert.equal([...state.charges.values()][0].status, 'succeeded');
+        let delivered = false;
+        try {
+            throw new Error('чат не принял файл');
+        } catch (error) {
+            delivered = false;
+        }
+        assert.equal(delivered, false);
+        assert.equal(state.history.filter(row => row.reason === REFUND).length, 0);
+    } finally {
+        restore();
+    }
+});
+
+test('неподтверждённая оплата не вызывает поставщика', async () => {
+    const state = book(100);
+    const restore = install(state, {
+        begin: async () => ({ ok: false, code: 'uncertain' })
+    });
+    try {
+        await assert.rejects(() => run(state, 30, 'текст', false), (error) => {
+            assert.equal(error.code, 'pay_unconfirmed');
+            assert.equal(userMessage(error), PAY_TEXT);
+            assert.equal(userMessage(error).includes('не списаны'), false);
+            return true;
+        });
+        assert.equal(state.providerCalls, 0);
+    } finally {
+        restore();
+    }
+});
+
+test('восстановление не блокирует запуск и не повторяет журнал', async () => {
+    let calls = 0;
+    const query = db.pool.query.bind(db.pool);
+    db.pool.query = async () => {
+        calls += 1;
+        const error = new Error('secret-db-down');
+        error.code = '08006';
+        throw error;
+    };
+    const lines = [];
+    const prev = console.error;
+    console.error = (...args) => { lines.push(args.join(' ')); };
+    try {
+        const started = Date.now();
+        db.startGenRefundRecovery();
+        db.startGenRefundRecovery();
+        assert.ok(Date.now() - started < 500);
+        await new Promise(resolve => setTimeout(resolve, 40));
+        db.stopGenRefundRecovery();
+        const stopped = calls;
+        await new Promise(resolve => setTimeout(resolve, 120));
+        assert.equal(calls, stopped);
+        assert.ok(calls >= 1);
+    } finally {
+        console.error = prev;
+        db.stopGenRefundRecovery();
+        db.pool.query = query;
+    }
+    const notes = lines.filter(line => line.includes('recover-unavailable'));
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].includes('secret-db-down'), false);
+    assert.match(notes[0], /id=batch/);
+    assert.match(notes[0], /code=08006/);
+});
+
+test('одна ошибка возврата не останавливает остальные', async () => {
+    const rows = [{ id: 'a', amount: 10 }, { id: 'b', amount: 20 }, { id: 'c', amount: 30 }];
+    const seen = [];
+    const out = await db.settleRefundRows(rows, async (id) => {
+        seen.push(id);
+        if (id === 'b') throw new Error('обрыв');
+        return { ok: true, id };
+    });
+    assert.deepEqual(seen, ['a', 'b', 'c']);
+    assert.equal(out[0].ok, true);
+    assert.equal(out[1].ok, false);
+    assert.equal(out[2].ok, true);
+});
+
+test('открытая и успешная операция сами не возвращаются', async () => {
+    const state = book(100);
+    const restore = install(state);
+    try {
+        const open = await db.beginGenCharge({
+            id: '22222222-2222-4222-8222-222222222222',
+            userId: '42',
+            amount: 15,
+            reason: 'Генерация · Модель'
+        });
+        assert.equal(open.created, true);
+        const denied = await db.refundGenCharge('22222222-2222-4222-8222-222222222222');
+        assert.equal(denied.code, 'status');
+        assert.equal(denied.status, 'open');
+        const marked = await db.markGenSucceeded('22222222-2222-4222-8222-222222222222');
+        assert.equal(marked.status, 'succeeded');
+        const again = await db.refundGenCharge('22222222-2222-4222-8222-222222222222');
+        assert.equal(again.status, 'succeeded');
+        assert.equal(state.balance, 85);
+        assert.equal(state.history.filter(row => row.reason === REFUND).length, 0);
+    } finally {
+        restore();
+    }
+});

@@ -394,8 +394,11 @@ test('run возвращает деньги один раз и не делает
     const db = require('./db');
     const gen = require('./generate');
     const prev = {
-        debitBalance: db.debitBalance,
-        updateBalance: db.updateBalance,
+        beginGenCharge: db.beginGenCharge,
+        markGenRefundDue: db.markGenRefundDue,
+        markGenSucceeded: db.markGenSucceeded,
+        refundGenCharge: db.refundGenCharge,
+        scheduleGenMark: db.scheduleGenMark,
         recordGeneration: db.recordGeneration,
         setCurrentModel: db.setCurrentModel,
         saveWork: db.saveWork
@@ -404,16 +407,22 @@ test('run возвращает деньги один раз и не делает
     db.recordGeneration = async () => {};
     db.setCurrentModel = async () => {};
     db.saveWork = async () => 1;
-    db.updateBalance = async (id, cost, why) => {
-        calls.push(['update', String(id), cost, why]);
-        return 10;
+    db.scheduleGenMark = () => {};
+    db.markGenRefundDue = async (id) => {
+        calls.push(['due', id]);
+        return { ok: true, status: 'refund_due', amount: 30 };
     };
+    db.refundGenCharge = async (id) => {
+        calls.push(['refund', id, 30, 'Возврат · генерация не вышла']);
+        return { ok: true, status: 'refunded', amount: 30, balance: 100 };
+    };
+    db.markGenSucceeded = async () => ({ ok: true, status: 'succeeded' });
     const model = { key: 'm', name: 'Модель', provider: 'other' };
     try {
         calls.length = 0;
-        db.debitBalance = async (id, cost, why) => {
-            calls.push(['debit', String(id), cost, why]);
-            return { ok: true, balance: 70 };
+        db.beginGenCharge = async ({ id, userId, amount, reason }) => {
+            calls.push(['debit', String(userId), amount, reason, id]);
+            return { ok: true, created: true, status: 'open', balance: 70 };
         };
         await assert.rejects(() => gen.run({
             userId: 'pay-after',
@@ -424,11 +433,10 @@ test('run возвращает деньги один раз и не делает
             keepModel: true
         }));
         const debits = calls.filter(row => row[0] === 'debit');
-        const refunds = calls.filter(row => row[0] === 'update' && row[3] === 'Возврат · генерация не вышла');
+        const refunds = calls.filter(row => row[0] === 'refund');
         assert.equal(debits.length, 1);
         assert.equal(debits[0][2], 30);
         assert.equal(refunds.length, 1);
-        assert.equal(refunds[0][1], 'pay-after');
         assert.equal(refunds[0][2], 30);
 
         calls.length = 0;
@@ -441,12 +449,12 @@ test('run возвращает деньги один раз и не делает
             keepModel: true
         }));
         assert.equal(calls.filter(row => row[0] === 'debit').length, 0);
-        assert.equal(calls.filter(row => row[0] === 'update').length, 0);
+        assert.equal(calls.filter(row => row[0] === 'refund').length, 0);
 
         calls.length = 0;
-        db.debitBalance = async (id, cost, why) => {
-            calls.push(['debit', String(id), cost, why]);
-            return { ok: false };
+        db.beginGenCharge = async ({ userId, amount, reason }) => {
+            calls.push(['debit', String(userId), amount, reason]);
+            return { ok: false, code: 'no_credits' };
         };
         await assert.rejects(() => gen.run({
             userId: 'pay-before',
@@ -457,7 +465,8 @@ test('run возвращает деньги один раз и не делает
             keepModel: true
         }));
         assert.equal(calls.filter(row => row[0] === 'debit').length, 1);
-        assert.equal(calls.filter(row => row[0] === 'update').length, 0);
+        assert.equal(calls.filter(row => row[0] === 'refund').length, 0);
+        assert.equal(calls.filter(row => row[0] === 'due').length, 0);
     } finally {
         Object.assign(db, prev);
     }
