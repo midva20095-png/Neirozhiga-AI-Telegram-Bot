@@ -159,18 +159,22 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             }
             throw error;
         }
+        consumed = false;
         if (cost > 0 && chargeId) await settleSuccess(chargeId);
 
-        if (balance === null) balance = await db.updateBalance(id, 0, why);
-        await db.recordGeneration(id, cost);
+        if (balance === null) {
+            try { balance = await db.updateBalance(id, 0, why); } catch (err) { balance = null; }
+        }
+        try { await db.recordGeneration(id, cost); } catch (err) { console.error('gen stats'); }
         if (Number(id) < 0 && String(groupId || '').replace(/\D/g, '')) {
             try {
                 const activity = require('./activity');
                 await db.recordActivity(id, 'bot', `bot:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, activity.POINTS.bot, groupId);
             } catch (err) {}
         }
-        if (!keepModel) await db.setCurrentModel(id, model.key);
-        consumed = false;
+        if (!keepModel) {
+            try { await db.setCurrentModel(id, model.key); } catch (err) { console.error('gen model'); }
+        }
         let workId = null;
         try {
             const shown = workLabel != null ? workLabel : prompt;

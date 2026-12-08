@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
 const db = require('./db');
 const gen = require('./generate');
 const { userMessage, QUIET_ERROR } = require('./user_message');
@@ -376,5 +378,168 @@ test('открытая и успешная операция сами не воз
         assert.equal(state.history.filter(row => row.reason === REFUND).length, 0);
     } finally {
         restore();
+    }
+});
+
+function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+test('после начальных задержек сохранение статуса продолжается с паузой', async () => {
+    const id = '33333333-3333-4333-8333-333333333333';
+    const prev = db.markGenSucceeded;
+    const times = [];
+    db.clearGenMarks();
+    db.setGenMarkDelays([20, 20], 80);
+    db.markGenSucceeded = async () => {
+        times.push(Date.now());
+        if (times.length < 4) return { ok: false, code: 'uncertain', status: 'open' };
+        return { ok: true, status: 'succeeded', amount: 10 };
+    };
+    try {
+        db.scheduleGenMark(id, 'succeeded');
+        const start = Date.now();
+        while (times.length < 4 && Date.now() - start < 2000) await wait(10);
+        assert.equal(times.length, 4);
+        assert.ok(times[2] - times[1] >= 60);
+        await wait(50);
+        assert.equal(times.length, 4);
+    } finally {
+        db.clearGenMarks();
+        db.markGenSucceeded = prev;
+        db.setGenMarkDelays();
+    }
+});
+
+test('отсутствующая операция и повтор того же UUID не плодят таймеры', async () => {
+    const missing = '44444444-4444-4444-8444-444444444444';
+    const same = '55555555-5555-4555-8555-555555555555';
+    const prev = db.markGenSucceeded;
+    let missingCalls = 0;
+    let sameCalls = 0;
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    db.clearGenMarks();
+    db.setGenMarkDelays([15], 25);
+    db.markGenSucceeded = async (id) => {
+        if (id === missing) {
+            missingCalls += 1;
+            return { ok: false, code: 'missing' };
+        }
+        sameCalls += 1;
+        if (sameCalls === 1) {
+            db.scheduleGenMark(same, 'succeeded');
+            await hold;
+            return { ok: false, code: 'uncertain', status: 'open' };
+        }
+        return { ok: true, status: 'succeeded', amount: 5 };
+    };
+    try {
+        db.scheduleGenMark(missing, 'succeeded');
+        db.scheduleGenMark(same, 'succeeded');
+        await wait(90);
+        assert.equal(missingCalls, 1);
+        assert.equal(sameCalls, 1);
+        release();
+        const start = Date.now();
+        while (sameCalls < 2 && Date.now() - start < 500) await wait(10);
+        assert.equal(sameCalls, 2);
+        assert.equal(missingCalls, 1);
+    } finally {
+        db.clearGenMarks();
+        db.markGenSucceeded = prev;
+        db.setGenMarkDelays();
+    }
+});
+
+test('ошибка статистики после успеха не прячет результат и не возвращает кредиты', async () => {
+    const state = book(100);
+    const restore = install(state);
+    db.recordGeneration = async () => { throw new Error('статистика'); };
+    db.setCurrentModel = async () => { throw new Error('настройка'); };
+    try {
+        const out = await gen.run({
+            userId: '42',
+            prompt: 'текст',
+            model: model(),
+            plugin: plugin(false, state),
+            charge: 30,
+            keepModel: false
+        });
+        assert.equal(out.text, 'готово');
+        assert.equal(out.workId, 7);
+        assert.equal(out.balance, 70);
+        assert.equal([...state.charges.values()][0].status, 'succeeded');
+        assert.equal(state.history.filter(row => row.reason === REFUND).length, 0);
+    } finally {
+        restore();
+    }
+});
+
+test('ошибка статистики бесплатной генерации не снимает слот', async () => {
+    const state = book(100);
+    const restore = install(state);
+    const prevConsume = db.consumeGiga;
+    const prevRelease = db.releaseGiga;
+    let released = 0;
+    db.consumeGiga = async () => ({ ok: true, unlimited: false, used: 1, limit: 3 });
+    db.releaseGiga = async () => { released += 1; };
+    db.recordGeneration = async () => { throw new Error('статистика'); };
+    db.setCurrentModel = async () => { throw new Error('настройка'); };
+    try {
+        const out = await gen.run({
+            userId: '42',
+            prompt: 'текст',
+            model: { key: 'g', name: 'Гига', provider: 'giga', limit: 3 },
+            plugin: plugin(false, state),
+            charge: 0,
+            keepModel: false
+        });
+        assert.equal(out.text, 'готово');
+        assert.equal(out.cost, 0);
+        assert.equal(released, 0);
+        assert.equal(state.charges.size, 0);
+        assert.equal(state.balance, 100);
+    } finally {
+        restore();
+        db.consumeGiga = prevConsume;
+        db.releaseGiga = prevRelease;
+    }
+});
+
+test('ошибка доставки не говорит, что кредиты не списаны', () => {
+    const { deliveryMissedText } = require('./bot');
+    const paid = deliveryMissedText({ cost: 30, balance: 70, workId: null });
+    assert.equal(paid, 'Генерация выполнена, но отправить результат не удалось. Кредиты списаны.');
+    assert.equal(paid.includes('не списаны'), false);
+    const saved = deliveryMissedText({ cost: 30, workId: 9 });
+    assert.equal(saved.includes('Откройте результат в кабинете.'), true);
+    const freeSaved = deliveryMissedText({ cost: 0, workId: 4 });
+    assert.equal(freeSaved.includes('списаны'), false);
+    assert.equal(freeSaved.includes('кабинете'), true);
+    const freeLost = deliveryMissedText({ cost: 0, workId: null });
+    assert.equal(freeLost, 'Генерация выполнена, но отправить результат не удалось.');
+});
+
+test('интеграционный скрипт не принимает боевой адрес', () => {
+    const run = (url) => spawnSync(process.execPath, ['core/gen-charge.live.js'], {
+        cwd: path.join(__dirname, '..'),
+        env: Object.assign({}, process.env, {
+            GEN_CHARGE_DATABASE_URL: url,
+            DATABASE_URL: 'postgres://user:secret@monorail.proxy.rlwy.net:12345/railway'
+        }),
+        encoding: 'utf8',
+        timeout: 3000
+    });
+    const samples = [
+        '',
+        'postgres://user:secret@monorail.proxy.rlwy.net:12345/railway',
+        'postgres://user:secret@localhost.evil.com:5432/db',
+        'postgres://user:secret@127.0.0.1.evil:5432/db'
+    ];
+    for (const url of samples) {
+        const result = run(url);
+        assert.equal(result.status, 1, url || 'пусто');
+        assert.match(result.stderr || '', /локальн/);
     }
 });

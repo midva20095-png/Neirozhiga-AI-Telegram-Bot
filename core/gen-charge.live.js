@@ -1,7 +1,19 @@
 const assert = require('node:assert/strict');
 
+function localChargeUrl(value) {
+    try {
+        const parsed = new URL(String(value || ''));
+        const protocol = parsed.protocol;
+        const host = parsed.hostname;
+        return (protocol === 'postgres:' || protocol === 'postgresql:')
+            && (host === 'localhost' || host === '127.0.0.1');
+    } catch (error) {
+        return false;
+    }
+}
+
 const url = process.env.GEN_CHARGE_DATABASE_URL || '';
-if (!/^postgres(ql)?:\/\/[^@]+@((localhost)|(127\.0\.0\.1))(:\d+)?\//.test(url)) {
+if (!localChargeUrl(url)) {
     console.error('Нужен локальный GEN_CHARGE_DATABASE_URL. Боевой адрес не принимается.');
     process.exit(1);
 }
@@ -53,30 +65,30 @@ function fault() {
     return error;
 }
 
-function trap(match, when) {
+function trap(match, when, times) {
     const connect = db.pool.connect.bind(db.pool);
-    let armed = true;
+    let left = Math.max(1, Number(times) || 1);
     const wrap = (client) => {
         const query = client.query.bind(client);
         client.query = function (sql, params, cb) {
             const raw = typeof sql === 'string' ? sql : (sql && sql.text) || '';
             const text = String(raw).replace(/\s+/g, ' ').trim();
             const callback = typeof params === 'function' ? params : (typeof cb === 'function' ? cb : null);
-            if (!(armed && match(text))) return query(sql, params, cb);
+            if (!(left > 0 && match(text))) return query(sql, params, cb);
             if (when === 'after') {
                 if (callback) {
                     return query(sql, params, (err) => {
                         if (err) return callback(err);
-                        armed = false;
+                        left -= 1;
                         callback(fault());
                     });
                 }
                 return query(sql, params).then(() => {
-                    armed = false;
+                    left -= 1;
                     throw fault();
                 });
             }
-            armed = false;
+            left -= 1;
             if (callback) {
                 process.nextTick(() => callback(fault()));
                 return undefined;
@@ -99,7 +111,93 @@ function trap(match, when) {
     };
 }
 
+function limitConnects(max) {
+    const connect = db.pool.connect.bind(db.pool);
+    let active = 0;
+    const queue = [];
+    const kick = () => {
+        if (active >= max || !queue.length) return;
+        active += 1;
+        queue.shift()();
+    };
+    const track = (client) => {
+        const release = client.release.bind(client);
+        let used = false;
+        client.release = (err) => {
+            if (used) return;
+            used = true;
+            try { release(err); }
+            finally {
+                active -= 1;
+                kick();
+            }
+        };
+        return client;
+    };
+    db.pool.connect = function (cb) {
+        if (typeof cb === 'function') {
+            queue.push(() => {
+                connect((err, client, done) => {
+                    if (err) {
+                        active -= 1;
+                        kick();
+                        cb(err);
+                        return;
+                    }
+                    cb(null, track(client), done);
+                });
+            });
+            kick();
+            return;
+        }
+        return new Promise((resolve, reject) => {
+            queue.push(() => {
+                Promise.resolve(connect()).then(
+                    (client) => resolve(track(client)),
+                    (err) => {
+                        active -= 1;
+                        kick();
+                        reject(err);
+                    }
+                );
+            });
+            kick();
+        });
+    };
+    return () => {
+        db.pool.connect = connect;
+    };
+}
+
+function within(promise, ms, label) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('таймаут ' + label)), ms);
+        Promise.resolve(promise).then(
+            (value) => { clearTimeout(timer); resolve(value); },
+            (error) => { clearTimeout(timer); reject(error); }
+        );
+    });
+}
+
+async function assertPoolIdle() {
+    await db.pool.query('SELECT 1');
+    assert.equal(db.pool.waitingCount, 0);
+    assert.equal(db.pool.idleCount, db.pool.totalCount);
+}
+
 async function main() {
+    const probe = await db.pool.connect();
+    try {
+        const seen = await probe.query('SELECT inet_server_addr()::text AS addr, current_database() AS name');
+        const addr = String(seen.rows[0] && seen.rows[0].addr || '').split('/')[0];
+        if (addr !== '127.0.0.1' && addr !== '::1') {
+            console.error('Отказ: сервер базы не локальный', addr || 'пусто');
+            process.exit(1);
+        }
+        console.log('ok адрес базы локальный', addr, seen.rows[0].name);
+    } finally {
+        probe.release();
+    }
     await db.initDB();
     await db.pool.query('DELETE FROM gen_charge');
     await db.pool.query('DELETE FROM history WHERE user_id >= 910000 AND user_id < 910100');
@@ -382,6 +480,154 @@ async function main() {
         assert.match(text, /00000000-0000-4000-8000-000000000018/);
         assert.equal(text.includes('промпт'), false);
         assert.equal(text.includes('секрет'), false);
+    });
+
+    await check('сохранение статуса после исчерпания начальных задержек', async () => {
+        await setBalance(910060, 50);
+        const id = uuid(60);
+        await db.beginGenCharge({ id, userId: '910060', amount: 12, reason: 'Генерация · Модель' });
+        db.clearGenMarks();
+        db.setGenMarkDelays([15, 15], 40);
+        const release = trap((text) => text.startsWith('UPDATE gen_charge') && text.includes('status = $2'), 'before', 2);
+        try {
+            db.scheduleGenMark(id, 'succeeded');
+            const start = Date.now();
+            let status = '';
+            while (Date.now() - start < 2000) {
+                status = ((await statusOf(id)) || {}).status || '';
+                if (status === 'succeeded') break;
+                await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            assert.equal(status, 'succeeded');
+            assert.equal(await balanceOf(910060), 38);
+            const hist = await historyOf(910060);
+            assert.equal(hist.filter(row => row.delta > 0).length, 0);
+        } finally {
+            release();
+            db.clearGenMarks();
+            db.setGenMarkDelays();
+        }
+    });
+
+    await check('исправный возврат не голодает за двадцатью ошибками', async () => {
+        await setBalance(910070, 100);
+        await setBalance(910071, 40);
+        for (let n = 0; n < 20; n++) {
+            const id = uuid(200 + n);
+            await db.beginGenCharge({ id, userId: '910070', amount: 1, reason: 'Генерация · Модель' });
+            await db.markGenRefundDue(id);
+        }
+        const good = uuid(250);
+        await db.beginGenCharge({ id: good, userId: '910071', amount: 10, reason: 'Генерация · Модель' });
+        await db.markGenRefundDue(good);
+        await db.pool.query('DELETE FROM users WHERE user_id = 910070');
+        const first = await db.recoverGenRefunds(50);
+        assert.ok(first.length <= 20);
+        assert.equal(first.length, 20);
+        assert.equal((await statusOf(good)).status, 'refund_due');
+        const second = await db.recoverGenRefunds(50);
+        assert.ok(second.length <= 20);
+        assert.equal((await statusOf(good)).status, 'refunded');
+        assert.equal(await balanceOf(910071), 40);
+        const third = await db.recoverGenRefunds(50);
+        assert.ok(third.length <= 20);
+        assert.equal(await balanceOf(910071), 40);
+        const hist = await historyOf(910071);
+        assert.equal(hist.filter(row => row.reason === 'Возврат · генерация не вышла').length, 1);
+        for (let n = 0; n < 20; n++) {
+            assert.equal((await statusOf(uuid(200 + n))).status, 'refund_due');
+        }
+    });
+
+    await check('пул из одного соединения проводит параллельные списания', async () => {
+        await setBalance(910080, 30);
+        await setBalance(910081, 30);
+        await setBalance(910082, 30);
+        const release = limitConnects(1);
+        try {
+            const out = await within(Promise.all([0, 1, 2].map(i => db.beginGenCharge({
+                id: uuid(300 + i),
+                userId: String(910080 + i),
+                amount: 5,
+                reason: 'Генерация · Модель'
+            }))), 4000, 'параллельное списание');
+            assert.equal(out.filter(row => row && row.created).length, 3);
+            assert.equal(await balanceOf(910080), 25);
+            assert.equal(await balanceOf(910081), 25);
+            assert.equal(await balanceOf(910082), 25);
+            await assertPoolIdle();
+        } finally {
+            release();
+        }
+    });
+
+    await check('отказ pool.connect не списывает и не начисляет', async () => {
+        await setBalance(910083, 20);
+        const id = uuid(303);
+        const connect = db.pool.connect.bind(db.pool);
+        const refused = function (cb) {
+            const error = new Error('connect refused');
+            error.code = 'ECONNREFUSED';
+            if (typeof cb === 'function') {
+                cb(error);
+                return;
+            }
+            return Promise.reject(error);
+        };
+        db.pool.connect = refused;
+        let begun;
+        let marked;
+        let paid;
+        try {
+            begun = await db.beginGenCharge({ id, userId: '910083', amount: 5, reason: 'Генерация · Модель' });
+            marked = await db.markGenRefundDue(id);
+            paid = await db.refundGenCharge(id);
+        } finally {
+            db.pool.connect = connect;
+        }
+        assert.equal(begun.code, 'uncertain');
+        assert.equal(marked.code, 'uncertain');
+        assert.equal(paid.code, 'uncertain');
+        assert.equal(paid.ok, false);
+        assert.equal(await statusOf(id), null);
+        assert.equal(await balanceOf(910083), 20);
+        await assertPoolIdle();
+    });
+
+    await check('обрыв после COMMIT не занимает единственное соединение', async () => {
+        await setBalance(910084, 100);
+        const id = uuid(304);
+        const limit = limitConnects(1);
+        let trapRelease = () => {};
+        try {
+            trapRelease = trap((text) => text === 'COMMIT', 'after');
+            const out = await within(
+                db.beginGenCharge({ id, userId: '910084', amount: 30, reason: 'Генерация · Модель' }),
+                4000,
+                'обрыв списания'
+            );
+            trapRelease();
+            assert.equal(out.created, true);
+            assert.equal(out.recovered, true);
+            assert.equal(await balanceOf(910084), 70);
+            const again = await db.beginGenCharge({ id, userId: '910084', amount: 30, reason: 'Генерация · Модель' });
+            assert.equal(again.created, false);
+            assert.equal(await balanceOf(910084), 70);
+            await db.markGenRefundDue(id);
+            trapRelease = trap((text) => text === 'COMMIT', 'after');
+            const paid = await within(db.refundGenCharge(id), 4000, 'обрыв возврата');
+            trapRelease();
+            assert.equal(paid.already || paid.status === 'refunded', true);
+            assert.equal(await balanceOf(910084), 100);
+            const repeat = await db.refundGenCharge(id);
+            assert.equal(repeat.already, true);
+            assert.equal(await balanceOf(910084), 100);
+            await assertPoolIdle();
+        } finally {
+            trapRelease();
+            limit();
+            db.clearGenMarks();
+        }
     });
 
     console.log('LIVE passed');

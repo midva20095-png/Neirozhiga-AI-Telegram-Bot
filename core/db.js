@@ -1736,10 +1736,14 @@ const CHARGE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const GEN_REFUND_REASON = 'Возврат · генерация не вышла';
 const chargeLogSeen = new Set();
 const genMarkTimers = new Map();
+const GEN_MARK_BUSY = Object.freeze({ busy: true });
 let genMarkDelays = [2000, 4000, 8000, 16000, 60000];
+let genMarkSlow = 60000;
+let genMarkEpoch = 0;
 let genRecoveryTimer = null;
 let genRecoveryRunning = false;
 let genRecoveryDown = false;
+let refundScan = null;
 
 function chargeUuid(value) {
   const id = String(value || '').trim();
@@ -1783,6 +1787,35 @@ async function userBalance(userId) {
   return res.rows[0] ? parseInt(res.rows[0].balance, 10) : null;
 }
 
+function connectionBroken(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  if (code === 'ECONNRESET' || code === 'ECONNREFUSED' || code === 'EPIPE' || code === 'ETIMEDOUT' || code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH' || code === 'EHOSTUNREACH') return true;
+  if (/^08/.test(code) || code === '57P01' || code === '57P02' || code === '57P03') return true;
+  const message = String(error.message || '').toLowerCase();
+  return message.includes('connection terminated')
+    || message.includes('connection ended')
+    || message.includes('connection refused')
+    || message.includes('client has encountered');
+}
+
+function releaseChargeClient(client, error) {
+  if (!client) return;
+  try {
+    if (connectionBroken(error)) client.release(error);
+    else client.release();
+  } catch (err) {}
+}
+
+async function connectCharge(stage, id, amount) {
+  try {
+    return await pool.connect();
+  } catch (error) {
+    logCharge(stage, id, amount, error);
+    return null;
+  }
+}
+
 async function confirmBegin(id, userId, amount, reason, inserted) {
   let row = null;
   try {
@@ -1818,10 +1851,18 @@ async function beginGenCharge({ id, userId, amount, reason }) {
   const sum = Math.round(Number(amount));
   const why = String(reason || '').trim();
   if (!(sum > 0) || !why) return { ok: false, code: 'amount' };
-  await getUser(uid);
-  const client = await pool.connect();
+  try {
+    await getUser(uid);
+  } catch (error) {
+    logCharge('begin-user', charge, sum, error);
+    return { ok: false, code: 'uncertain' };
+  }
+  const client = await connectCharge('begin-connect', charge, sum);
+  if (!client) return { ok: false, code: 'uncertain' };
   let inserted = false;
   let finished = false;
+  let broken = null;
+  let pending = null;
   try {
     await client.query('BEGIN');
     const ins = await client.query(
@@ -1840,40 +1881,55 @@ async function beginGenCharge({ id, userId, amount, reason }) {
       await client.query('COMMIT');
       finished = true;
       if (!row || !sameCharge(row, uid, sum, why)) {
-        return { ok: false, code: row ? 'mismatch' : 'uncertain', status: row && row.status };
+        pending = { ok: false, code: row ? 'mismatch' : 'uncertain', status: row && row.status };
+      } else {
+        pending = { ok: true, created: false, status: row.status, readBalance: true };
       }
-      return { ok: true, created: false, status: row.status, balance: await userBalance(uid) };
+    } else {
+      inserted = true;
+      const updated = await client.query(
+        `UPDATE users
+         SET balance = balance - $1, updated_at = NOW()
+         WHERE user_id = $2 AND balance >= $1
+         RETURNING balance`,
+        [sum, uid]
+      );
+      if (!updated.rows[0]) {
+        await client.query('ROLLBACK');
+        finished = true;
+        pending = { ok: false, code: 'no_credits' };
+      } else {
+        const balance = parseInt(updated.rows[0].balance, 10);
+        await client.query(
+          'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1, $2, $3, $4)',
+          [uid, -sum, balance, why]
+        );
+        await client.query('COMMIT');
+        finished = true;
+        pending = { ok: true, created: true, status: 'open', balance };
+      }
     }
-    inserted = true;
-    const updated = await client.query(
-      `UPDATE users
-       SET balance = balance - $1, updated_at = NOW()
-       WHERE user_id = $2 AND balance >= $1
-       RETURNING balance`,
-      [sum, uid]
-    );
-    if (!updated.rows[0]) {
-      await client.query('ROLLBACK');
-      finished = true;
-      return { ok: false, code: 'no_credits' };
-    }
-    const balance = parseInt(updated.rows[0].balance, 10);
-    await client.query(
-      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1, $2, $3, $4)',
-      [uid, -sum, balance, why]
-    );
-    await client.query('COMMIT');
-    finished = true;
-    return { ok: true, created: true, status: 'open', balance };
   } catch (error) {
     if (!finished) {
-      try { await client.query('ROLLBACK'); } catch (err) {}
+      try { await client.query('ROLLBACK'); } catch (err) { broken = err || error; }
     }
+    if (connectionBroken(error)) broken = error;
     logCharge('begin', charge, sum, error);
-    return confirmBegin(charge, uid, sum, why, inserted);
+    pending = { confirm: true };
   } finally {
-    client.release();
+    releaseChargeClient(client, broken);
   }
+  if (!pending || pending.confirm) return confirmBegin(charge, uid, sum, why, inserted);
+  if (pending.readBalance) {
+    try {
+      pending.balance = await userBalance(uid);
+    } catch (error) {
+      logCharge('begin-balance', charge, sum, error);
+      return { ok: false, code: 'uncertain', status: pending.status };
+    }
+    delete pending.readBalance;
+  }
+  return pending;
 }
 
 async function readChargeStatus(client, id) {
@@ -1887,8 +1943,12 @@ async function readChargeStatus(client, id) {
 
 async function markGenStatus(id, fromStatus, toStatus, stage) {
   const charge = chargeUuid(id);
-  const client = await pool.connect();
+  const client = await connectCharge(stage + '-connect', charge, '');
+  if (!client) return { ok: false, code: 'uncertain' };
   let finished = false;
+  let broken = null;
+  let pending = null;
+  let failure = null;
   try {
     await client.query('BEGIN');
     const upd = await client.query(
@@ -1901,20 +1961,28 @@ async function markGenStatus(id, fromStatus, toStatus, stage) {
     if (upd.rows[0]) {
       await client.query('COMMIT');
       finished = true;
-      return { ok: true, status: toStatus, amount: Number(upd.rows[0].amount) };
+      pending = { ok: true, status: toStatus, amount: Number(upd.rows[0].amount) };
+    } else {
+      const row = await readChargeStatus(client, charge);
+      await client.query('COMMIT');
+      finished = true;
+      if (!row) pending = { ok: false, code: 'missing' };
+      else pending = { ok: row.status === toStatus, status: row.status, amount: Number(row.amount), unchanged: true };
     }
-    const row = await readChargeStatus(client, charge);
-    await client.query('COMMIT');
-    finished = true;
-    if (!row) return { ok: false, code: 'missing' };
-    return { ok: row.status === toStatus, status: row.status, amount: Number(row.amount), unchanged: true };
   } catch (error) {
+    failure = error;
     if (!finished) {
-      try { await client.query('ROLLBACK'); } catch (err) {}
+      try { await client.query('ROLLBACK'); } catch (err) { broken = err || error; }
     }
+    if (connectionBroken(error)) broken = error;
+    pending = { confirm: true };
+  } finally {
+    releaseChargeClient(client, broken);
+  }
+  if (!pending || pending.confirm) {
     try {
       const row = await lookupCharge(charge);
-      logCharge(stage, charge, row ? row.amount : '', error);
+      logCharge(stage, charge, row ? row.amount : '', failure);
       if (!row) return { ok: false, code: 'uncertain' };
       return {
         ok: row.status === toStatus,
@@ -1923,13 +1991,12 @@ async function markGenStatus(id, fromStatus, toStatus, stage) {
         recovered: true
       };
     } catch (err) {
-      logCharge(stage, charge, '', error);
+      logCharge(stage, charge, '', failure);
       logCharge(stage + '-read', charge, '', err);
       return { ok: false, code: 'uncertain' };
     }
-  } finally {
-    client.release();
   }
+  return pending;
 }
 
 function markGenRefundDue(id) {
@@ -1942,9 +2009,13 @@ function markGenSucceeded(id) {
 
 async function refundGenCharge(id) {
   const charge = chargeUuid(id);
-  const client = await pool.connect();
+  const client = await connectCharge('refund-connect', charge, '');
+  if (!client) return { ok: false, code: 'uncertain' };
   let finished = false;
   let amount = null;
+  let broken = null;
+  let pending = null;
+  let failure = null;
   try {
     await client.query('BEGIN');
     const locked = await client.query(
@@ -1956,56 +2027,64 @@ async function refundGenCharge(id) {
     if (!row) {
       await client.query('COMMIT');
       finished = true;
-      return { ok: false, code: 'missing' };
+      pending = { ok: false, code: 'missing' };
+    } else {
+      amount = Number(row.amount);
+      if (row.status === 'refunded') {
+        await client.query('COMMIT');
+        finished = true;
+        pending = { ok: true, already: true, status: 'refunded', amount };
+      } else if (row.status !== 'refund_due') {
+        await client.query('COMMIT');
+        finished = true;
+        pending = { ok: false, code: 'status', status: row.status, amount };
+      } else {
+        const updated = await client.query(
+          `UPDATE users
+           SET balance = balance + $1, updated_at = NOW()
+           WHERE user_id = $2
+           RETURNING balance`,
+          [amount, row.user_id]
+        );
+        if (!updated.rows[0]) {
+          const missing = new Error('пользователь не найден');
+          missing.code = 'no_user';
+          throw missing;
+        }
+        const balance = parseInt(updated.rows[0].balance, 10);
+        await client.query(
+          'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1, $2, $3, $4)',
+          [row.user_id, amount, balance, GEN_REFUND_REASON]
+        );
+        const flipped = await client.query(
+          `UPDATE gen_charge
+           SET status = 'refunded', updated_at = NOW()
+           WHERE id = $1 AND status = 'refund_due'
+           RETURNING id`,
+          [charge]
+        );
+        if (!flipped.rows[0]) {
+          const changed = new Error('статус изменился');
+          changed.code = 'status';
+          throw changed;
+        }
+        await client.query('COMMIT');
+        finished = true;
+        pending = { ok: true, status: 'refunded', balance, amount };
+      }
     }
-    amount = Number(row.amount);
-    if (row.status === 'refunded') {
-      await client.query('COMMIT');
-      finished = true;
-      return { ok: true, already: true, status: 'refunded', amount };
-    }
-    if (row.status !== 'refund_due') {
-      await client.query('COMMIT');
-      finished = true;
-      return { ok: false, code: 'status', status: row.status, amount };
-    }
-    const updated = await client.query(
-      `UPDATE users
-       SET balance = balance + $1, updated_at = NOW()
-       WHERE user_id = $2
-       RETURNING balance`,
-      [amount, row.user_id]
-    );
-    if (!updated.rows[0]) {
-      const missing = new Error('пользователь не найден');
-      missing.code = 'no_user';
-      throw missing;
-    }
-    const balance = parseInt(updated.rows[0].balance, 10);
-    await client.query(
-      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1, $2, $3, $4)',
-      [row.user_id, amount, balance, GEN_REFUND_REASON]
-    );
-    const flipped = await client.query(
-      `UPDATE gen_charge
-       SET status = 'refunded', updated_at = NOW()
-       WHERE id = $1 AND status = 'refund_due'
-       RETURNING id`,
-      [charge]
-    );
-    if (!flipped.rows[0]) {
-      const changed = new Error('статус изменился');
-      changed.code = 'status';
-      throw changed;
-    }
-    await client.query('COMMIT');
-    finished = true;
-    return { ok: true, status: 'refunded', balance, amount };
   } catch (error) {
+    failure = error;
     if (!finished) {
-      try { await client.query('ROLLBACK'); } catch (err) {}
+      try { await client.query('ROLLBACK'); } catch (err) { broken = err || error; }
     }
-    logCharge('refund', charge, amount, error);
+    if (connectionBroken(error)) broken = error;
+    pending = { confirm: true };
+  } finally {
+    releaseChargeClient(client, broken);
+  }
+  if (!pending || pending.confirm) {
+    logCharge('refund', charge, amount, failure);
     try {
       const row = await lookupCharge(charge);
       if (row && row.status === 'refunded') {
@@ -2019,22 +2098,50 @@ async function refundGenCharge(id) {
       logCharge('refund-read', charge, amount, err);
     }
     return { ok: false, code: 'uncertain' };
-  } finally {
-    client.release();
   }
+  return pending;
 }
 
 async function listRefundDue(limit) {
   const size = Math.min(20, Math.max(1, Math.round(Number(limit) || 20)));
-  const res = await pool.query(
-    `SELECT id::text AS id, amount
+  const afterAt = refundScan ? refundScan.at : null;
+  const afterId = refundScan ? refundScan.id : null;
+  const first = await pool.query(
+    `SELECT id::text AS id, amount, created_at
      FROM gen_charge
      WHERE status = 'refund_due'
-     ORDER BY created_at
+       AND ($2::timestamptz IS NULL OR (created_at, id) > ($2::timestamptz, $3::uuid))
+     ORDER BY created_at, id
      LIMIT $1`,
-    [size]
+    [size, afterAt, afterId]
   );
-  return res.rows;
+  let rows = first.rows;
+  if (refundScan && rows.length < size) {
+    const params = [size - rows.length, afterAt, afterId];
+    let exclude = '';
+    if (rows.length) {
+      exclude = 'AND NOT (id = ANY($4::uuid[]))';
+      params.push(rows.map(row => row.id));
+    }
+    const rest = await pool.query(
+      `SELECT id::text AS id, amount, created_at
+       FROM gen_charge
+       WHERE status = 'refund_due'
+         AND (created_at, id) <= ($2::timestamptz, $3::uuid)
+         ${exclude}
+       ORDER BY created_at, id
+       LIMIT $1`,
+      params
+    );
+    rows = rows.concat(rest.rows);
+  }
+  if (!rows.length) {
+    refundScan = null;
+    return [];
+  }
+  const last = rows[rows.length - 1];
+  refundScan = { at: last.created_at, id: last.id };
+  return rows.map(row => ({ id: row.id, amount: Number(row.amount) }));
 }
 
 async function settleRefundRows(rows, refund) {
@@ -2055,48 +2162,77 @@ async function recoverGenRefunds(limit) {
   return settleRefundRows(rows, refundGenCharge);
 }
 
+function markNeedsRetry(mode, result, paid) {
+  if (result && result.code === 'missing') return false;
+  if (paid && paid.code === 'missing') return false;
+  if (mode === 'succeeded') {
+    if (result && result.status === 'succeeded') return false;
+    if (result && result.status && result.status !== 'open') return false;
+    return true;
+  }
+  if (result && (result.status === 'succeeded' || result.status === 'refunded')) return false;
+  if (paid && (paid.ok || paid.already || paid.status === 'refunded')) return false;
+  return true;
+}
+
 function scheduleGenMark(id, kind) {
   const charge = chargeUuid(id);
   const mode = kind === 'succeeded' ? 'succeeded' : 'refund_due';
   const key = `${charge}:${mode}`;
   if (genMarkTimers.has(key)) return;
+  const epoch = genMarkEpoch;
   let step = 0;
+  const arm = (delay) => {
+    if (epoch !== genMarkEpoch) return;
+    const timer = setTimeout(attempt, delay);
+    if (timer.unref) timer.unref();
+    genMarkTimers.set(key, timer);
+  };
   const attempt = async () => {
-    genMarkTimers.delete(key);
+    if (epoch !== genMarkEpoch) return;
+    genMarkTimers.set(key, GEN_MARK_BUSY);
+    let again = true;
     try {
+      const api = module.exports;
       if (mode === 'succeeded') {
-        const result = await markGenSucceeded(charge);
-        if (result && result.status === 'succeeded') return;
-        if (result && result.status && result.status !== 'open') return;
+        const result = await api.markGenSucceeded(charge);
+        again = markNeedsRetry(mode, result, null);
       } else {
-        const result = await markGenRefundDue(charge);
-        if (result && result.status === 'succeeded') return;
-        if (result && (result.status === 'refunded' || (result.ok && result.status === 'refund_due'))) {
-          if (result.status === 'refunded') return;
-          const paid = await refundGenCharge(charge);
-          if (paid && (paid.ok || paid.already || paid.status === 'refunded')) return;
+        const result = await api.markGenRefundDue(charge);
+        let paid = null;
+        if (result && result.code !== 'missing' && result.status !== 'succeeded' && result.status !== 'refunded' && result.status === 'refund_due') {
+          paid = await api.refundGenCharge(charge);
         }
+        again = markNeedsRetry(mode, result, paid);
       }
     } catch (error) {
       logCharge(mode, charge, '', error);
     }
+    if (epoch !== genMarkEpoch || !genMarkTimers.has(key)) return;
+    if (!again) {
+      genMarkTimers.delete(key);
+      return;
+    }
     step += 1;
-    if (step >= genMarkDelays.length) return;
-    const timer = setTimeout(attempt, genMarkDelays[step]);
-    if (timer.unref) timer.unref();
-    genMarkTimers.set(key, timer);
+    const delay = step < genMarkDelays.length ? genMarkDelays[step] : genMarkSlow;
+    arm(delay);
   };
-  const timer = setTimeout(attempt, genMarkDelays[0]);
-  if (timer.unref) timer.unref();
-  genMarkTimers.set(key, timer);
+  arm(genMarkDelays.length ? genMarkDelays[0] : genMarkSlow);
 }
 
-function setGenMarkDelays(list) {
-  genMarkDelays = Array.isArray(list) && list.length ? list.map(item => Math.max(0, Number(item) || 0)) : [2000, 4000, 8000, 16000, 60000];
+function setGenMarkDelays(list, slow) {
+  genMarkDelays = Array.isArray(list) && list.length
+    ? list.map(item => Math.max(0, Number(item) || 0))
+    : [2000, 4000, 8000, 16000, 60000];
+  const pace = Number(slow);
+  genMarkSlow = Number.isFinite(pace) && pace >= 0 ? pace : 60000;
 }
 
 function clearGenMarks() {
-  for (const timer of genMarkTimers.values()) clearTimeout(timer);
+  genMarkEpoch += 1;
+  for (const timer of genMarkTimers.values()) {
+    if (timer && typeof timer.unref === 'function') clearTimeout(timer);
+  }
   genMarkTimers.clear();
 }
 
