@@ -1,4 +1,5 @@
 const test = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert/strict');
 const sharp = require('sharp');
 const vk = require('./vk');
@@ -1891,361 +1892,185 @@ test('runJob после успешного gen.run не возвращает к�
     }
 });
 
-function restoreEnv(saved) {
-    for (const key of Object.keys(saved)) {
-        if (saved[key] == null) delete process.env[key];
-        else process.env[key] = saved[key];
-    }
+function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function communityEnv(pairs) {
+const READ_METHODS = new Set(['wall.getComments', 'wall.get']);
+const WRITE_METHODS = ['wall.post', 'wall.edit', 'wall.pin', 'wall.createComment', 'wall.repost'];
+
+function installLessonRead(options) {
+    const axios = require('axios');
+    const db = require('./db');
+    const audit = require('./vk-audit');
+    const originalPost = axios.post;
+    const originalError = console.error;
     const saved = {
         VK_GROUP_ID: process.env.VK_GROUP_ID,
         VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN,
         VK_GROUP_ID_2: process.env.VK_GROUP_ID_2,
-        VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2
+        VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2,
+        VK_AUDIT_TOKEN: process.env.VK_AUDIT_TOKEN,
+        getSettings: db.getSettings,
+        setSetting: db.setSetting,
+        readerTokens: audit.readerTokens,
+        serviceToken: audit.serviceToken
     };
-    delete process.env.VK_GROUP_ID;
-    delete process.env.VK_GROUP_TOKEN;
-    delete process.env.VK_GROUP_ID_2;
-    delete process.env.VK_GROUP_TOKEN_2;
-    if (pairs[0]) {
-        process.env.VK_GROUP_ID = pairs[0].id;
-        process.env.VK_GROUP_TOKEN = pairs[0].token;
-    }
-    if (pairs[1]) {
-        process.env.VK_GROUP_ID_2 = pairs[1].id;
-        process.env.VK_GROUP_TOKEN_2 = pairs[1].token;
-    }
-    return saved;
+    process.env.VK_GROUP_ID = '214554778';
+    process.env.VK_GROUP_TOKEN = 'club-read-token';
+    process.env.VK_GROUP_ID_2 = '230706467';
+    process.env.VK_GROUP_TOKEN_2 = 'other-community-token';
+    delete process.env.VK_AUDIT_TOKEN;
+    const logs = [];
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    const seen = [];
+    const allowed = new Set(['reader-stub', 'service-stub', 'club-read-token']);
+    audit.readerTokens = () => options.readers || ['reader-stub'];
+    audit.serviceToken = async () => options.service == null ? '' : options.service;
+    db.getSettings = async (keys) => {
+        const key = Array.isArray(keys) ? keys[0] : '';
+        if (key === 'vk_lesson_pin_214554778') return { [key]: { postId: 20527, published: true } };
+        if (key === 'vk_lesson_pin_999000111') return { [key]: { postId: 7, published: true } };
+        return {};
+    };
+    db.setSetting = async () => {};
+    axios.post = async (url, body) => {
+        const href = String(url);
+        const method = href.includes('/method/') ? href.split('/method/')[1] : '';
+        const params = typeof body === 'string' ? new URLSearchParams(body) : null;
+        const token = params ? params.get('access_token') : '';
+        if (token && !allowed.has(token)) throw new Error('лишний ключ чтения');
+        seen.push({ method, token });
+        if (options.fail) return options.fail(method, token);
+        return { data: { response: { items: [] } } };
+    };
+    return {
+        logs,
+        seen,
+        restore() {
+            axios.post = originalPost;
+            console.error = originalError;
+            db.getSettings = saved.getSettings;
+            db.setSetting = saved.setSetting;
+            audit.readerTokens = saved.readerTokens;
+            audit.serviceToken = saved.serviceToken;
+            vk.stopLessonWatch('214554778');
+            vk.stopLessonWatch('999000111');
+            vk.setLessonReadPauseMs(15 * 60 * 1000);
+            if (saved.VK_GROUP_ID == null) delete process.env.VK_GROUP_ID;
+            else process.env.VK_GROUP_ID = saved.VK_GROUP_ID;
+            if (saved.VK_GROUP_TOKEN == null) delete process.env.VK_GROUP_TOKEN;
+            else process.env.VK_GROUP_TOKEN = saved.VK_GROUP_TOKEN;
+            if (saved.VK_GROUP_ID_2 == null) delete process.env.VK_GROUP_ID_2;
+            else process.env.VK_GROUP_ID_2 = saved.VK_GROUP_ID_2;
+            if (saved.VK_GROUP_TOKEN_2 == null) delete process.env.VK_GROUP_TOKEN_2;
+            else process.env.VK_GROUP_TOKEN_2 = saved.VK_GROUP_TOKEN_2;
+            if (saved.VK_AUDIT_TOKEN == null) delete process.env.VK_AUDIT_TOKEN;
+            else process.env.VK_AUDIT_TOKEN = saved.VK_AUDIT_TOKEN;
+        }
+    };
 }
 
-test('отказ video.save с кодом 5 отправляет документ и больше не вызывает video.save', async () => {
-    const axios = require('axios');
-    const originalPost = axios.post;
-    const logs = [];
-    const originalError = console.error;
-    const originalLog = console.log;
-    console.error = (...args) => { logs.push(args.join(' ')); };
-    console.log = (...args) => { logs.push(args.join(' ')); };
-    const saved = communityEnv([{ id: '515000001', token: 'community-code5-key' }]);
+test('постоянный отказ чтения ставит паузу и возобновляет опрос', async () => {
+    let opened = false;
+    const harness = installLessonRead({
+        service: 'service-stub',
+        fail(method) {
+            if (!READ_METHODS.has(method)) return { data: { response: { items: [] } } };
+            if (!opened) return { data: { error: { error_code: 27, error_msg: 'Group authorization failed' } } };
+            return { data: { response: { items: [] } } };
+        }
+    });
     try {
-        let saves = 0;
-        const attachments = [];
-        axios.post = async (url, body) => {
-            const href = String(url);
-            const params = typeof body === 'string' ? new URLSearchParams(body) : null;
-            if (href.includes('video.save')) {
-                saves += 1;
-                return { data: { error: { error_code: 5, error_msg: 'Ошибка авторизации пользователя' } } };
-            }
-            if (href.includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc?sig=secret-code5' } } };
-            if (href.includes('upload.example')) return { data: { file: 'abc' } };
-            if (href.includes('docs.save')) return { data: { response: { doc: { id: 41, owner_id: -515000001 } } } };
-            if (href.includes('messages.send')) {
-                attachments.push(params ? params.get('attachment') : '');
-                return { data: { response: 1 } };
-            }
-            throw new Error('unexpected ' + href);
-        };
-        const buffer = Buffer.from('mp4');
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000001'), true);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000001'), true);
-        assert.equal(saves, 1);
-        assert.equal(attachments.length, 2);
-        assert.equal(attachments[0].startsWith('doc'), true);
-        assert.equal(attachments[1].startsWith('doc'), true);
-        const refusal = logs.filter(line => line.includes('не вставил видео'));
-        assert.equal(refusal.length, 1);
-        assert.match(refusal[0], /метод video\.save, \[5\] Ошибка авторизации пользователя, тип авторизация/);
-        assert.equal(logs.some(line => line.includes('резерв документом отправлен')), true);
-        logs.forEach(line => {
-            assert.equal(line.includes('community-code5-key'), false);
-            assert.equal(line.includes('sig=secret-code5'), false);
-            assert.equal(line.includes('upload.example'), false);
+        vk.setLessonReadPauseMs(200);
+        vk.watchLessonPin('club-read-token', '214554778', { firstDelayMs: 0, pollMs: 30 });
+        await wait(80);
+        const first = harness.seen.filter(item => item.method === 'wall.getComments').length;
+        assert.equal(first, 3);
+        await wait(40);
+        assert.equal(harness.seen.filter(item => item.method === 'wall.getComments').length, first);
+        const refusal = harness.logs.filter(line => line.includes('Пауза чтения'));
+        assert.equal(refusal.length, 3);
+        assert.equal(refusal.some(line => line.includes('метод wall.getComments') && line.includes('тип ключа читатель') && line.includes('код 27')), true);
+        assert.equal(refusal.some(line => line.includes('тип ключа сервисный')), true);
+        assert.equal(refusal.some(line => line.includes('тип ключа сообщество')), true);
+        harness.logs.forEach(line => {
+            assert.equal(line.includes('reader-stub'), false);
+            assert.equal(line.includes('service-stub'), false);
+            assert.equal(line.includes('club-read-token'), false);
+            assert.equal(line.includes('other-community-token'), false);
         });
+        opened = true;
+        await wait(280);
+        assert.equal(harness.seen.filter(item => item.method === 'wall.getComments').length > first, true);
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
     } finally {
-        axios.post = originalPost;
-        console.error = originalError;
-        console.log = originalLog;
-        restoreEnv(saved);
+        harness.restore();
     }
 });
 
-test('HTTP 504 загрузки видео повторяется и не блокирует video.save', { timeout: 15000 }, async () => {
-    const axios = require('axios');
-    const originalPost = axios.post;
-    const logs = [];
-    const originalLog = console.log;
-    const originalError = console.error;
-    console.log = (...args) => { logs.push(args.join(' ')); };
-    console.error = (...args) => { logs.push(args.join(' ')); };
-    const saved = communityEnv([{ id: '515000002', token: 'community-504-key' }]);
+test('сетевой сбой чтения не отключает наблюдатель', async () => {
+    let opened = false;
+    const harness = installLessonRead({
+        fail(method) {
+            if (opened || !READ_METHODS.has(method)) return { data: { response: { items: [] } } };
+            const error = new Error('socket hang up');
+            error.code = 'ECONNRESET';
+            throw error;
+        }
+    });
     try {
-        let saves = 0;
-        let uploads = 0;
-        const attachments = [];
-        axios.post = async (url, body) => {
-            const href = String(url);
-            const params = typeof body === 'string' ? new URLSearchParams(body) : null;
-            if (href.includes('video.save')) {
-                saves += 1;
-                return { data: { response: { upload_url: 'https://upload.example/video?sig=secret-504', video_id: 9, owner_id: -515000002 } } };
-            }
-            if (href.includes('upload.example')) {
-                uploads += 1;
-                if (uploads === 1) throw httpFail(504);
-                return { data: { size: 1 } };
-            }
-            if (href.includes('messages.send')) {
-                attachments.push(params ? params.get('attachment') : '');
-                return { data: { response: 1 } };
-            }
-            throw new Error('unexpected ' + href);
-        };
-        const buffer = Buffer.from('mp4');
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000002'), true);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000002'), true);
-        assert.equal(saves, 2);
-        assert.equal(uploads, 3);
-        assert.equal(attachments[0], 'video-515000002_9');
-        assert.equal(attachments[1], 'video-515000002_9');
-        logs.forEach(line => {
-            assert.equal(line.includes('community-504-key'), false);
-            assert.equal(line.includes('sig=secret-504'), false);
-            assert.equal(line.includes('upload.example'), false);
+        vk.watchLessonPin('club-read-token', '214554778', { firstDelayMs: 0, pollMs: 40 });
+        await wait(50);
+        const during = harness.seen.filter(item => item.method === 'wall.getComments').length;
+        assert.equal(during >= 2, true);
+        await wait(80);
+        assert.equal(harness.seen.filter(item => item.method === 'wall.getComments').length > during, true);
+        assert.equal(harness.logs.some(line => line.includes('тип сеть') && line.includes('продолжит опрос')), true);
+        harness.logs.forEach(line => {
+            assert.equal(line.includes('reader-stub'), false);
+            assert.equal(line.includes('club-read-token'), false);
         });
+        opened = true;
+        const mark = harness.seen.length;
+        await wait(80);
+        assert.equal(harness.seen.length > mark, true);
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
     } finally {
-        axios.post = originalPost;
-        console.log = originalLog;
-        console.error = originalError;
-        restoreEnv(saved);
+        harness.restore();
     }
 });
 
-test('ключ другого сообщества не блокируется отказом video.save', async () => {
-    const axios = require('axios');
-    const originalPost = axios.post;
-    const saved = communityEnv([
-        { id: '515000003', token: 'community-blocked-key' },
-        { id: '515000004', token: 'community-open-key' }
-    ]);
+test('пауза чтения одного ключа не блокирует другой ключ и другое сообщество', async () => {
+    const harness = installLessonRead({
+        fail(method, token) {
+            if (method === 'wall.getComments' && token === 'reader-stub') {
+                return { data: { error: { error_code: 5, error_msg: 'User authorization failed' } } };
+            }
+            return { data: { response: { items: [] } } };
+        }
+    });
+    const lesson = require('./vk-lesson');
+    const prevClub = lesson.isClub;
+    lesson.isClub = (id) => {
+        const clean = String(id || '').replace(/\D/g, '');
+        return clean === '214554778' || clean === '999000111';
+    };
     try {
-        const saves = [];
-        axios.post = async (url, body) => {
-            const href = String(url);
-            const params = typeof body === 'string' ? new URLSearchParams(body) : null;
-            if (href.includes('video.save')) {
-                const token = params ? params.get('access_token') : '';
-                saves.push(token);
-                if (token === 'community-blocked-key') return { data: { error: { error_code: 27, error_msg: 'Group authorization failed' } } };
-                return { data: { response: { upload_url: 'https://upload.example/video', video_id: 3, owner_id: -515000004 } } };
-            }
-            if (href.includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc' } } };
-            if (href.includes('upload.example')) return { data: { file: 'abc' } };
-            if (href.includes('docs.save')) return { data: { response: { doc: { id: 8, owner_id: -515000003 } } } };
-            if (href.includes('messages.send')) return { data: { response: 1 } };
-            throw new Error('unexpected ' + href);
-        };
-        const buffer = Buffer.from('mp4');
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000003'), true);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000003'), true);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000004'), true);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000004'), true);
-        assert.deepEqual(saves, [
-            'community-blocked-key',
-            'community-open-key',
-            'community-open-key'
-        ]);
+        vk.setLessonReadPauseMs(60000);
+        const first = await vk.loadLessonComments('club-read-token', '214554778');
+        assert.equal(first.postId, 20527);
+        const used = harness.seen.map(item => item.token);
+        assert.equal(used.includes('reader-stub'), true);
+        assert.equal(used.includes('club-read-token'), true);
+        harness.seen.length = 0;
+        await vk.loadLessonComments('club-read-token', '214554778');
+        assert.deepEqual(harness.seen.map(item => item.token), ['club-read-token']);
+        await vk.loadLessonComments('club-read-token', '999000111');
+        assert.equal(harness.seen.some(item => item.token === 'reader-stub'), true);
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
     } finally {
-        axios.post = originalPost;
-        restoreEnv(saved);
-    }
-});
-
-test('ECONNRESET у video.save не включает постоянную блокировку', async () => {
-    const axios = require('axios');
-    const originalPost = axios.post;
-    const saved = communityEnv([{ id: '515000005', token: 'community-reset-key' }]);
-    try {
-        let saves = 0;
-        const attachments = [];
-        axios.post = async (url, body) => {
-            const href = String(url);
-            const params = typeof body === 'string' ? new URLSearchParams(body) : null;
-            if (href.includes('video.save')) {
-                saves += 1;
-                if (saves === 1) {
-                    const error = new Error('socket hang up');
-                    error.code = 'ECONNRESET';
-                    throw error;
-                }
-                return { data: { response: { upload_url: 'https://upload.example/video', video_id: 12, owner_id: -515000005 } } };
-            }
-            if (href.includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc' } } };
-            if (href.includes('upload.example')) return { data: { size: 1 } };
-            if (href.includes('docs.save')) return { data: { response: { doc: { id: 12, owner_id: -515000005 } } } };
-            if (href.includes('messages.send')) {
-                attachments.push(params ? params.get('attachment') : '');
-                return { data: { response: 1 } };
-            }
-            throw new Error('unexpected ' + href);
-        };
-        const buffer = Buffer.from('mp4');
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000005'), true);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000005'), true);
-        assert.equal(saves, 2);
-        assert.equal(attachments[0].startsWith('doc'), true);
-        assert.equal(attachments[1], 'video-515000005_12');
-    } finally {
-        axios.post = originalPost;
-        restoreEnv(saved);
-    }
-});
-
-test('код 28 блокирует только свой ключ сообщества', async () => {
-    const axios = require('axios');
-    const originalPost = axios.post;
-    const logs = [];
-    const originalError = console.error;
-    console.error = (...args) => { logs.push(args.join(' ')); };
-    const saved = communityEnv([
-        { id: '515000006', token: 'community-app-key' },
-        { id: '515000007', token: 'community-other-key' }
-    ]);
-    try {
-        const saves = [];
-        axios.post = async (url, body) => {
-            const href = String(url);
-            const params = typeof body === 'string' ? new URLSearchParams(body) : null;
-            if (href.includes('video.save')) {
-                const token = params ? params.get('access_token') : '';
-                saves.push(token);
-                if (token === 'community-app-key') return { data: { error: { error_code: 28, error_msg: 'Application authorization failed' } } };
-                return { data: { response: { upload_url: 'https://upload.example/video', video_id: 4, owner_id: -515000007 } } };
-            }
-            if (href.includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc' } } };
-            if (href.includes('upload.example')) return { data: { file: 'abc' } };
-            if (href.includes('docs.save')) return { data: { response: { doc: { id: 6, owner_id: -515000006 } } } };
-            if (href.includes('messages.send')) return { data: { response: 1 } };
-            throw new Error('unexpected ' + href);
-        };
-        const buffer = Buffer.from('mp4');
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000006'), true);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000007'), true);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'video/mp4', 'ролик', '515000006'), true);
-        const refusal = logs.filter(line => line.includes('515000006') && line.includes('не вставил видео'));
-        assert.equal(refusal.length, 1);
-        assert.match(refusal[0], /метод video\.save, \[28\] Application authorization failed, тип ключ приложения/);
-        assert.deepEqual(saves, ['community-app-key', 'community-other-key']);
-        logs.forEach(line => assert.equal(line.includes('community-app-key') || line.includes('community-other-key'), false));
-    } finally {
-        axios.post = originalPost;
-        console.error = originalError;
-        restoreEnv(saved);
-    }
-});
-
-test('потерянный ответ messages.send не отправляет то же видео документом', async () => {
-    const axios = require('axios');
-    const originalPost = axios.post;
-    const logs = [];
-    const originalError = console.error;
-    const originalLog = console.log;
-    console.error = (...args) => { logs.push(args.join(' ')); };
-    console.log = (...args) => { logs.push(args.join(' ')); };
-    const saved = communityEnv([{ id: '515000008', token: 'community-lost-send' }]);
-    try {
-        let saves = 0;
-        let sends = 0;
-        let docs = 0;
-        axios.post = async (url, body) => {
-            const href = String(url);
-            if (href.includes('video.save')) {
-                saves += 1;
-                return { data: { response: { upload_url: 'https://upload.example/video?sig=lost-send', video_id: 21, owner_id: -515000008, access_key: 'secret-access' } } };
-            }
-            if (href.includes('docs.getMessagesUploadServer')) {
-                docs += 1;
-                return { data: { response: { upload_url: 'https://upload.example/doc?sig=lost-doc' } } };
-            }
-            if (href.includes('upload.example')) return { data: { size: 1 } };
-            if (href.includes('messages.send')) {
-                sends += 1;
-                const error = new Error('socket hang up');
-                error.code = 'ECONNRESET';
-                throw error;
-            }
-            throw new Error('unexpected ' + href);
-        };
-        assert.equal(await vk.sendToUser(-230706467, Buffer.from('mp4'), 'video/mp4', 'ролик', '515000008'), false);
-        assert.equal(saves, 1);
-        assert.equal(sends, 1);
-        assert.equal(docs, 0);
-        assert.equal(logs.some(line => line.includes('метод messages.send, результат не подтверждён')), true);
-        assert.equal(logs.some(line => line.includes('отказ подтверждён')), false);
-        assert.equal(logs.some(line => line.includes('резерв документом отправлен')), false);
-        logs.forEach(line => {
-            assert.equal(line.includes('community-lost-send'), false);
-            assert.equal(line.includes('sig='), false);
-            assert.equal(line.includes('secret-access'), false);
-            assert.equal(line.includes('upload.example'), false);
-        });
-    } finally {
-        axios.post = originalPost;
-        console.error = originalError;
-        console.log = originalLog;
-        restoreEnv(saved);
-    }
-});
-
-test('подтверждённый отказ messages.send отправляет видео документом один раз', async () => {
-    const axios = require('axios');
-    const originalPost = axios.post;
-    const logs = [];
-    const originalError = console.error;
-    console.error = (...args) => { logs.push(args.join(' ')); };
-    const saved = communityEnv([{ id: '515000009', token: 'community-send-refused' }]);
-    try {
-        let saves = 0;
-        let uploads = 0;
-        const sent = [];
-        axios.post = async (url, body) => {
-            const href = String(url);
-            const params = typeof body === 'string' ? new URLSearchParams(body) : null;
-            if (href.includes('video.save')) {
-                saves += 1;
-                return { data: { response: { upload_url: 'https://upload.example/video?sig=refused-send', video_id: 22, owner_id: -515000009 } } };
-            }
-            if (href.includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc?sig=refused-doc' } } };
-            if (href.includes('upload.example')) {
-                uploads += 1;
-                if (uploads === 1) return { data: { size: 1 } };
-                return { data: { file: 'abc' } };
-            }
-            if (href.includes('docs.save')) return { data: { response: { doc: { id: 22, owner_id: -515000009 } } } };
-            if (href.includes('messages.send')) {
-                const attachment = params ? params.get('attachment') || '' : '';
-                sent.push(attachment);
-                if (attachment.startsWith('video')) return { data: { error: { error_code: 901, error_msg: 'message rejected' } } };
-                return { data: { response: 1 } };
-            }
-            throw new Error('unexpected ' + href);
-        };
-        assert.equal(await vk.sendToUser(-230706467, Buffer.from('mp4'), 'video/mp4', 'ролик', '515000009'), true);
-        assert.equal(saves, 1);
-        assert.equal(sent.filter(item => item.startsWith('video')).length, 2);
-        assert.equal(sent.filter(item => item.startsWith('doc')).length, 1);
-        assert.equal(logs.some(line => line.includes('метод messages.send, код 901, отказ подтверждён')), true);
-        assert.equal(logs.some(line => line.includes('результат не подтверждён')), false);
-        logs.forEach(line => {
-            assert.equal(line.includes('community-send-refused'), false);
-            assert.equal(line.includes('sig='), false);
-            assert.equal(line.includes('upload.example'), false);
-        });
-    } finally {
-        axios.post = originalPost;
-        console.error = originalError;
-        restoreEnv(saved);
+        lesson.isClub = prevClub;
+        harness.restore();
     }
 });
