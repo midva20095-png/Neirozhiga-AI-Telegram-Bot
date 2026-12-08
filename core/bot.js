@@ -16,6 +16,7 @@ const promo = require('./promo');
 const pay = require('./pay');
 const videoWait = require('./video-wait');
 const { crumb, hereLine, menuText } = require('./nav');
+const { createTelegramLock, ownPolling, launchPolling, stopLaunch } = require('./telegram-lock');
 
 const bot = new Telegraf(process.env.BOT_TOKEN, { handlerTimeout: 16 * 60 * 1000 });
 vk.setTelegramNotify((id, text) => bot.telegram.sendMessage(id, text));
@@ -630,13 +631,6 @@ async function startBot(app) {
     try { db.startGenRefundRecovery(); }
     catch (e) { console.error('gen_charge recovery start'); }
     await catalog.load(db);
-
-    try {
-        await bot.telegram.deleteWebhook({ drop_pending_updates: true });
-        console.log('🧹 Старый вебхук сброшен, запущен Long Polling.');
-    } catch (e) {
-        console.log('ℹ️ Вебхук:', e.message);
-    }
 
     if (app) {
         app.get('/health', (req, res) => res.status(200).send('OK'));
@@ -1542,44 +1536,43 @@ async function startBot(app) {
         return queueAlbum(ctx);
     });
 
+    // Имя бота нужно кабинету и на экземпляре без polling. getMe не запускает получение обновлений.
     try {
         const me = await bot.telegram.getMe();
         if (me && me.username && app) app.locals.botUsername = me.username;
     } catch (e) {}
 
-    try {
-        await bot.telegram.setChatMenuButton({
-            menu_button: { type: 'web_app', text: 'Кабинет', web_app: { url: baseWebappUrl() + '/?v=20' } }
-        });
-        console.log('✅ Кнопка меню Mini App установлена');
-    } catch (e) {
-        console.error('❌ Не удалось поставить кнопку меню:', e.message);
-    }
-
-    // 409 значит, что старый контейнер ещё опрашивает Telegram. Ждём, пока он отпустит бота,
-    // и не роняем веб-сервер: кабинет продолжает работать.
-    async function launchBot() {
-        for (let attempt = 1; attempt <= 8; attempt++) {
-            try {
-                console.log('🤖 Подключаюсь к Telegram...');
-                await bot.launch();
-                console.log('🤖 Бот остановлен');
-                return;
-            } catch (err) {
-                const conflict = String((err && err.message) || '').includes('409');
-                console.error(conflict
-                    ? `⚠️ Telegram занят другим экземпляром (${attempt}/8). Повтор через 15 секунд.`
-                    : '❌ Ошибка запуска бота:', err);
-                try { bot.stop('retry'); } catch (e) {}
-                if (!conflict || attempt === 8) return;
-                await new Promise(r => setTimeout(r, 15000));
-            }
+    async function ownTelegram(gate) {
+        if (!gate.owns()) return;
+        try {
+            await bot.telegram.setChatMenuButton({
+                menu_button: { type: 'web_app', text: 'Кабинет', web_app: { url: baseWebappUrl() + '/?v=20' } }
+            });
+            if (gate.owns()) console.log('✅ Кнопка меню Mini App установлена');
+        } catch (error) {
+            if (!gate.owns()) return;
+            console.error('❌ Не удалось поставить кнопку меню:', error && error.message ? error.message : 'сбой');
         }
+        if (!gate.owns()) return;
+        await ownPolling(bot.telegram, (gate) => launchPolling(bot, gate), gate);
     }
-    launchBot();
 
-    process.once('SIGINT', () => bot.stop('SIGINT'));
-    process.once('SIGTERM', () => bot.stop('SIGTERM'));
+    // 409 значит, что старый контейнер ещё опрашивает Telegram. Повтор только пока эта сессия
+    // держит блокировку. bot.stop() не дожидается конца launch — это делает stopLaunch.
+    const telegramLock = createTelegramLock({
+        connectionString: process.env.DATABASE_URL,
+        stopPolling: () => stopLaunch(bot),
+        onOwn: ownTelegram
+    });
+    const stopProcess = () => {
+        telegramLock.shutdown().catch(() => {}).finally(() => process.exit(0));
+    };
+    process.once('SIGINT', stopProcess);
+    process.once('SIGTERM', stopProcess);
+    telegramLock.hold().catch(error => {
+        const message = String(error && error.message ? error.message : 'сбой').replace(/postgres(?:ql)?:\/\/\S+/gi, 'база');
+        console.error('Telegram lock:', message);
+    });
 }
 
 module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite, deliveryMissedText };

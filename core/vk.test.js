@@ -2311,8 +2311,8 @@ function installLessonRead(options) {
             db.setSetting = saved.setSetting;
             audit.readerTokens = saved.readerTokens;
             audit.serviceToken = saved.serviceToken;
-            vk.stopLessonWatch('214554778');
-            vk.stopLessonWatch('999000111');
+            const groups = Array.isArray(options.groups) ? options.groups : ['214554778', '999000111'];
+            groups.forEach(id => vk.stopLessonWatch(id));
             vk.setLessonReadPauseMs(15 * 60 * 1000);
             if (saved.VK_GROUP_ID == null) delete process.env.VK_GROUP_ID;
             else process.env.VK_GROUP_ID = saved.VK_GROUP_ID;
@@ -2515,22 +2515,28 @@ test('сетевой сбой не пишет паузу чтения', async ()
 });
 
 test('наблюдатель держит один таймер и останавливается без хвоста', async () => {
+    const lesson = require('./vk-lesson');
+    const prevClub = lesson.isClub;
+    lesson.isClub = (id) => String(id || '').replace(/\D/g, '') === '999000333';
     const harness = installLessonRead({
+        groups: ['999000333'],
         fail() {
             return { data: { response: { items: [] } } };
         }
     });
     try {
-        vk.watchLessonPin('club-read-token', '214554778', { firstDelayMs: 50, pollMs: 50 });
-        vk.watchLessonPin('club-read-token', '214554778', { firstDelayMs: 0, pollMs: 10 });
-        assert.equal(vk.lessonWatchTimerCount(), 1);
-        vk.stopLessonWatch('214554778');
-        assert.equal(vk.lessonWatchTimerCount(), 0);
+        const before = vk.lessonWatchTimerCount();
+        vk.watchLessonPin('club-read-token', '999000333', { firstDelayMs: 50, pollMs: 50 });
+        vk.watchLessonPin('club-read-token', '999000333', { firstDelayMs: 0, pollMs: 10 });
+        assert.equal(vk.lessonWatchTimerCount(), before + 1);
+        vk.stopLessonWatch('999000333');
+        assert.equal(vk.lessonWatchTimerCount(), before);
         const mark = harness.seen.length;
         await wait(80);
         assert.equal(harness.seen.length, mark);
         WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
     } finally {
+        lesson.isClub = prevClub;
         harness.restore();
     }
 });
