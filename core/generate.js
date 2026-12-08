@@ -175,17 +175,36 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
         if (!keepModel) {
             try { await db.setCurrentModel(id, model.key); } catch (err) { console.error('gen model'); }
         }
+        const shown = workLabel != null ? workLabel : prompt;
+        const saved = [];
+        const kept = new Map();
         let workId = null;
         try {
-            const shown = workLabel != null ? workLabel : prompt;
             workId = await db.saveWork(id, { kind: result.type, model: model.name, prompt: shown, buffer: result.buffer, templateId }) || null;
-            if (result.type === 'audio' && Array.isArray(result.extra)) {
-                for (const buf of result.extra) {
-                    await db.saveWork(id, { kind: 'audio', model: model.name, prompt: shown, buffer: buf, templateId });
-                }
-            }
         } catch (err) {
             console.error('Не удалось сохранить работу:', err.message);
+            workId = null;
+        }
+        saved.push(workId);
+        if (workId && Buffer.isBuffer(result.buffer) && result.buffer.length) kept.set(result.buffer, workId);
+        if (result.type === 'audio' && Array.isArray(result.extra)) {
+            for (const buf of result.extra) {
+                if (Buffer.isBuffer(buf) && buf.length && kept.has(buf)) {
+                    saved.push(kept.get(buf));
+                    continue;
+                }
+                let extraId = null;
+                if (Buffer.isBuffer(buf) && buf.length) {
+                    try {
+                        extraId = await db.saveWork(id, { kind: 'audio', model: model.name, prompt: shown, buffer: buf, templateId }) || null;
+                    } catch (err) {
+                        console.error('Не удалось сохранить работу:', err.message);
+                        extraId = null;
+                    }
+                }
+                if (extraId && Buffer.isBuffer(buf)) kept.set(buf, extraId);
+                saved.push(extraId);
+            }
         }
 
         return {
@@ -197,7 +216,8 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             balance,
             model: model.key,
             modelName: model.name,
-            workId
+            workId,
+            saved
         };
     } catch (e) {
         if (consumed) {

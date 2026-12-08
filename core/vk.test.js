@@ -1295,3 +1295,598 @@ test('большая картинка шаблона для стены оста�
     assert.equal(file.buffer, jpeg);
     assert.equal(file.type, 'image/jpeg');
 });
+
+const BOTH_SENT = 'Готово! Обе композиции отправлены.';
+const ONE_KEPT = 'Готово! В чат отправлена 1 из 2 композиций. Обе доступны в разделе \u201eМои работы\u201c.';
+const NONE_KEPT = 'Музыка готова, но ВК не принял файлы. Обе композиции доступны в разделе \u201eМои работы\u201c.';
+
+function musicPair(over) {
+    return Object.assign({
+        type: 'audio',
+        buffer: Buffer.from([1, 2, 3, 4]),
+        extra: [Buffer.from([5, 6, 7, 8])],
+        cost: 30,
+        balance: 70,
+        saved: [11, 12]
+    }, over || {});
+}
+
+function formMeta(body) {
+    const streams = body && body._streams;
+    if (!Array.isArray(streams)) return '';
+    return streams.map(part => Buffer.isBuffer(part) ? '' : String(part)).join('\n');
+}
+
+function serveDocs(spec) {
+    const plan = spec.uploads || [];
+    const sendPlan = spec.sends || [];
+    const urls = [];
+    const forms = [];
+    const sends = [];
+    let upload = 0;
+    const handler = async (url, body) => {
+        const href = String(url);
+        if (href.includes('docs.getMessagesUploadServer')) {
+            const fresh = 'https://upload.example/doc-' + urls.length;
+            urls.push(fresh);
+            return { data: { response: { upload_url: fresh } } };
+        }
+        if (href.includes('upload.example/photo')) return { data: { photo: 'p', server: 1, hash: 'h' } };
+        if (href.includes('upload.example/video')) return { data: { ok: 1 } };
+        if (href.includes('upload.example')) {
+            const step = plan[upload];
+            upload += 1;
+            forms.push(body);
+            if (step === 504 || step === 400) throw httpFail(step);
+            if (step === 'bad') return { data: 'not-json' };
+            if (step === 'reset') {
+                const error = new Error('socket hang up');
+                error.code = 'ECONNRESET';
+                throw error;
+            }
+            return { data: { file: 'file-' + upload } };
+        }
+        if (href.includes('docs.save')) return { data: { response: { doc: { id: upload, owner_id: -5 } } } };
+        if (href.includes('video.save')) {
+            return { data: { response: { upload_url: 'https://upload.example/video', video_id: 3, owner_id: -5, access_key: 'k' } } };
+        }
+        if (href.includes('photos.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/photo' } } };
+        if (href.includes('photos.saveMessagesPhoto')) return { data: { response: [{ id: 4, owner_id: -5 }] } };
+        if (href.includes('messages.send')) {
+            const params = new URLSearchParams(typeof body === 'string' ? body : '');
+            const mode = sendPlan[sends.length] || 'ok';
+            sends.push({
+                message: params.get('message') || '',
+                attachment: params.get('attachment') || '',
+                keyboard: params.get('keyboard') || '',
+                random: params.get('random_id') || ''
+            });
+            if (mode === 'reset') {
+                const error = new Error('socket hang up');
+                error.code = 'ECONNRESET';
+                throw error;
+            }
+            return { data: { response: sends.length } };
+        }
+        throw new Error('unexpected ' + href);
+    };
+    return { handler, urls, forms, sends, stats: () => ({ upload, servers: urls.length }) };
+}
+
+async function withDocs(spec, fn) {
+    const axios = require('axios');
+    const original = axios.post;
+    const docs = serveDocs(spec);
+    const logs = [];
+    const originalError = console.error;
+    const originalLog = console.log;
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    console.log = (...args) => { logs.push(args.join(' ')); };
+    axios.post = docs.handler;
+    try {
+        await fn(docs, logs);
+    } finally {
+        axios.post = original;
+        console.error = originalError;
+        console.log = originalLog;
+    }
+}
+
+function summary(sends) {
+    return sends.filter(item => !item.attachment).map(item => item.message).at(-1) || '';
+}
+
+function assertCabinet(keyboard) {
+    const board = JSON.parse(keyboard);
+    const labels = [];
+    const links = [];
+    board.buttons.forEach(row => row.forEach(button => {
+        labels.push(button.action && button.action.label);
+        if (button.action && button.action.link) links.push(button.action.link);
+    }));
+    assert.equal(labels.includes('Кабинет'), true);
+    assert.equal(labels.includes('Мои работы'), false);
+    assert.equal(links.length > 0, true);
+    links.forEach(link => {
+        assert.equal(link.includes('/vk.html'), true);
+        assert.equal(link.includes('go='), false);
+        assert.equal(link.includes('hist'), false);
+    });
+}
+
+test('обе музыкальные композиции доставлены документом mp3', async () => {
+    await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-a', 42, musicPair());
+        assert.deepEqual(sent, [true, true]);
+        assert.equal(docs.stats().upload, 2);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 2);
+        docs.forms.forEach(body => {
+            const meta = formMeta(body);
+            assert.equal(meta.includes('neuroyaga.mp3'), true);
+            assert.equal(meta.includes('audio/mpeg'), true);
+        });
+        const text = summary(docs.sends);
+        assert.equal(text.startsWith(BOTH_SENT), true);
+        assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
+        assert.equal(text.includes('Мои работы'), false);
+    });
+});
+
+test('бесплатная пара композиций не сообщает о списании', async () => {
+    await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
+        await vk.deliverAudioTracks('music-free', 42, musicPair({ cost: 0, balance: 10, saved: [1, 2] }));
+        assert.equal(summary(docs.sends), BOTH_SENT);
+    });
+});
+
+test('отказ первой композиции не мешает второй, обе сохранены', async () => {
+    await withDocs({ uploads: [400, 'ok'] }, async (docs, logs) => {
+        const sent = await vk.deliverAudioTracks('music-b', 42, musicPair());
+        assert.deepEqual(sent, [false, true]);
+        assert.equal(docs.stats().upload, 2);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 1);
+        const text = summary(docs.sends);
+        assert.equal(text.startsWith(ONE_KEPT), true);
+        assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
+        assert.equal(text.includes('Кнопка «Кабинет»'), true);
+        assertCabinet(docs.sends.at(-1).keyboard);
+        assert.equal(logs.some(line => line.includes('композиция 1') && line.includes('этап postFile') && line.includes('HTTP 400')), true);
+    });
+});
+
+test('отказ второй композиции не отменяет уже доставленную первую', async () => {
+    await withDocs({ uploads: ['ok', 400] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-c', 42, musicPair());
+        assert.deepEqual(sent, [true, false]);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 1);
+        assert.equal(summary(docs.sends).startsWith(ONE_KEPT), true);
+        assertCabinet(docs.sends.at(-1).keyboard);
+    });
+});
+
+test('обе композиции не доставлены, обе сохранены', async () => {
+    await withDocs({ uploads: [400, 400] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-d', 42, musicPair());
+        assert.deepEqual(sent, [false, false]);
+        const text = summary(docs.sends);
+        assert.equal(text.startsWith(NONE_KEPT), true);
+        assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
+        assertCabinet(docs.sends.at(-1).keyboard);
+    });
+});
+
+test('HTTP 504 берёт новый адрес и затем принимает mp3', { timeout: 12000 }, async () => {
+    await withDocs({ uploads: [504, 'ok'] }, async (docs) => {
+        const started = Date.now();
+        const file = { buffer: Buffer.from([1, 2, 3]), filename: 'neuroyaga.mp3', type: 'audio/mpeg', title: 'Аудио.mp3' };
+        await vk.sendDoc('music-504', 42, file, '', 'Аудио.mp3');
+        assert.equal(docs.stats().upload, 2);
+        assert.equal(docs.stats().servers, 2);
+        assert.notEqual(docs.urls[0], docs.urls[1]);
+        assert.equal(formMeta(docs.forms[0]).includes('audio/mpeg'), true);
+        assert.equal(docs.sends.length, 1);
+        assert.equal(Date.now() - started < 8000, true);
+        assert.equal(Date.now() - started >= 2500, true);
+    });
+});
+
+test('нечитаемый ответ загрузки повторяется и затем проходит', { timeout: 12000 }, async () => {
+    await withDocs({ uploads: ['bad', 'ok'] }, async (docs, logs) => {
+        const file = { buffer: Buffer.from([1, 2, 3]), filename: 'neuroyaga.mp3', type: 'audio/mpeg', title: 'Аудио.mp3' };
+        await vk.sendDoc('music-bad', 42, file, '', 'Аудио.mp3');
+        assert.equal(docs.stats().upload, 2);
+        assert.notEqual(docs.urls[0], docs.urls[1]);
+        assert.equal(docs.sends.length, 1);
+        assert.equal(logs.some(line => line.includes('нечитаемый ответ')), true);
+        assert.equal(logs.some(line => line.includes('файл в чат не ушёл')), false);
+    });
+});
+
+test('три нечитаемых ответа заканчиваются без четвёртой попытки', { timeout: 25000 }, async () => {
+    await withDocs({ uploads: ['bad', 'bad', 'bad', 'ok'] }, async (docs, logs) => {
+        const started = Date.now();
+        const file = { buffer: Buffer.from([9]), filename: 'neuroyaga.mp3', type: 'audio/mpeg', title: 'Аудио.mp3' };
+        await assert.rejects(() => vk.sendDoc('music-end', 42, file, '', 'Аудио.mp3'), (error) => {
+            assert.equal(error.message, 'ВК не принял файл');
+            assert.equal(error.uploadUnreadable, true);
+            assert.equal(error.stage, 'postFile');
+            return true;
+        });
+        const elapsed = Date.now() - started;
+        assert.equal(docs.stats().upload, 3);
+        assert.equal(docs.stats().servers, 3);
+        assert.equal(elapsed < 20000, true);
+        assert.equal(elapsed >= 10000, true);
+        assert.equal(logs.filter(line => line.includes('файл в чат не ушёл') && line.includes('нечитаемый ответ')).length, 1);
+    });
+});
+
+test('неопределённый messages.send не повторяется и не блокирует второй файл', async () => {
+    await withDocs({ uploads: ['ok', 'ok'], sends: ['reset', 'ok', 'ok'] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-e', 42, musicPair());
+        assert.deepEqual(sent, ['unknown', true]);
+        const order = [];
+        docs.sends.forEach(item => order.push(item.attachment ? 'file' : 'text'));
+        assert.deepEqual(order, ['file', 'file', 'text']);
+        assert.equal(docs.stats().upload, 2);
+        assert.equal(new Set(docs.sends.map(item => item.random)).size, 3);
+        const text = summary(docs.sends);
+        assert.equal(text.includes('Отправку файла в чат подтвердить не удалось.'), true);
+        assert.equal(text.includes('не принял'), false);
+        assert.equal(text.includes('Сохранено 2 из 2'), true);
+        assert.equal(text.includes('Все доступны'), true);
+        assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
+    });
+});
+
+test('подтверждено сохранение только одной композиции', async () => {
+    await withDocs({ uploads: [400, 400] }, async (docs) => {
+        await vk.deliverAudioTracks('music-one', 42, musicPair({ saved: [5, null] }));
+        const text = summary(docs.sends);
+        assert.equal(text.includes('Обе доступны'), false);
+        assert.equal(text.includes('подтверждена 1 композиция'), true);
+        assert.equal(text.includes('Списано 30 кр.'), true);
+        assertCabinet(docs.sends.at(-1).keyboard);
+    });
+});
+
+test('неподтверждённое сохранение не обещает кабинет', async () => {
+    await withDocs({ uploads: [400, 400] }, async (docs) => {
+        await vk.deliverAudioTracks('music-none', 42, musicPair({ saved: [null, null], workId: null }));
+        const text = summary(docs.sends);
+        assert.equal(text, 'Музыка готова, но ВК не принял файлы. Списано 30 кр. Осталось 70.');
+        assert.equal(/мои работы/i.test(text), false);
+        assert.equal(/кабинет/i.test(text), false);
+        assert.equal(/истори/i.test(text), false);
+        assertCabinet(docs.sends.at(-1).keyboard);
+    });
+});
+
+test('без списка сохранений известен только первый workId', async () => {
+    await withDocs({ uploads: [400, 'ok'] }, async (docs) => {
+        await vk.deliverAudioTracks('music-wid', 42, musicPair({ saved: undefined, workId: 9 }));
+        const text = summary(docs.sends);
+        assert.equal(text.includes('Обе доступны'), false);
+        assert.equal(text.includes('подтверждена 1 композиция'), true);
+    });
+});
+
+test('две композиции делят один предел ожидания', { timeout: 12000 }, async () => {
+    await withDocs({ uploads: [504, 504, 504, 504, 504, 504] }, async (docs) => {
+        const started = Date.now();
+        const sent = await vk.deliverAudioTracks('music-time', 42, musicPair({ deliveryDeadline: Date.now() + 4500 }));
+        const elapsed = Date.now() - started;
+        assert.deepEqual(sent, [false, false]);
+        assert.equal(docs.stats().upload, 3);
+        assert.equal(docs.stats().servers, 3);
+        assert.equal(new Set(docs.urls).size, 3);
+        assert.equal(elapsed >= 2500, true);
+        assert.equal(elapsed < 7500, true);
+        assert.equal(summary(docs.sends).startsWith(NONE_KEPT), true);
+    });
+});
+
+test('runJob отправляет две композиции независимо от подписи первого файла', async () => {
+    const gen = require('./generate');
+    const saved = { prepare: gen.prepare, run: gen.run, isBusy: gen.isBusy };
+    gen.isBusy = () => false;
+    gen.prepare = async () => ({ model: { kind: 'audio', name: 'Suno', image: 'forbidden', key: 'suno' }, plugin: {} });
+    let runs = 0;
+    gen.run = async () => {
+        runs += 1;
+        return musicPair();
+    };
+    try {
+        await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
+            await vk.runJob('music-job', 77, 'music-job-user', { modelKey: 'suno', prompt: 'песня' });
+            assert.equal(runs, 1);
+            const files = docs.sends.filter(item => item.attachment);
+            assert.equal(files.length, 2);
+            assert.equal(files.every(item => item.message === ''), true);
+            assert.equal(summary(docs.sends).startsWith(BOTH_SENT), true);
+        });
+    } finally {
+        gen.prepare = saved.prepare;
+        gen.run = saved.run;
+        gen.isBusy = saved.isBusy;
+    }
+});
+
+test('одиночные фото, видео и озвучка остаются прежними', async () => {
+    const gen = require('./generate');
+    const saved = { prepare: gen.prepare, run: gen.run, isBusy: gen.isBusy };
+    const png = await sharp({
+        create: { width: 8, height: 8, channels: 3, background: { r: 4, g: 5, b: 6 } }
+    }).png().toBuffer();
+    gen.isBusy = () => false;
+    try {
+        await withDocs({ uploads: [] }, async (docs) => {
+            gen.prepare = async () => ({ model: { kind: 'image', name: 'Картинка', image: 'optional', key: 'flash' }, plugin: {} });
+            gen.run = async () => ({ type: 'image', buffer: png, cost: 20, balance: 80, workId: 3 });
+            await vk.runJob('img-token', 81, 'music-image-user', { modelKey: 'flash', prompt: 'кот' });
+            const photo = docs.sends.find(item => item.attachment.startsWith('photo'));
+            assert.equal(photo.message, 'Готово. Списано 20 кр. Осталось 80.');
+        });
+        await withDocs({ uploads: [] }, async (docs) => {
+            gen.prepare = async () => ({ model: { kind: 'video', name: 'Видео', image: 'optional', key: 'wan' }, plugin: {} });
+            gen.run = async () => ({ type: 'video', buffer: Buffer.from('ftyp'), cost: 40, balance: 10, workId: 4 });
+            await vk.runJob('video-token-fresh', 82, 'music-video-user', { modelKey: 'wan', prompt: 'море' });
+            const video = docs.sends.find(item => item.attachment.startsWith('video'));
+            assert.equal(video.message, 'Готово. Списано 40 кр. Осталось 10.');
+            assert.equal(docs.sends.some(item => item.message.includes('композиции')), false);
+            assert.equal(docs.urls.length, 0);
+        });
+        await withDocs({ uploads: ['ok'] }, async (docs) => {
+            gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
+            gen.run = async () => ({ type: 'audio', buffer: Buffer.from('ID3voice'), cost: 100, balance: 5, workId: 5 });
+            await vk.runJob('voice-token', 83, 'music-voice-user', { modelKey: 'qwen3-tts', prompt: 'текст' });
+            const voice = docs.sends.find(item => item.attachment.startsWith('doc'));
+            assert.equal(voice.message, 'Готово. Списано 100 кр. Осталось 5.');
+            assert.equal(formMeta(docs.forms[0]).includes('audio/mpeg'), true);
+            assert.equal(docs.sends.some(item => item.message.includes('композиции')), false);
+        });
+        await withDocs({ uploads: [400] }, async (docs) => {
+            gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
+            gen.run = async () => ({ type: 'audio', buffer: Buffer.from('ID3voice'), cost: 100, balance: 5, workId: 6 });
+            await vk.runJob('voice-fail-token', 84, 'music-voice-fail', { modelKey: 'qwen3-tts', prompt: 'текст' });
+            const text = summary(docs.sends);
+            assert.equal(text.includes('Аудио в чат не вставилось, оно лежит в кабинете на вкладке «История».'), true);
+            assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
+            assert.equal(text.includes('не принял файлы'), false);
+        });
+    } finally {
+        gen.prepare = saved.prepare;
+        gen.run = saved.run;
+        gen.isBusy = saved.isBusy;
+    }
+});
+
+test('пустой буфер не сдвигает идентификатор следующей композиции', async () => {
+    const first = Buffer.from([1, 1, 1]);
+    const third = Buffer.from([3, 3, 3]);
+    await withDocs({ uploads: ['ok', 400] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-gap', 42, {
+            type: 'audio',
+            buffer: first,
+            extra: [Buffer.alloc(0), third],
+            saved: [4, null, 6],
+            cost: 30,
+            balance: 70
+        });
+        assert.deepEqual(sent, [true, false]);
+        assert.equal(docs.stats().upload, 2);
+        assert.equal(formMeta(docs.forms[0]).includes('audio/mpeg'), true);
+        assert.equal(summary(docs.sends).startsWith(ONE_KEPT), true);
+    });
+});
+
+test('три композиции сообщают число доставленных и сохранённых', async () => {
+    await withDocs({ uploads: ['ok', 'ok', 400] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-three', 42, {
+            type: 'audio',
+            buffer: Buffer.from([1]),
+            extra: [Buffer.from([2]), Buffer.from([3])],
+            saved: [1, 2, 3],
+            cost: 30,
+            balance: 40
+        });
+        assert.deepEqual(sent, [true, true, false]);
+        const text = summary(docs.sends);
+        assert.equal(text.includes('отправлено 2 из 3 композиций'), true);
+        assert.equal(text.includes('Сохранено 3 из 3'), true);
+        assert.equal(text.includes('Все доступны'), true);
+        assert.equal(text.includes('Списано 30 кр. Осталось 40.'), true);
+        assert.equal(text.includes('не принял'), false);
+        assertCabinet(docs.sends.at(-1).keyboard);
+    });
+    const partial = vk.musicDeliveryText({ cost: 0 }, [true, true, true], [1, null, 3]);
+    assert.equal(partial.includes('отправлено 3 из 3 композиций'), true);
+    assert.equal(partial.includes('Сохранено 2 из 3'), true);
+    assert.equal(partial.includes('Все доступны'), false);
+    assert.equal(partial.includes('Мои работы'), false);
+    assert.equal(partial.includes('Списано'), false);
+});
+
+test('последовательные запросы доставки не выходят за общий срок', { timeout: 15000 }, async () => {
+    const axios = require('axios');
+    const original = axios.post;
+    const steps = [];
+    const texts = [];
+    const started = Date.now();
+    const limit = started + 1500;
+    async function pace(config) {
+        const timeout = Number(config && config.timeout) || 30000;
+        const want = 600;
+        await new Promise(resolve => setTimeout(resolve, Math.min(want, timeout)));
+        if (timeout < want) {
+            const error = new Error('timeout of ' + timeout + 'ms exceeded');
+            error.code = 'ECONNABORTED';
+            throw error;
+        }
+    }
+    axios.post = async (url, body, config) => {
+        const href = String(url);
+        const params = typeof body === 'string' ? new URLSearchParams(body) : null;
+        const fileSend = href.includes('messages.send') && params && params.get('attachment');
+        const stage = href.includes('docs.getMessagesUploadServer') ? 'url'
+            : href.includes('docs.save') ? 'save'
+                : href.includes('messages.send') ? 'send'
+                    : href.includes('upload.example') ? 'upload' : '';
+        if (!stage) throw new Error('unexpected ' + href);
+        if (stage === 'send' && !fileSend && params) texts.push(params.get('message') || '');
+        if (stage !== 'send' || fileSend) {
+            steps.push(stage);
+            await pace(config);
+        }
+        if (stage === 'url') return { data: { response: { upload_url: 'https://upload.example/doc-' + steps.length } } };
+        if (stage === 'upload') return { data: { file: 'f' } };
+        if (stage === 'save') return { data: { response: { doc: { id: 1, owner_id: -5 } } } };
+        return { data: { response: 1 } };
+    };
+    try {
+        const sent = await vk.deliverAudioTracks('music-budget', 42, musicPair({ deliveryDeadline: limit }));
+        const elapsed = Date.now() - started;
+        assert.deepEqual(sent, [false, 'skipped']);
+        assert.deepEqual(steps, ['url', 'upload', 'save']);
+        assert.equal(elapsed < 2100, true);
+        assert.equal(elapsed >= 1200, true);
+        const text = texts.at(-1) || '';
+        assert.equal(text.includes('не начали'), true);
+        assert.equal(text.includes('не принял файлы'), false);
+    } finally {
+        axios.post = original;
+    }
+});
+
+test('повтор одного буфера не отправляется дважды и не считается двумя работами', async () => {
+    const same = Buffer.from('same-track');
+    await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-same', 42, {
+            type: 'audio',
+            buffer: same,
+            extra: [same],
+            saved: [11, 11],
+            cost: 30,
+            balance: 70
+        });
+        assert.deepEqual(sent, [true]);
+        assert.equal(docs.stats().upload, 1);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 1);
+        assert.equal(summary(docs.sends).includes('2 из 2'), false);
+    });
+    const counted = vk.musicDeliveryText({ cost: 30, balance: 70 }, [false, false], [11, 11]);
+    assert.equal(counted.includes('Обе доступны'), false);
+    assert.equal(counted.includes('подтверждена 1 композиция'), true);
+    const pgIds = vk.musicDeliveryText({ cost: 30, balance: 70 }, [false, false], ['15', 16]);
+    assert.equal(pgIds.startsWith(NONE_KEPT), true);
+});
+
+test('обычное сообщение не дублируется, запасная клавиатура остаётся', async () => {
+    const axios = require('axios');
+    const original = axios.post;
+    const saved = {
+        VK_GROUP_ID: process.env.VK_GROUP_ID,
+        VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN
+    };
+    process.env.VK_GROUP_ID = '214554778';
+    process.env.VK_GROUP_TOKEN = 'menu-token';
+    let mode = 'reset';
+    let sends = 0;
+    axios.post = async (url) => {
+        const href = String(url);
+        if (!href.includes('messages.send')) throw new Error('unexpected ' + href);
+        sends += 1;
+        if (mode === 'reset') {
+            const error = new Error('socket hang up');
+            error.code = 'ECONNRESET';
+            throw error;
+        }
+        if (mode === '911' && sends === 1) return { data: { error: { error_code: 911, error_msg: 'Keyboard format is invalid' } } };
+        return { data: { response: sends } };
+    };
+    try {
+        assert.equal(await vk.notify(-230706467, 'Баланс пополнен', '214554778'), false);
+        assert.equal(sends, 1);
+        mode = '911';
+        sends = 0;
+        assert.equal(await vk.notify(-230706467, 'Баланс пополнен', '214554778'), true);
+        assert.equal(sends > 1, true);
+    } finally {
+        axios.post = original;
+        if (saved.VK_GROUP_ID == null) delete process.env.VK_GROUP_ID;
+        else process.env.VK_GROUP_ID = saved.VK_GROUP_ID;
+        if (saved.VK_GROUP_TOKEN == null) delete process.env.VK_GROUP_TOKEN;
+        else process.env.VK_GROUP_TOKEN = saved.VK_GROUP_TOKEN;
+    }
+});
+
+test('runJob после успешного gen.run не возвращает кредиты при отказе ВК', async () => {
+    const db = require('./db');
+    const brat = require('../ai_plugins/bratukha_plugin');
+    const prev = {
+        getUser: db.getUser,
+        beginGenCharge: db.beginGenCharge,
+        markGenSucceeded: db.markGenSucceeded,
+        scheduleGenMark: db.scheduleGenMark,
+        recordGeneration: db.recordGeneration,
+        setCurrentModel: db.setCurrentModel,
+        saveWork: db.saveWork,
+        refundGenCharge: db.refundGenCharge,
+        markGenRefundDue: db.markGenRefundDue,
+        updateBalance: db.updateBalance,
+        processRequest: brat.processRequest
+    };
+    const state = { provider: 0, charges: 0, refunds: 0, saves: 0, status: '' };
+    db.getUser = async () => ({ blocked: false, balance: 100 });
+    db.beginGenCharge = async () => {
+        state.charges += 1;
+        return { ok: true, created: true, status: 'open', balance: 70 };
+    };
+    db.markGenSucceeded = async () => {
+        state.status = 'succeeded';
+        return { ok: true, status: 'succeeded' };
+    };
+    db.scheduleGenMark = () => {};
+    db.recordGeneration = async () => {};
+    db.setCurrentModel = async () => {};
+    db.updateBalance = async () => 70;
+    db.markGenRefundDue = async () => {
+        state.refunds += 1;
+        return { ok: true, status: 'refund_due' };
+    };
+    db.refundGenCharge = async () => {
+        state.refunds += 1;
+        return { ok: true, status: 'refunded' };
+    };
+    db.saveWork = async () => {
+        state.saves += 1;
+        return state.saves;
+    };
+    brat.processRequest = async () => {
+        state.provider += 1;
+        return { type: 'audio', buffer: Buffer.from('track-a'), extra: [Buffer.from('track-b')] };
+    };
+    try {
+        await withDocs({ uploads: [400, 400] }, async (docs) => {
+            await vk.runJob('refund-token', 90, 'music-refund-user', { modelKey: 'suno', prompt: 'песня', quality: 'song' });
+            assert.equal(summary(docs.sends).startsWith(NONE_KEPT), true);
+        });
+        assert.equal(state.provider, 1);
+        assert.equal(state.charges, 1);
+        assert.equal(state.refunds, 0);
+        assert.equal(state.status, 'succeeded');
+        assert.equal(state.saves, 2);
+    } finally {
+        db.getUser = prev.getUser;
+        db.beginGenCharge = prev.beginGenCharge;
+        db.markGenSucceeded = prev.markGenSucceeded;
+        db.scheduleGenMark = prev.scheduleGenMark;
+        db.recordGeneration = prev.recordGeneration;
+        db.setCurrentModel = prev.setCurrentModel;
+        db.saveWork = prev.saveWork;
+        db.refundGenCharge = prev.refundGenCharge;
+        db.markGenRefundDue = prev.markGenRefundDue;
+        db.updateBalance = prev.updateBalance;
+        brat.processRequest = prev.processRequest;
+    }
+});

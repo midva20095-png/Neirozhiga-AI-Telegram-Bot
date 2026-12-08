@@ -11,6 +11,62 @@ function ownerLoader(ownerId) {
     };
 }
 
+test('повторная доставка сохранённой композиции не вызывает поставщика и не списывает кредиты', async () => {
+    const gen = require('../core/generate');
+    works.clearWorkSendJobs();
+    let provider = 0;
+    let charges = 0;
+    let refunds = 0;
+    const seen = [];
+    const real = {
+        run: gen.run,
+        begin: db.beginGenCharge,
+        refund: db.refundGenCharge,
+        send: vk.sendToUser
+    };
+    gen.run = async () => { provider += 1; throw new Error('поставщик'); };
+    db.beginGenCharge = async () => { charges += 1; return { created: true }; };
+    db.refundGenCharge = async () => { refunds += 1; return { ok: true }; };
+    vk.sendToUser = async (userId, buffer, mime) => {
+        seen.push({ userId: String(userId), mime, bytes: Buffer.from(buffer).toString() });
+        return seen.length > 1;
+    };
+    const bytes = 'ID3-music';
+    const loader = async (userId, id) => {
+        if (String(userId) !== '-12' || String(id) !== '9') return null;
+        return { bytes: Buffer.from(bytes), mime: 'audio/mpeg' };
+    };
+    const runner = (row) => works.deliverSavedWork({ userId: '-12', body: { group: '214554778' } }, row, null);
+    try {
+        const stranger = await works.takeWorkSend('-99', 9, loader, runner);
+        assert.equal(stranger.status, 404);
+        assert.equal(stranger.body.error, 'Файл не найден');
+        assert.equal(seen.length, 0);
+        const failed = await works.takeWorkSend('-12', 9, loader, runner);
+        assert.equal(failed.status, 502);
+        assert.equal(failed.body.code, 'vk_file_rejected');
+        const sent = await works.takeWorkSend('-12', 9, loader, runner);
+        assert.equal(sent.status, 200);
+        assert.equal(sent.body.ok, true);
+        const again = await works.takeWorkSend('-12', 9, loader, runner);
+        assert.equal(again.status, 200);
+        assert.equal(again.body.already, true);
+        assert.equal(seen.length, 2);
+        assert.equal(seen[0].bytes, bytes);
+        assert.equal(seen[1].bytes, bytes);
+        assert.equal(seen[0].mime, 'audio/mpeg');
+        assert.equal(provider, 0);
+        assert.equal(charges, 0);
+        assert.equal(refunds, 0);
+    } finally {
+        gen.run = real.run;
+        db.beginGenCharge = real.begin;
+        db.refundGenCharge = real.refund;
+        vk.sendToUser = real.send;
+        works.clearWorkSendJobs();
+    }
+});
+
 test('повторная отправка работы не уходит второй раз', async () => {
     works.clearWorkSendJobs();
     let calls = 0;

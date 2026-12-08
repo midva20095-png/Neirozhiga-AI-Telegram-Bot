@@ -41,8 +41,8 @@ function install(state, hooks) {
     db.updateBalance = async () => state.balance;
     db.recordGeneration = async () => {};
     db.setCurrentModel = async () => {};
-    db.saveWork = async () => {
-        if (mode.saveWork) return mode.saveWork();
+    db.saveWork = async (userId, input) => {
+        if (mode.saveWork) return mode.saveWork(userId, input);
         return 7;
     };
     db.scheduleGenMark = (id, kind) => { state.scheduled.push([id, kind]); };
@@ -542,6 +542,188 @@ test('интеграционный скрипт не принимает боев
         assert.equal(result.status, 1, url || 'пусто');
         assert.match(result.stderr || '', /локальн/);
         assert.match(result.stderr || '', /gen_charge_test/);
+    }
+});
+
+test('музыкальные файлы сохраняются по отдельности и в порядке буферов', async () => {
+    const state = book(100);
+    const calls = [];
+    const first = Buffer.from('track-a');
+    const second = Buffer.from('track-b');
+    const third = Buffer.from('track-c');
+    let mode = 'both';
+    const restore = install(state, {
+        saveWork: async (userId, input) => {
+            calls.push(input.buffer);
+            if (mode === 'first-throws' && calls.length === 1) throw new Error('диск');
+            if (mode === 'second-throws' && calls.length === 2) throw new Error('второй');
+            if (mode === 'both-throw') throw new Error('оба');
+            if (mode === 'first-null' && calls.length === 1) return null;
+            if (mode === 'second-null' && calls.length === 2) return null;
+            return calls.length + 10;
+        }
+    });
+    const pluginFor = (buffer, extra) => ({
+        processRequest: async () => {
+            state.providerCalls += 1;
+            return { type: 'audio', text: '', buffer, extra };
+        }
+    });
+    try {
+        mode = 'both';
+        const both = await gen.run({
+            userId: '42',
+            prompt: 'песня',
+            model: model(),
+            plugin: pluginFor(first, [second]),
+            charge: 30,
+            keepModel: true
+        });
+        assert.equal(state.providerCalls, 1);
+        assert.equal(state.balance, 70);
+        assert.equal(state.history.filter(row => row.delta < 0).length, 1);
+        assert.equal(state.history.filter(row => row.reason === REFUND).length, 0);
+        assert.equal([...state.charges.values()][0].status, 'succeeded');
+        assert.equal(both.workId, 11);
+        assert.deepEqual(both.saved, [11, 12]);
+        assert.equal(both.buffer, first);
+        assert.equal(both.extra[0], second);
+        assert.equal(calls[0], first);
+        assert.equal(calls[1], second);
+        try {
+            throw new Error('чат не подтвердил отправку');
+        } catch (error) {
+            assert.equal(error.message, 'чат не подтвердил отправку');
+        }
+        assert.equal(state.history.filter(row => row.reason === REFUND).length, 0);
+        assert.equal([...state.charges.values()][0].status, 'succeeded');
+
+        mode = 'first-throws';
+        calls.length = 0;
+        const firstLost = await gen.run({
+            userId: '42',
+            prompt: 'песня',
+            model: model(),
+            plugin: pluginFor(first, [second]),
+            charge: 0,
+            keepModel: true
+        });
+        assert.equal(calls.length, 2);
+        assert.equal(firstLost.workId, null);
+        assert.deepEqual(firstLost.saved, [null, 12]);
+
+        mode = 'first-null';
+        calls.length = 0;
+        const firstEmpty = await gen.run({
+            userId: '42',
+            prompt: 'песня',
+            model: model(),
+            plugin: pluginFor(first, [second]),
+            charge: 0,
+            keepModel: true
+        });
+        assert.equal(calls.length, 2);
+        assert.equal(firstEmpty.workId, null);
+        assert.deepEqual(firstEmpty.saved, [null, 12]);
+
+        mode = 'second-throws';
+        calls.length = 0;
+        const secondLost = await gen.run({
+            userId: '42',
+            prompt: 'песня',
+            model: model(),
+            plugin: pluginFor(first, [second]),
+            charge: 0,
+            keepModel: true
+        });
+        assert.equal(calls.length, 2);
+        assert.equal(secondLost.workId, 11);
+        assert.deepEqual(secondLost.saved, [11, null]);
+
+        mode = 'second-null';
+        calls.length = 0;
+        const secondEmpty = await gen.run({
+            userId: '42',
+            prompt: 'песня',
+            model: model(),
+            plugin: pluginFor(first, [second]),
+            charge: 0,
+            keepModel: true
+        });
+        assert.equal(secondEmpty.workId, 11);
+        assert.deepEqual(secondEmpty.saved, [11, null]);
+
+        mode = 'both-throw';
+        calls.length = 0;
+        const none = await gen.run({
+            userId: '42',
+            prompt: 'песня',
+            model: model(),
+            plugin: pluginFor(first, [second]),
+            charge: 0,
+            keepModel: true
+        });
+        assert.equal(calls.length, 2);
+        assert.equal(none.workId, null);
+        assert.deepEqual(none.saved, [null, null]);
+
+        const shared = Buffer.from('same-file');
+        mode = 'both';
+        calls.length = 0;
+        const repeated = await gen.run({
+            userId: '42',
+            prompt: 'песня',
+            model: model(),
+            plugin: pluginFor(shared, [shared, third]),
+            charge: 0,
+            keepModel: true
+        });
+        assert.equal(calls.length, 2);
+        assert.equal(calls[0], shared);
+        assert.equal(calls[1], third);
+        assert.equal(repeated.workId, 11);
+        assert.deepEqual(repeated.saved, [11, 11, 12]);
+
+        calls.length = 0;
+        const gapped = await gen.run({
+            userId: '42',
+            prompt: 'песня',
+            model: model(),
+            plugin: pluginFor(first, [null, Buffer.alloc(0), third]),
+            charge: 0,
+            keepModel: true
+        });
+        assert.deepEqual(calls, [first, third]);
+        assert.equal(gapped.workId, 11);
+        assert.deepEqual(gapped.saved, [11, null, null, 12]);
+
+        calls.length = 0;
+        const picture = Buffer.from('png');
+        const extraPicture = Buffer.from('png-2');
+        const image = await gen.run({
+            userId: '42',
+            prompt: 'картинка',
+            model: model(),
+            plugin: {
+                processRequest: async () => ({ type: 'image', buffer: picture, extra: [extraPicture] })
+            },
+            charge: 0,
+            keepModel: true
+        });
+        assert.equal(calls.length, 1);
+        assert.equal(image.workId, 11);
+        assert.deepEqual(image.saved, [11]);
+        assert.equal(image.buffer, picture);
+        assert.equal(image.extra[0], extraPicture);
+        assert.equal(image.cost, 0);
+        const { deliveryMissedText } = require('./bot');
+        assert.equal(deliveryMissedText(both).includes('Кредиты списаны.'), true);
+        assert.equal(deliveryMissedText(both).includes('кабинете.'), true);
+        assert.equal(deliveryMissedText(image).includes('Кредиты списаны.'), false);
+        assert.equal(deliveryMissedText(image).includes('кабинете.'), true);
+        assert.equal(deliveryMissedText(none).includes('кабинете.'), false);
+    } finally {
+        restore();
     }
 });
 
