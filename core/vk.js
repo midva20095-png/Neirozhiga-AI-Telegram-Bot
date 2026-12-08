@@ -511,11 +511,12 @@ function payKeyboard() {
     return asBoard(rows);
 }
 
-async function call(token, method, params) {
+async function call(token, method, params, timeoutMs) {
+    const timeout = Number(timeoutMs) > 0 ? Math.min(30000, Math.max(1, Math.floor(Number(timeoutMs)))) : 30000;
     const body = new URLSearchParams({ ...params, access_token: token, v: VERSION });
     const res = await axios.post(`${API}/${method}`, body.toString(), {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        timeout: 30000
+        timeout
     });
     const data = res.data || {};
     if (data.error) {
@@ -593,18 +594,32 @@ function knownVkCode(error) {
     return 0;
 }
 
-async function sendPlain(token, params) {
+async function sendPlain(token, params, timeoutMs) {
     const plain = { ...params, random_id: String(Math.floor(Math.random() * 2e9)) };
     delete plain.keyboard;
-    return call(token, 'messages.send', plain);
+    return call(token, 'messages.send', plain, timeoutMs);
 }
 
-async function sendMessage(token, params) {
+function callBudget(deadline) {
+    if (!deadline) return 0;
+    return deadline - Date.now();
+}
+
+async function sendMessage(token, params, deadline) {
+    const left = callBudget(deadline);
+    if (deadline && left <= 0) {
+        const error = new Error('vk upload');
+        error.deadlineSpent = true;
+        error.notStarted = true;
+        throw error;
+    }
     try {
-        return await call(token, 'messages.send', params);
+        return await call(token, 'messages.send', params, deadline ? left : 0);
     } catch (error) {
         const code = knownVkCode(error);
         if (!code) throw error;
+        const againLeft = callBudget(deadline);
+        if (deadline && againLeft <= 0) throw error;
         if (params.keyboard && (code === 912 || code === 911)) {
             noteKeyboard(error);
             const next = spareKeyboard(params.keyboard);
@@ -614,17 +629,18 @@ async function sendMessage(token, params) {
                         ...params,
                         random_id: String(Math.floor(Math.random() * 2e9)),
                         keyboard: next
-                    });
+                    }, deadline ? callBudget(deadline) : 0);
                 } catch (again) {
                     if (!knownVkCode(again)) throw again;
                     const againCode = knownVkCode(again);
                     if (againCode !== 912 && againCode !== 911 && !params.attachment) throw again;
+                    if (deadline && callBudget(deadline) <= 0) throw again;
                 }
             }
-            return sendPlain(token, params);
+            return sendPlain(token, params, deadline ? callBudget(deadline) : 0);
         }
         if (!params.attachment) throw error;
-        return sendPlain(token, params);
+        return sendPlain(token, params, deadline ? callBudget(deadline) : 0);
     }
 }
 
@@ -1170,7 +1186,13 @@ async function postFile(url, field, file, timeoutMs) {
     return readUpload(res.data);
 }
 
-async function deliverFile(token, peerId, caption, attachment) {
+async function deliverFile(token, peerId, caption, attachment, deadline) {
+    if (deadline && deadline - Date.now() <= 0) {
+        const error = new Error('vk upload');
+        error.deadlineSpent = true;
+        error.notStarted = true;
+        throw error;
+    }
     const params = {
         peer_id: String(peerId),
         random_id: String(Math.floor(Math.random() * 2e9)),
@@ -1178,7 +1200,7 @@ async function deliverFile(token, peerId, caption, attachment) {
         keyboard: mainMenu(peerId)
     };
     if (caption) params.message = String(caption).slice(0, 3500);
-    await sendMessage(token, params);
+    await sendMessage(token, params, deadline);
 }
 
 async function messagePhoto(file, width) {
@@ -1460,6 +1482,12 @@ async function uploadMessageVideo(token, file, deadline) {
     return `video${saved.owner_id}_${saved.video_id}${key}`;
 }
 
+function stopForDeadline(error) {
+    const spent = error && typeof error === 'object' ? error : new Error('vk upload');
+    spent.deadlineSpent = true;
+    return spent;
+}
+
 async function sendDoc(token, peerId, file, caption, title, deadline) {
     const limit = deadline || (Date.now() + FILE_SEND_MS);
     let step = 'docs.getMessagesUploadServer';
@@ -1469,17 +1497,15 @@ async function sendDoc(token, peerId, file, caption, title, deadline) {
         let last = null;
         for (let attempt = 1; attempt <= 3; attempt++) {
             const left = limit - Date.now();
-            if (left <= 0) {
-                if (last && typeof last === 'object') last.deadlineSpent = true;
-                if (last) throw last;
-                break;
-            }
+            if (left <= 0) throw stopForDeadline(last);
             step = 'docs.getMessagesUploadServer';
-            const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' });
+            const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' }, left);
+            const afterUrl = limit - Date.now();
+            if (afterUrl <= 0) throw stopForDeadline(last);
             step = 'postFile';
             const started = Date.now();
             try {
-                uploaded = await postFile(server.upload_url, 'file', file, Math.min(wait, left));
+                uploaded = await postFile(server.upload_url, 'file', file, Math.min(wait, afterUrl));
                 noteUploadTry(token, peerId, file, attempt, 'HTTP 200', Math.max(1, Math.round((Date.now() - started) / 1000)));
                 break;
             } catch (error) {
@@ -1487,20 +1513,19 @@ async function sendDoc(token, peerId, file, caption, title, deadline) {
                 noteUploadTry(token, peerId, file, attempt, uploadNote(error) || 'сбой', Math.max(1, Math.round((Date.now() - started) / 1000)));
                 if (attempt >= 3 || !retryUpload(error)) throw error;
                 const pause = attempt === 1 ? 3000 : 8000;
-                if (Date.now() + pause >= limit) {
-                    if (error && typeof error === 'object') error.deadlineSpent = true;
-                    throw error;
-                }
+                if (Date.now() + pause >= limit) throw stopForDeadline(error);
                 await sleep(pause);
             }
         }
+        if (limit - Date.now() <= 0) throw stopForDeadline(last);
         if (!uploaded) throw last || new Error('vk upload');
         step = 'docs.save';
-        const saved = await call(token, 'docs.save', { file: uploaded.file, title: title || file.title || 'Картинка' });
-        const doc = saved && (saved.doc || saved);
+        const savedDoc = await call(token, 'docs.save', { file: uploaded.file, title: title || file.title || 'Картинка' }, limit - Date.now());
+        const doc = savedDoc && (savedDoc.doc || savedDoc);
         if (!doc || doc.id == null || doc.owner_id == null) throw new Error('vk doc');
+        if (limit - Date.now() <= 0) throw stopForDeadline(null);
         step = 'messages.send';
-        await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`);
+        await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`, limit);
     } catch (error) {
         if (error && typeof error === 'object' && !error.stage) error.stage = step;
         noteFileMiss(token, peerId, step, error);
@@ -1797,35 +1822,57 @@ function chargeSuffix(result) {
     return ' Списано ' + cost + ' кр. Осталось ' + balance + '.';
 }
 
-function confirmedSaves(result, count) {
-    const flags = [];
-    if (Array.isArray(result && result.saved)) {
-        for (let i = 0; i < count; i += 1) {
-            const id = result.saved[i];
-            flags.push(id != null && id !== false && id !== '');
-        }
-        return flags;
-    }
-    for (let i = 0; i < count; i += 1) {
-        flags.push(i === 0 && !!(result && result.workId != null && result.workId !== false && result.workId !== ''));
-    }
-    return flags;
+const UNCERTAIN_SEND = 'Отправку файла в чат подтвердить не удалось.';
+
+function workSaved(id) {
+    if (typeof id === 'number') return Number.isInteger(id) && id > 0;
+    if (typeof id === 'string' && /^[1-9]\d*$/.test(id)) return true;
+    return false;
 }
 
-function musicDeliveryText(result, sent) {
+function pieceList(result) {
+    const buffers = [result && result.buffer].concat(Array.isArray(result && result.extra) ? result.extra : []);
+    const listed = Array.isArray(result && result.saved) ? result.saved : null;
+    const pieces = [];
+    for (let i = 0; i < buffers.length; i += 1) {
+        const buffer = buffers[i];
+        if (!Buffer.isBuffer(buffer) || buffer.length === 0) continue;
+        const id = listed ? listed[i] : (i === 0 ? result && result.workId : null);
+        pieces.push({ buffer, id });
+    }
+    return pieces;
+}
+
+function musicDeliveryText(result, sent, ids) {
     const flags = Array.isArray(sent) ? sent : [];
-    if (flags.length !== 2) return '';
-    const delivered = flags.filter(Boolean).length;
-    const kept = confirmedSaves(result, 2).filter(Boolean).length;
+    const total = flags.length;
+    if (total < 2) return '';
+    const delivered = flags.filter(flag => flag === true).length;
+    const unknown = flags.filter(flag => flag === 'unknown').length;
+    const kept = (Array.isArray(ids) ? ids : []).filter(workSaved).length;
     const charge = chargeSuffix(result);
-    if (delivered === 2) return BOTH_TRACKS_SENT + charge;
-    if (delivered === 1 && kept === 2) return ONE_TRACK_KEPT + charge + CABINET_FIND;
-    if (delivered === 0 && kept === 2) return NO_TRACK_KEPT + charge + CABINET_FIND;
-    const one = kept === 1
-        ? ' В кабинете подтверждена 1 композиция. Откройте «Кабинет»: вкладка «История», раздел ' + WORKS_PLACE + '.'
-        : '';
-    if (delivered === 1) return 'Готово! В чат отправлена 1 из 2 композиций.' + one + charge;
-    return 'Музыка готова, но ВК не принял файлы.' + one + charge;
+    if (total === 2 && unknown === 0) {
+        if (delivered === 2) return BOTH_TRACKS_SENT + charge;
+        if (delivered === 1 && kept === 2) return ONE_TRACK_KEPT + charge + CABINET_FIND;
+        if (delivered === 0 && kept === 2) return NO_TRACK_KEPT + charge + CABINET_FIND;
+        const one = kept === 1
+            ? ' В кабинете подтверждена 1 композиция. Откройте «Кабинет»: вкладка «История», раздел ' + WORKS_PLACE + '.'
+            : '';
+        if (delivered === 1) return 'Готово! В чат отправлена 1 из 2 композиций.' + one + charge;
+        return 'Музыка готова, но ВК не принял файлы.' + one + charge;
+    }
+    let head = 'Музыка готова, но ВК не принял файлы.';
+    if (delivered === total) head = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
+    else if (unknown > 0 && delivered === 0) head = UNCERTAIN_SEND;
+    else if (unknown > 0) head = 'Готово! В чат подтверждена отправка ' + delivered + ' из ' + total + ' композиций.';
+    else if (delivered > 0) head = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
+    const uncertain = unknown > 0 && head !== UNCERTAIN_SEND ? ' ' + UNCERTAIN_SEND : '';
+    let where = '';
+    if (kept === total) where = ' Сохранено ' + kept + ' из ' + total + '. Все доступны в разделе ' + WORKS_PLACE + '.';
+    else if (kept > 0) where = ' В кабинете подтверждено ' + kept + ' из ' + total + '. Откройте «Кабинет»: вкладка «История», раздел ' + WORKS_PLACE + '.';
+    const hint = kept === total && (delivered < total || unknown > 0) ? CABINET_FIND : '';
+    if (delivered === total && unknown === 0) return head + ' Сохранено ' + kept + ' из ' + total + '.' + charge;
+    return head + uncertain + where + charge + hint;
 }
 
 function trackDeadline(result) {
@@ -1848,23 +1895,28 @@ function noteTrack(index, error) {
     error.trackNoted = true;
 }
 
+function trackState(error) {
+    if (error && error.stage === 'messages.send' && !error.notStarted && !knownVkCode(error)) return 'unknown';
+    return false;
+}
+
 async function deliverAudioTracks(token, peerId, result) {
-    const files = [result && result.buffer].concat(result && result.extra || []).filter(Boolean);
+    const pieces = pieceList(result);
     const deadline = trackDeadline(result);
     const sent = [];
-    for (let i = 0; i < files.length; i += 1) {
+    for (let i = 0; i < pieces.length; i += 1) {
         if (sent[i] === true) continue;
         try {
-            await sendMedia(token, peerId, files[i], 'audio', '', deadline);
+            await sendMedia(token, peerId, pieces[i].buffer, 'audio', '', deadline);
             sent[i] = true;
         } catch (error) {
-            sent[i] = false;
             if (error && typeof error === 'object' && !error.stage) error.stage = 'отправка';
+            sent[i] = trackState(error);
             noteTrack(i, error);
         }
     }
-    const text = musicDeliveryText(result, sent.slice(0, 2));
-    if (text && files.length > 1) {
+    const text = musicDeliveryText(result, sent, pieces.map(piece => piece.id));
+    if (text && pieces.length > 1) {
         try { await sendText(token, peerId, text); }
         catch (error) { noteTrack(0, error); }
     }
@@ -1931,7 +1983,7 @@ async function runJob(token, peerId, account, job) {
                     }
                 }
                 if (!sent) throw lastError || new Error('vk photo');
-            } else if (result.buffer && result.type === 'audio' && [result.buffer].concat(result.extra || []).filter(Boolean).length > 1) {
+            } else if (result.buffer && result.type === 'audio' && pieceList(result).length > 1) {
                 await deliverAudioTracks(token, peerId, result);
             } else if (result.buffer && (result.type === 'video' || result.type === 'audio')) {
                 const files = [result.buffer].concat(result.extra || []).filter(Boolean);

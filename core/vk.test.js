@@ -1524,13 +1524,18 @@ test('три нечитаемых ответа заканчиваются без
 test('неопределённый messages.send не повторяется и не блокирует второй файл', async () => {
     await withDocs({ uploads: ['ok', 'ok'], sends: ['reset', 'ok', 'ok'] }, async (docs) => {
         const sent = await vk.deliverAudioTracks('music-e', 42, musicPair());
-        assert.deepEqual(sent, [false, true]);
+        assert.deepEqual(sent, ['unknown', true]);
         const order = [];
         docs.sends.forEach(item => order.push(item.attachment ? 'file' : 'text'));
         assert.deepEqual(order, ['file', 'file', 'text']);
         assert.equal(docs.stats().upload, 2);
         assert.equal(new Set(docs.sends.map(item => item.random)).size, 3);
-        assert.equal(summary(docs.sends).startsWith(ONE_KEPT), true);
+        const text = summary(docs.sends);
+        assert.equal(text.includes('Отправку файла в чат подтвердить не удалось.'), true);
+        assert.equal(text.includes('не принял'), false);
+        assert.equal(text.includes('Сохранено 2 из 2'), true);
+        assert.equal(text.includes('Все доступны'), true);
+        assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
     });
 });
 
@@ -1653,5 +1658,97 @@ test('одиночные фото, видео и озвучка остаются
         gen.prepare = saved.prepare;
         gen.run = saved.run;
         gen.isBusy = saved.isBusy;
+    }
+});
+
+test('пустой буфер не сдвигает идентификатор следующей композиции', async () => {
+    const first = Buffer.from([1, 1, 1]);
+    const third = Buffer.from([3, 3, 3]);
+    await withDocs({ uploads: ['ok', 400] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-gap', 42, {
+            type: 'audio',
+            buffer: first,
+            extra: [Buffer.alloc(0), third],
+            saved: [4, null, 6],
+            cost: 30,
+            balance: 70
+        });
+        assert.deepEqual(sent, [true, false]);
+        assert.equal(docs.stats().upload, 2);
+        assert.equal(formMeta(docs.forms[0]).includes('audio/mpeg'), true);
+        assert.equal(summary(docs.sends).startsWith(ONE_KEPT), true);
+    });
+});
+
+test('три композиции сообщают число доставленных и сохранённых', async () => {
+    await withDocs({ uploads: ['ok', 'ok', 400] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-three', 42, {
+            type: 'audio',
+            buffer: Buffer.from([1]),
+            extra: [Buffer.from([2]), Buffer.from([3])],
+            saved: [1, 2, 3],
+            cost: 30,
+            balance: 40
+        });
+        assert.deepEqual(sent, [true, true, false]);
+        const text = summary(docs.sends);
+        assert.equal(text.includes('отправлено 2 из 3 композиций'), true);
+        assert.equal(text.includes('Сохранено 3 из 3'), true);
+        assert.equal(text.includes('Все доступны'), true);
+        assert.equal(text.includes('Списано 30 кр. Осталось 40.'), true);
+        assert.equal(text.includes('не принял'), false);
+        assertCabinet(docs.sends.at(-1).keyboard);
+    });
+    const partial = vk.musicDeliveryText({ cost: 0 }, [true, true, true], [1, null, 3]);
+    assert.equal(partial.includes('отправлено 3 из 3 композиций'), true);
+    assert.equal(partial.includes('Сохранено 2 из 3'), true);
+    assert.equal(partial.includes('Все доступны'), false);
+    assert.equal(partial.includes('Мои работы'), false);
+    assert.equal(partial.includes('Списано'), false);
+});
+
+test('последовательные запросы доставки не выходят за общий срок', { timeout: 15000 }, async () => {
+    const axios = require('axios');
+    const original = axios.post;
+    const steps = [];
+    const started = Date.now();
+    const limit = started + 1500;
+    async function pace(config) {
+        const timeout = Number(config && config.timeout) || 30000;
+        const want = 600;
+        await new Promise(resolve => setTimeout(resolve, Math.min(want, timeout)));
+        if (timeout < want) {
+            const error = new Error('timeout of ' + timeout + 'ms exceeded');
+            error.code = 'ECONNABORTED';
+            throw error;
+        }
+    }
+    axios.post = async (url, body, config) => {
+        const href = String(url);
+        const params = typeof body === 'string' ? new URLSearchParams(body) : null;
+        const fileSend = href.includes('messages.send') && params && params.get('attachment');
+        const stage = href.includes('docs.getMessagesUploadServer') ? 'url'
+            : href.includes('docs.save') ? 'save'
+                : href.includes('messages.send') ? 'send'
+                    : href.includes('upload.example') ? 'upload' : '';
+        if (!stage) throw new Error('unexpected ' + href);
+        if (stage !== 'send' || fileSend) {
+            steps.push(stage);
+            await pace(config);
+        }
+        if (stage === 'url') return { data: { response: { upload_url: 'https://upload.example/doc-' + steps.length } } };
+        if (stage === 'upload') return { data: { file: 'f' } };
+        if (stage === 'save') return { data: { response: { doc: { id: 1, owner_id: -5 } } } };
+        return { data: { response: 1 } };
+    };
+    try {
+        const sent = await vk.deliverAudioTracks('music-budget', 42, musicPair({ deliveryDeadline: limit }));
+        const elapsed = Date.now() - started;
+        assert.deepEqual(sent, [false, false]);
+        assert.deepEqual(steps, ['url', 'upload', 'save']);
+        assert.equal(elapsed < 2100, true);
+        assert.equal(elapsed >= 1200, true);
+    } finally {
+        axios.post = original;
     }
 });
