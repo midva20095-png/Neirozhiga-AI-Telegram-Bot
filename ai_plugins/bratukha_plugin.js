@@ -112,6 +112,17 @@ async function uploadBuffer(apiKey, buf, mimeType = 'image/jpeg', filename = 'in
     return publicUrl;
 }
 
+function responseData(error) {
+    return error && error.response ? error.response.data : null;
+}
+
+function creationRefused(error) {
+    const data = responseData(error);
+    if (!data || data.id || data.operation_id) return false;
+    const code = data.error && (data.error.code || data.error.type);
+    return code === 'validation_error' || (typeof data === 'string' && data.includes('validation_error'));
+}
+
 async function postOperation(apiKey, tool, input) {
     try {
         const createRes = await axios.post(`${BRATUKHA_API_URL}/operations`, { tool, input }, {
@@ -119,13 +130,19 @@ async function postOperation(apiKey, tool, input) {
             timeout: 30_000
         });
         const operationId = createRes.data?.id || createRes.data?.operation_id;
-        if (!operationId) throw new Error('Не удалось получить номер операции');
+        if (!operationId) {
+            const error = new Error('Не удалось получить номер операции');
+            error.response = { status: createRes.status, data: createRes.data };
+            throw error;
+        }
         return operationId;
     } catch (err) {
         if (err.response) {
             const errData = err.response.data || {};
             console.error(`🚨 [Bratukha API Error] Status: ${err.response.status}`, JSON.stringify(errData));
-            throw new Error(errData.error?.message || errData.message || `Ошибка API: статус ${err.response.status}`);
+            const error = new Error(errData.error?.message || errData.message || `Ошибка API: статус ${err.response.status}`);
+            error.response = err.response;
+            throw error;
         }
         throw err;
     }
@@ -138,12 +155,13 @@ function operationOutcome(status) {
     return 'wait';
 }
 
-async function waitOperation(apiKey, operationId, attempts) {
+async function waitOperation(apiKey, operationId, attempts, pauseMs) {
     let emptyReady = 0;
     let lastStatus = '';
+    const pause = Number.isFinite(pauseMs) ? pauseMs : 3000;
     console.log(`Братуха: операция ${operationId}, жду результат.`);
     for (let attempt = 0; attempt < attempts; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 3000));
+        await new Promise(resolve => setTimeout(resolve, pause));
         let statusRes;
         try {
             statusRes = await axios.get(`${BRATUKHA_API_URL}/operations/${operationId}`, {
@@ -197,8 +215,9 @@ function isMedia(body, contentType) {
     return head.startsWith('RIFF') || head.includes('ftyp') || head.startsWith('ID3') || head.startsWith('OggS');
 }
 
-async function downloadUrl(url) {
+async function downloadUrl(url, pauseMs) {
     let lastErr = null;
+    const pause = Number.isFinite(pauseMs) ? pauseMs : 2000;
     for (let attempt = 0; attempt < 4; attempt++) {
         try {
             const mediaRes = await axios.get(url, {
@@ -220,7 +239,7 @@ async function downloadUrl(url) {
         } catch (err) {
             lastErr = err;
         }
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        await new Promise(resolve => setTimeout(resolve, pause));
     }
     throw lastErr || new Error('Не удалось скачать картинку');
 }
@@ -257,8 +276,10 @@ async function runSite(context) {
     }
     const attempts = spec.kind === 'video' ? 300 : spec.kind === 'audio' ? 160 : 100;
     const modes = siteModes(spec, context.quality || spec.quality);
+    const pauseMs = Number.isFinite(context.pauseMs) ? context.pauseMs : undefined;
     let lastErr = null;
     for (const mode of modes) {
+        let operationId = null;
         try {
             const built = buildSiteInput(spec, {
                 prompt: context.prompt,
@@ -273,19 +294,19 @@ async function runSite(context) {
             });
             const modelName = built.input && built.input.model ? ' ' + built.input.model : '';
             console.log(`🚀 [Bratukha] ${built.tool}${modelName}${mode ? ' (' + mode + ')' : ''}`);
-            const operationId = await postOperation(apiKey, built.tool, built.input);
-            const opData = await waitOperation(apiKey, operationId, attempts);
+            operationId = await postOperation(apiKey, built.tool, built.input);
+            const opData = await waitOperation(apiKey, operationId, attempts, pauseMs);
             const urls = resultUrls(opData, spec.kind);
             if (!urls.length) throw new Error('Результат готов, но ссылки на него нет');
             const limit = spec.kind === 'video' ? 1 : Math.min(2, urls.length);
             const files = [];
-            for (let i = 0; i < limit; i++) files.push(await downloadUrl(urls[i]));
+            for (let i = 0; i < limit; i++) files.push(await downloadUrl(urls[i], pauseMs));
             const type = spec.kind === 'audio' ? 'audio' : spec.kind === 'video' ? 'video' : 'image';
             return { type, buffer: files[0], extra: files.slice(1), text: '' };
         } catch (e) {
             lastErr = e;
-            if (mode === 'cheap' && !/модерац/i.test(String(e.message || ''))) {
-                console.log(`⚠️ ${spec.key} в дешёвом режиме не вышло (${e.message}), пробую обычный`);
+            if (mode === 'cheap' && !operationId && creationRefused(e)) {
+                console.log(`⚠️ ${spec.key}: дешёвый запрос отклонён до создания операции, пробую обычный`);
                 continue;
             }
             throw e;
