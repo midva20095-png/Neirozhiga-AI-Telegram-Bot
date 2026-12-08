@@ -16,7 +16,7 @@ const promo = require('./promo');
 const pay = require('./pay');
 const videoWait = require('./video-wait');
 const { crumb, hereLine, menuText } = require('./nav');
-const { createTelegramLock, ownPolling } = require('./telegram-lock');
+const { createTelegramLock, ownPolling, launchPolling, stopLaunch } = require('./telegram-lock');
 
 const bot = new Telegraf(process.env.BOT_TOKEN, { handlerTimeout: 16 * 60 * 1000 });
 vk.setTelegramNotify((id, text) => bot.telegram.sendMessage(id, text));
@@ -1551,31 +1551,12 @@ async function startBot(app) {
     }
 
     // 409 значит, что старый контейнер ещё опрашивает Telegram. Ждём, пока он отпустит бота,
-    // и не роняем веб-сервер: кабинет продолжает работать.
-    async function launchBot() {
-        for (let attempt = 1; attempt <= 8; attempt++) {
-            try {
-                console.log('🤖 Подключаюсь к Telegram...');
-                await bot.launch();
-                console.log('🤖 Бот остановлен');
-                return;
-            } catch (err) {
-                const conflict = String((err && err.message) || '').includes('409');
-                console.error(conflict
-                    ? `⚠️ Telegram занят другим экземпляром (${attempt}/8). Повтор через 15 секунд.`
-                    : '❌ Ошибка запуска бота:', err);
-                try { bot.stop('retry'); } catch (e) {}
-                if (!conflict || attempt === 8) return;
-                await new Promise(r => setTimeout(r, 15000));
-            }
-        }
-    }
+    // и не роняем веб-сервер: кабинет продолжает работать. Повтор только пока эта сессия
+    // держит блокировку. bot.stop() не дожидается конца launch — это делает stopLaunch.
     const telegramLock = createTelegramLock({
         connectionString: process.env.DATABASE_URL,
-        stopPolling: async () => {
-            try { await bot.stop('SIGTERM'); } catch (error) {}
-        },
-        onOwn: () => ownPolling(bot.telegram, launchBot)
+        stopPolling: () => stopLaunch(bot),
+        onOwn: (gate) => ownPolling(bot.telegram, (gate) => launchPolling(bot, gate), gate)
     });
     process.once('SIGINT', () => { telegramLock.shutdown().catch(() => {}); });
     process.once('SIGTERM', () => { telegramLock.shutdown().catch(() => {}); });
