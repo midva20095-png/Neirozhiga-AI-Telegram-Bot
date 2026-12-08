@@ -1310,9 +1310,23 @@ function noteFileMiss(token, peerId, step, error) {
     if (error && typeof error === 'object') error.logged = true;
 }
 
+function videoSaveType(error) {
+    const code = Number(error && error.code);
+    if (code === 5) return 'авторизация';
+    if (code === 15) return 'доступ';
+    if (code === 27) return 'ключ сообщества';
+    if (code === 28) return 'ключ приложения';
+    return '';
+}
+
 function noteVideoRefuse(token, peerId, error) {
+    const group = communityByToken(token);
+    const key = group && group.id ? String(group.id) : 'прочий';
+    if (videoSaveNoted.has(key)) return;
+    videoSaveNoted.add(key);
     const api = callNote(error);
-    console.error(missHead(token, peerId) + ': не вставил видео: шаг video.save' + (api ? ', ' + api : ''));
+    const type = videoSaveType(error);
+    console.error(missHead(token, peerId) + ': не вставил видео: метод video.save' + (api ? ', ' + api : '') + (type ? ', тип ' + type : ''));
     if (error && typeof error === 'object') error.logged = true;
 }
 
@@ -1541,14 +1555,16 @@ async function sendDoc(token, peerId, file, caption, title, deadline) {
     }
 }
 
-let videoSaveRefusedNoted = false;
+const videoSaveNoted = new Set();
 const videoSaveBlocked = new Set();
 
 async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
     const file = mediaFile(kind, buffer);
     if (!file) throw new Error('vk file');
     const limit = deadline || (Date.now() + FILE_SEND_MS);
+    let documentFallback = false;
     if (kind === 'video' && videoSaveBlocked.has(token)) {
+        documentFallback = true;
         console.log(missHead(token, peerId) + ': video.save пропущен, отправляю файлом');
     }
     if (kind === 'video' && !videoSaveBlocked.has(token)) {
@@ -1559,17 +1575,21 @@ async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
             return;
         } catch (error) {
             if (communityByToken(token) && videoSaveDenied(error)) videoSaveBlocked.add(token);
-            if (videoSaveDenied(error) && !videoSaveRefusedNoted) {
-                videoSaveRefusedNoted = true;
-                noteVideoRefuse(token, peerId, error);
-            }
+            if (videoSaveDenied(error)) noteVideoRefuse(token, peerId, error);
             if (error && (error.uploadsExhausted || error.deadlineSpent || Date.now() >= limit)) {
                 noteFileMiss(token, peerId, error.uploadsExhausted || error.deadlineSpent ? 'postFile' : 'video.save', error);
                 throw error;
             }
+            documentFallback = true;
         }
     }
-    await sendDoc(token, peerId, file, caption, file.title, limit);
+    try {
+        await sendDoc(token, peerId, file, caption, file.title, limit);
+    } catch (error) {
+        if (documentFallback) console.error(missHead(token, peerId) + ': резерв документом не ушёл');
+        throw error;
+    }
+    if (documentFallback) console.log(missHead(token, peerId) + ': резерв документом отправлен');
     console.log(kind === 'video' ? 'ВК: в чат ушло видео этой генерации.' : 'ВК: в чат ушло аудио этой генерации.');
 }
 
