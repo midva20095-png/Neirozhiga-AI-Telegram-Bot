@@ -39,6 +39,7 @@ async function postJson(axios, key, path, body) {
         return await axios.post(`${API}${path}`, body, {
             headers: headers(key),
             timeout: 90000,
+            maxRedirects: 0,
             validateStatus: () => true
         });
     } catch (e) {

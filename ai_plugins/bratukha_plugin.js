@@ -112,22 +112,22 @@ async function uploadBuffer(apiKey, buf, mimeType = 'image/jpeg', filename = 'in
     return publicUrl;
 }
 
-function responseData(error) {
-    return error && error.response ? error.response.data : null;
-}
-
 function creationRefused(error) {
-    const data = responseData(error);
-    if (!data || data.id || data.operation_id) return false;
-    const code = data.error && (data.error.code || data.error.type);
-    return code === 'validation_error' || (typeof data === 'string' && data.includes('validation_error'));
+    const response = error && error.response;
+    if (!response || response.status !== 400) return false;
+    const data = response.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+    if (data.id || data.operation_id) return false;
+    const details = data.error;
+    return !!details && typeof details === 'object' && details.code === 'validation_error';
 }
 
 async function postOperation(apiKey, tool, input) {
     try {
         const createRes = await axios.post(`${BRATUKHA_API_URL}/operations`, { tool, input }, {
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-            timeout: 30_000
+            timeout: 30_000,
+            maxRedirects: 0
         });
         const operationId = createRes.data?.id || createRes.data?.operation_id;
         if (!operationId) {
