@@ -563,6 +563,15 @@ async function createYookassaPayment(amount, description, email, metadata) {
     }
 }
 
+function deliveryMissedText(result) {
+    const paid = Number(result && result.cost) > 0;
+    const head = paid
+        ? 'Генерация выполнена, но отправить результат не удалось. Кредиты списаны.'
+        : 'Генерация выполнена, но отправить результат не удалось.';
+    if (result && result.workId) return `${head} Откройте результат в кабинете.`;
+    return head;
+}
+
 // Отправка результата генерации в чат.
 async function sendResult(ctx, result, extra) {
     const suffix = `${extra || ''}💳 Списано: ${result.cost} кр. | Остаток: ${result.balance} кр.`;
@@ -618,6 +627,8 @@ async function startBot(app) {
     } catch (e) {
         console.error('❌ Критическая ошибка инициализации БД:', e.message);
     }
+    try { db.startGenRefundRecovery(); }
+    catch (e) { console.error('gen_charge recovery start'); }
     await catalog.load(db);
 
     try {
@@ -1257,7 +1268,13 @@ async function startBot(app) {
             if (videoTimer) clearInterval(videoTimer);
             videoTimer = null;
             try { await ctx.deleteMessage(waitMessage.message_id); } catch (e) {}
-            await sendResult(ctx, result, notes.length ? notes.join(' | ') + ' | ' : '');
+            try {
+                await sendResult(ctx, result, notes.length ? notes.join(' | ') + ' | ' : '');
+            } catch (error) {
+                console.error('gen delivery');
+                try { await ctx.reply(deliveryMissedText(result)); } catch (err) {}
+            }
+            return;
         } catch (error) {
             videoLive = false;
             if (videoTimer) clearInterval(videoTimer);
@@ -1565,4 +1582,4 @@ async function startBot(app) {
     process.once('SIGTERM', () => bot.stop('SIGTERM'));
 }
 
-module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite };
+module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite, deliveryMissedText };
