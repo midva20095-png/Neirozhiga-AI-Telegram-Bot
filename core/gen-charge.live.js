@@ -5,8 +5,10 @@ function localChargeUrl(value) {
         const parsed = new URL(String(value || ''));
         const protocol = parsed.protocol;
         const host = parsed.hostname;
+        const name = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
         return (protocol === 'postgres:' || protocol === 'postgresql:')
-            && (host === 'localhost' || host === '127.0.0.1');
+            && (host === 'localhost' || host === '127.0.0.1')
+            && name === 'gen_charge_test';
     } catch (error) {
         return false;
     }
@@ -14,7 +16,7 @@ function localChargeUrl(value) {
 
 const url = process.env.GEN_CHARGE_DATABASE_URL || '';
 if (!localChargeUrl(url)) {
-    console.error('Нужен локальный GEN_CHARGE_DATABASE_URL. Боевой адрес не принимается.');
+    console.error('Нужен локальный GEN_CHARGE_DATABASE_URL на базу gen_charge_test. Боевой адрес не принимается.');
     process.exit(1);
 }
 process.env.DATABASE_URL = url;
@@ -187,17 +189,26 @@ async function assertPoolIdle() {
 
 async function main() {
     const probe = await db.pool.connect();
+    let addr = '';
+    let name = '';
     try {
         const seen = await probe.query('SELECT inet_server_addr()::text AS addr, current_database() AS name');
-        const addr = String(seen.rows[0] && seen.rows[0].addr || '').split('/')[0];
-        if (addr !== '127.0.0.1' && addr !== '::1') {
-            console.error('Отказ: сервер базы не локальный', addr || 'пусто');
-            process.exit(1);
-        }
-        console.log('ok адрес базы локальный', addr, seen.rows[0].name);
+        addr = String(seen.rows[0] && seen.rows[0].addr || '').split('/')[0];
+        name = String(seen.rows[0] && seen.rows[0].name || '');
     } finally {
         probe.release();
     }
+    if (addr !== '127.0.0.1' && addr !== '::1') {
+        console.error('Отказ: сервер базы не локальный', addr || 'пусто');
+        await db.pool.end();
+        process.exit(1);
+    }
+    if (name !== 'gen_charge_test') {
+        console.error('Отказ: база не gen_charge_test', name || 'пусто');
+        await db.pool.end();
+        process.exit(1);
+    }
+    console.log('ok адрес базы локальный', addr, name);
     await db.initDB();
     await db.pool.query('DELETE FROM gen_charge');
     await db.pool.query('DELETE FROM history WHERE user_id >= 910000 AND user_id < 910100');
@@ -628,6 +639,133 @@ async function main() {
             limit();
             db.clearGenMarks();
         }
+    });
+
+    await check('курсор различает возвраты внутри одной миллисекунды', async () => {
+        await setBalance(910092, 100);
+        await setBalance(910093, 40);
+        const ids = [];
+        for (let n = 0; n < 20; n++) {
+            const id = uuid(400 + n);
+            ids.push(id);
+            await db.beginGenCharge({ id, userId: '910092', amount: 1, reason: 'Генерация · Модель' });
+            await db.markGenRefundDue(id);
+        }
+        const good = uuid(430);
+        await db.beginGenCharge({ id: good, userId: '910093', amount: 10, reason: 'Генерация · Модель' });
+        await db.markGenRefundDue(good);
+        const stamp = (n) => `2099-06-01 00:00:00.${String(n).padStart(6, '0')}+00`;
+        for (let n = 0; n < ids.length; n++) {
+            await db.pool.query(
+                'UPDATE gen_charge SET created_at = $2::timestamptz WHERE id = $1',
+                [ids[n], stamp(n + 1)]
+            );
+        }
+        await db.pool.query(
+            'UPDATE gen_charge SET created_at = $2::timestamptz WHERE id = $1',
+            [good, stamp(21)]
+        );
+        const stored = await db.pool.query('SELECT created_at::text AS at FROM gen_charge WHERE id = $1', [ids[19]]);
+        assert.match(stored.rows[0].at, /\.00002(\+|$)/);
+        const round = await db.pool.query(
+            'SELECT ($1::timestamptz = $2::timestamptz) AS same',
+            [stored.rows[0].at, stamp(20)]
+        );
+        assert.equal(round.rows[0].same, true);
+        await db.pool.query('DELETE FROM users WHERE user_id = 910092');
+        const pending = await db.pool.query(`SELECT count(*)::int AS n FROM gen_charge WHERE status = 'refund_due'`);
+        const passes = Math.ceil(Number(pending.rows[0].n) / 20) + 3;
+        let refunded = false;
+        for (let pass = 0; pass < passes; pass++) {
+            const rows = await db.recoverGenRefunds(50);
+            assert.ok(rows.length <= 20, String(rows.length));
+            if ((await statusOf(good)).status === 'refunded') {
+                refunded = true;
+                break;
+            }
+        }
+        assert.equal(refunded, true);
+        assert.equal(await balanceOf(910093), 40);
+        const repeat = await db.refundGenCharge(good);
+        assert.equal(repeat.already, true);
+        assert.equal(await balanceOf(910093), 40);
+        for (const id of ids) assert.equal((await statusOf(id)).status, 'refund_due');
+    });
+
+    await check('чужая фиксация того же UUID не даёт created дважды', async () => {
+        await setBalance(910094, 100);
+        const id = uuid(440);
+        const connect = db.pool.connect.bind(db.pool);
+        let failUpdate = true;
+        let hookRollback = true;
+        let secondResult = null;
+        const wrap = (client) => {
+            const query = client.query.bind(client);
+            client.query = function (sql, params, cb) {
+                const raw = typeof sql === 'string' ? sql : (sql && sql.text) || '';
+                const text = String(raw).replace(/\s+/g, ' ').trim();
+                const callback = typeof params === 'function' ? params : (typeof cb === 'function' ? cb : null);
+                if (failUpdate && text.startsWith('UPDATE users') && text.includes('balance -')) {
+                    failUpdate = false;
+                    const error = new Error('rollback after insert');
+                    error.code = '40001';
+                    if (callback) {
+                        process.nextTick(() => callback(error));
+                        return undefined;
+                    }
+                    return Promise.reject(error);
+                }
+                if (hookRollback && text === 'ROLLBACK') {
+                    hookRollback = false;
+                    const second = () => db.beginGenCharge({
+                        id,
+                        userId: '910094',
+                        amount: 15,
+                        reason: 'Генерация · Модель'
+                    }).then((row) => {
+                        secondResult = row;
+                        return row;
+                    });
+                    if (callback) {
+                        return query(sql, params, (err) => {
+                            if (err) return callback(err);
+                            second().then(() => callback(null, { rowCount: 0 }), callback);
+                        });
+                    }
+                    return query(sql).then(() => second()).then(() => ({ rowCount: 0 }));
+                }
+                return query(sql, params, cb);
+            };
+            return client;
+        };
+        db.pool.connect = function (cb) {
+            if (typeof cb === 'function') {
+                return connect((err, client, done) => {
+                    if (err) return cb(err);
+                    cb(null, wrap(client), done);
+                });
+            }
+            return Promise.resolve(connect()).then(wrap);
+        };
+        let first;
+        try {
+            first = await db.beginGenCharge({ id, userId: '910094', amount: 15, reason: 'Генерация · Модель' });
+        } finally {
+            db.pool.connect = connect;
+        }
+        const winner = await db.pool.query(
+            `SELECT count(*)::int AS n FROM history WHERE user_id = $1 AND delta < 0`,
+            ['910094']
+        );
+        assert.equal(secondResult && secondResult.created, true);
+        assert.equal(first.created, false);
+        assert.equal(Boolean(first.created && secondResult.created), false);
+        assert.equal(await balanceOf(910094), 85);
+        assert.equal(winner.rows[0].n, 1);
+        assert.equal((await statusOf(id)).status, 'open');
+        const owned = await db.beginGenCharge({ id, userId: '910094', amount: 15, reason: 'Генерация · Модель' });
+        assert.equal(owned.created, false);
+        assert.equal(await balanceOf(910094), 85);
     });
 
     console.log('LIVE passed');

@@ -1775,7 +1775,8 @@ function sameCharge(row, userId, amount, reason) {
 
 async function lookupCharge(id) {
   const res = await pool.query(
-    `SELECT id::text AS id, user_id::text AS user_id, amount, reason, status
+    `SELECT id::text AS id, user_id::text AS user_id, amount, reason, status,
+            xmin::text AS txid
      FROM gen_charge WHERE id = $1`,
     [id]
   );
@@ -1816,7 +1817,7 @@ async function connectCharge(stage, id, amount) {
   }
 }
 
-async function confirmBegin(id, userId, amount, reason, inserted) {
+async function confirmBegin(id, userId, amount, reason, inserted, txid) {
   let row = null;
   try {
     row = await lookupCharge(id);
@@ -1839,7 +1840,8 @@ async function confirmBegin(id, userId, amount, reason, inserted) {
     logCharge('begin-balance', id, amount, error);
     return { ok: false, code: 'uncertain', status: row.status };
   }
-  if (inserted && row.status === 'open') {
+  const owns = Boolean(txid) && String(row.txid) === String(txid);
+  if (inserted && owns && row.status === 'open') {
     return { ok: true, created: true, status: 'open', balance, recovered: true };
   }
   return { ok: true, created: false, status: row.status, balance };
@@ -1860,11 +1862,14 @@ async function beginGenCharge({ id, userId, amount, reason }) {
   const client = await connectCharge('begin-connect', charge, sum);
   if (!client) return { ok: false, code: 'uncertain' };
   let inserted = false;
+  let txid = null;
   let finished = false;
   let broken = null;
   let pending = null;
   try {
     await client.query('BEGIN');
+    const current = await client.query('SELECT pg_current_xact_id()::text AS tx');
+    txid = current.rows[0] && current.rows[0].tx;
     const ins = await client.query(
       `INSERT INTO gen_charge (id, user_id, amount, reason, status)
        VALUES ($1, $2, $3, $4, 'open')
@@ -1919,7 +1924,7 @@ async function beginGenCharge({ id, userId, amount, reason }) {
   } finally {
     releaseChargeClient(client, broken);
   }
-  if (!pending || pending.confirm) return confirmBegin(charge, uid, sum, why, inserted);
+  if (!pending || pending.confirm) return confirmBegin(charge, uid, sum, why, inserted, txid);
   if (pending.readBalance) {
     try {
       pending.balance = await userBalance(uid);
@@ -2107,7 +2112,7 @@ async function listRefundDue(limit) {
   const afterAt = refundScan ? refundScan.at : null;
   const afterId = refundScan ? refundScan.id : null;
   const first = await pool.query(
-    `SELECT id::text AS id, amount, created_at
+    `SELECT id::text AS id, amount, created_at::text AS cursor_at
      FROM gen_charge
      WHERE status = 'refund_due'
        AND ($2::timestamptz IS NULL OR (created_at, id) > ($2::timestamptz, $3::uuid))
@@ -2124,7 +2129,7 @@ async function listRefundDue(limit) {
       params.push(rows.map(row => row.id));
     }
     const rest = await pool.query(
-      `SELECT id::text AS id, amount, created_at
+      `SELECT id::text AS id, amount, created_at::text AS cursor_at
        FROM gen_charge
        WHERE status = 'refund_due'
          AND (created_at, id) <= ($2::timestamptz, $3::uuid)
@@ -2140,7 +2145,7 @@ async function listRefundDue(limit) {
     return [];
   }
   const last = rows[rows.length - 1];
-  refundScan = { at: last.created_at, id: last.id };
+  refundScan = { at: last.cursor_at, id: last.id };
   return rows.map(row => ({ id: row.id, amount: Number(row.amount) }));
 }
 

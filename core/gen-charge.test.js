@@ -541,5 +541,29 @@ test('интеграционный скрипт не принимает боев
         const result = run(url);
         assert.equal(result.status, 1, url || 'пусто');
         assert.match(result.stderr || '', /локальн/);
+        assert.match(result.stderr || '', /gen_charge_test/);
+    }
+});
+
+test('интеграционный скрипт не принимает чужое имя базы', () => {
+    const run = (url) => spawnSync(process.execPath, ['core/gen-charge.live.js'], {
+        cwd: path.join(__dirname, '..'),
+        env: Object.assign({}, process.env, {
+            GEN_CHARGE_DATABASE_URL: url,
+            DATABASE_URL: 'postgres://user:secret@localhost:5432/postgres'
+        }),
+        encoding: 'utf8',
+        timeout: 3000
+    });
+    const samples = [
+        'postgres://user:secret@localhost:5432/postgres',
+        'postgres://user:secret@127.0.0.1:5432/gen_charge_other',
+        'postgres://user:secret@localhost:5432/gen_charge_test_extra'
+    ];
+    for (const url of samples) {
+        const result = run(url);
+        assert.equal(result.status, 1, url);
+        assert.match(result.stderr || '', /gen_charge_test/);
+        assert.equal(Boolean(result.error && result.error.code === 'ETIMEDOUT'), false);
     }
 });
