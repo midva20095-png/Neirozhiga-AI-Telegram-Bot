@@ -346,13 +346,20 @@ function sunoTextLimit(quality) {
 
 function assertSunoText(prompt, quality) {
     const limit = sunoTextLimit(quality);
-    const length = sunoTextLength(prompt);
+    const raw = String(prompt || '');
+    const length = sunoTextLength(raw);
     if (length > limit) {
         const error = new Error('Текст длиннее лимита: ' + length + ' символов, можно ' + limit + '.');
         error.code = 'user';
         throw error;
     }
-    return String(prompt || '');
+    const meaningful = sunoTextLength(raw.trim());
+    if (meaningful < 3) {
+        const error = new Error('Текст короче лимита: ' + meaningful + ' символов, нужно 3.');
+        error.code = 'user';
+        throw error;
+    }
+    return raw;
 }
 
 module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoMode, sunoTextLength, sunoTextLimit, assertSunoText };
