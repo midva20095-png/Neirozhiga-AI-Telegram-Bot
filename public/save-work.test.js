@@ -113,9 +113,14 @@ test('подпись и подсказка сохранения зависят �
 test('отказ ВК показывает свой текст и возвращает кнопку через 3 секунды', () => {
     const api = require('./save-work');
     const step = api.afterChat('vk_file_rejected');
-    assert.equal(step.status, 'ВК не принял файл. Попробуйте через минуту или нажмите «Сохранить»');
+    assert.equal(step.status, 'Не удалось отправить файл в чат. Вы можете скачать его здесь или попробовать позже.');
     assert.equal(step.state, 'rejected');
-    assert.equal(step.retryMs, 3000);
+    assert.equal(step.chatHot, false);
+    assert.equal(step.retryMs, undefined);
+    const unknown = api.afterChat('vk_send_unknown');
+    assert.equal(unknown.status, 'Отправку в чат подтвердить не удалось. Файл можно скачать здесь.');
+    assert.equal(unknown.status.includes('попробу'), false);
+    assert.equal(unknown.chatHot, false);
     assert.equal(api.afterChat('other'), null);
     const page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
     const fn = page.slice(page.indexOf('async function sendWorkOut('), page.indexOf('function showWorkFull('));

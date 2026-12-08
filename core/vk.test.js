@@ -1336,8 +1336,8 @@ test('большая картинка шаблона для стены оста�
 });
 
 const BOTH_SENT = 'Готово! Обе композиции отправлены.';
-const ONE_KEPT = 'Готово! В чат отправлена 1 из 2 композиций. Обе доступны в разделе \u201eМои работы\u201c.';
-const NONE_KEPT = 'Музыка готова, но ВК не принял файлы. Обе композиции доступны в разделе \u201eМои работы\u201c.';
+const ONE_KEPT = 'В чат пришла часть композиций. Оставшиеся композиции можно прослушать и скачать в разделе \u201eМои работы\u201c.';
+const NONE_KEPT = '🎵 Ваши композиции готовы!\n\nПрослушать и скачать их можно в разделе \u201eМои работы\u201c.';
 
 function musicPair(over) {
     return Object.assign({
@@ -1510,7 +1510,8 @@ test('отказ первой композиции не мешает второ�
         const text = summary(docs.sends);
         assert.equal(text.startsWith(ONE_KEPT), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
-        assert.equal(text.includes('Кнопка «Кабинет»'), true);
+        assert.equal(text.includes('Кнопка «Кабинет»'), false);
+        assert.equal(text.includes('не принял'), false);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
         assert.equal(logs.some(line => line.includes('go=hist') || line.includes('#tk=')), false);
         assert.equal(logs.some(line => line.includes('композиция 1') && line.includes('этап postFile') && line.includes('HTTP 400')), true);
@@ -1594,10 +1595,10 @@ test('неопределённый messages.send не повторяется и 
         assert.equal(docs.stats().upload, 2);
         assert.equal(new Set(docs.sends.map(item => item.random)).size, 3);
         const text = summary(docs.sends);
-        assert.equal(text.includes('Отправку файла в чат подтвердить не удалось.'), true);
+        assert.equal(text.includes('Отправку в чат подтвердить не удалось.'), true);
         assert.equal(text.includes('не принял'), false);
-        assert.equal(text.includes('Сохранено 2 из 2'), true);
-        assert.equal(text.includes('Все доступны'), true);
+        assert.equal(text.includes('попробу'), false);
+        assert.equal(text.includes('\u201eМои работы\u201c'), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
     });
 });
@@ -1607,7 +1608,7 @@ test('подтверждено сохранение только одной ко
         await vk.deliverAudioTracks('music-one', 42, musicPair({ saved: [5, null] }), '230706467');
         const text = summary(docs.sends);
         assert.equal(text.includes('Обе доступны'), false);
-        assert.equal(text.includes('подтверждена 1 композиция'), true);
+        assert.equal(text.includes('Ваше аудио готово'), true);
         assert.equal(text.includes('Списано 30 кр.'), true);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
         const savedLink = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Мои работы').link;
@@ -1619,11 +1620,11 @@ test('неподтверждённое сохранение не обещает 
     await withDocs({ uploads: [400, 400] }, async (docs) => {
         await vk.deliverAudioTracks('music-none', 42, musicPair({ saved: [null, null], workId: null }));
         const text = summary(docs.sends);
-        assert.equal(text, 'Музыка готова, но ВК не принял файлы. Списано 30 кр. Осталось 70.');
+        assert.equal(text, 'Результат сейчас недоступен. Напишите в поддержку. Списано 30 кр. Осталось 70.');
         assert.equal(/мои работы/i.test(text), false);
         assert.equal(/кабинет/i.test(text), false);
         assert.equal(/истори/i.test(text), false);
-        assertCabinet(docs.sends.at(-1).keyboard);
+        assert.equal(keyboardFacts(docs.sends.at(-1).keyboard).labels.includes('Открыть чат поддержки'), true);
     });
 });
 
@@ -1632,7 +1633,8 @@ test('без списка сохранений известен только п�
         await vk.deliverAudioTracks('music-wid', 42, musicPair({ saved: undefined, workId: 9 }));
         const text = summary(docs.sends);
         assert.equal(text.includes('Обе доступны'), false);
-        assert.equal(text.includes('подтверждена 1 композиция'), true);
+        assert.equal(text.includes('Ваши композиции готовы'), false);
+        assert.equal(text.includes('Оставшиеся композиции'), true);
     });
 });
 
@@ -1715,7 +1717,8 @@ test('одиночные фото, видео и озвучка остаются
             gen.run = async () => ({ type: 'audio', buffer: audioSample('tone-id3.mp3'), cost: 100, balance: 5, workId: 6 });
             await vk.runJob('voice-fail-token', 84, 'music-voice-fail', { modelKey: 'qwen3-tts', prompt: 'текст', groupId: '214554778' });
             const text = summary(docs.sends);
-            assert.equal(text.includes('Аудио в чат не вставилось, оно лежит в кабинете на вкладке «История».'), true);
+            assert.equal(text.includes('Ваше аудио готово'), true);
+            assert.equal(text.includes('\u201eМои работы\u201c'), true);
             assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
             assert.equal(text.includes('не принял файлы'), false);
             assert.equal(text.includes('Возврат'), false);
@@ -1736,16 +1739,16 @@ test('одиночные фото, видео и озвучка остаются
                 console.error = prevError;
             }
             const text = summary(docs.sends);
-            assert.equal(text.includes('Отправку файла в чат подтвердить не удалось.'), true);
+            assert.equal(text.includes('Результат сейчас недоступен.'), true);
+            assert.equal(text.includes('поддержку'), true);
             assert.equal(text.includes('лежит'), false);
             assert.equal(text.includes('История'), false);
             assert.equal(text.includes('Возврат'), false);
             assert.equal(text.includes('не принял'), false);
             assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
-            assertCabinet(docs.sends.at(-1).keyboard);
-            const cabinet = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Кабинет').link;
-            assert.equal(cabinet.includes('vk_group_id=230706467'), true);
-            assert.equal(cabinet.includes('goal='), false);
+            const support = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Открыть чат поддержки').link;
+            assert.equal(support.includes('vk_group_id=230706467'), true);
+            assert.equal(support.includes('goal=help'), true);
             const joined = logs.join('\n');
             assert.equal(joined.includes('tk='), false);
             assert.equal(joined.includes('goal=hist'), false);
@@ -1788,9 +1791,9 @@ test('три композиции сообщают число доставлен
         });
         assert.deepEqual(sent, [true, true, false]);
         const text = summary(docs.sends);
-        assert.equal(text.includes('отправлено 2 из 3 композиций'), true);
-        assert.equal(text.includes('Сохранено 3 из 3'), true);
-        assert.equal(text.includes('Все доступны'), true);
+        assert.equal(text.includes('В чат пришла часть композиций.'), true);
+        assert.equal(text.includes('\u201eМои работы\u201c'), true);
+        assert.equal(text.includes('не принял'), false);
         assert.equal(text.includes('Списано 30 кр. Осталось 40.'), true);
         assert.equal(text.includes('не принял'), false);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
@@ -1847,7 +1850,8 @@ test('последовательные запросы доставки не вы
         assert.equal(elapsed < 2100, true);
         assert.equal(elapsed >= 1200, true);
         const text = texts.at(-1) || '';
-        assert.equal(text.includes('не начали'), true);
+        assert.equal(text.includes('Ваши композиции готовы'), true);
+        assert.equal(text.includes('не начали'), false);
         assert.equal(text.includes('не принял файлы'), false);
     } finally {
         axios.post = original;
@@ -1872,7 +1876,7 @@ test('повтор одного буфера не отправляется дв�
     });
     const counted = vk.musicDeliveryText({ cost: 30, balance: 70 }, [false, false], [11, 11]);
     assert.equal(counted.includes('Обе доступны'), false);
-    assert.equal(counted.includes('подтверждена 1 композиция'), true);
+    assert.equal(counted.includes('Ваше аудио готово'), true);
     const pgIds = vk.musicDeliveryText({ cost: 30, balance: 70 }, [false, false], ['15', 16]);
     assert.equal(pgIds.startsWith(NONE_KEPT), true);
 });
@@ -2274,7 +2278,7 @@ test('потерянный ответ messages.send не отправляет т
             }
             throw new Error('unexpected ' + href);
         };
-        assert.equal(await vk.sendToUser(-230706467, Buffer.from('mp4'), 'video/mp4', 'ролик', '515000008'), false);
+        assert.equal(await vk.sendToUser(-230706467, Buffer.from('mp4'), 'video/mp4', 'ролик', '515000008'), 'unknown');
         assert.equal(saves, 1);
         assert.equal(sends, 1);
         assert.equal(docs, 0);

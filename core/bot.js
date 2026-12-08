@@ -585,8 +585,17 @@ function deliveryMissedText(result) {
     const head = paid
         ? 'Генерация выполнена, но отправить результат не удалось. Кредиты списаны.'
         : 'Генерация выполнена, но отправить результат не удалось.';
-    if (confirmedSaves(result)) return `${head} Откройте результат в кабинете.`;
-    return head;
+    if (!confirmedSaves(result)) return head + ' Результат сейчас недоступен. Напишите в поддержку.';
+    const type = result && result.type;
+    const many = Array.isArray(result && result.saved) && result.saved.filter(savedWork).length > 1;
+    const where = type === 'video'
+        ? '🎬 Ваше видео готово! Его можно посмотреть и скачать в разделе „Мои работы“.'
+        : type === 'image'
+            ? '🖼 Ваше изображение готово! Его можно посмотреть и скачать в разделе „Мои работы“.'
+            : many
+                ? '🎵 Ваши композиции готовы!\n\nПрослушать и скачать их можно в разделе „Мои работы“.'
+                : '🎵 Ваше аудио готово! Его можно прослушать и скачать в разделе „Мои работы“.';
+    return `${head} ${where}`;
 }
 
 function deliveryMissedExtra(userId, result) {
