@@ -16,6 +16,7 @@ const promo = require('./promo');
 const pay = require('./pay');
 const videoWait = require('./video-wait');
 const { crumb, hereLine, menuText } = require('./nav');
+const { createTelegramLock, ownPolling } = require('./telegram-lock');
 
 const bot = new Telegraf(process.env.BOT_TOKEN, { handlerTimeout: 16 * 60 * 1000 });
 vk.setTelegramNotify((id, text) => bot.telegram.sendMessage(id, text));
@@ -630,13 +631,6 @@ async function startBot(app) {
     try { db.startGenRefundRecovery(); }
     catch (e) { console.error('gen_charge recovery start'); }
     await catalog.load(db);
-
-    try {
-        await bot.telegram.deleteWebhook({ drop_pending_updates: true });
-        console.log('🧹 Старый вебхук сброшен, запущен Long Polling.');
-    } catch (e) {
-        console.log('ℹ️ Вебхук:', e.message);
-    }
 
     if (app) {
         app.get('/health', (req, res) => res.status(200).send('OK'));
@@ -1576,10 +1570,18 @@ async function startBot(app) {
             }
         }
     }
-    launchBot();
-
-    process.once('SIGINT', () => bot.stop('SIGINT'));
-    process.once('SIGTERM', () => bot.stop('SIGTERM'));
+    const telegramLock = createTelegramLock({
+        connectionString: process.env.DATABASE_URL,
+        stopPolling: async () => {
+            try { await bot.stop('SIGTERM'); } catch (error) {}
+        },
+        onOwn: () => ownPolling(bot.telegram, launchBot)
+    });
+    process.once('SIGINT', () => { telegramLock.shutdown().catch(() => {}); });
+    process.once('SIGTERM', () => { telegramLock.shutdown().catch(() => {}); });
+    telegramLock.hold().catch(error => {
+        console.error('Telegram lock:', error && error.message ? error.message : 'сбой');
+    });
 }
 
 module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite, deliveryMissedText };
