@@ -735,8 +735,10 @@ function launchGoal(hash, search) {
   const sp = new URLSearchParams(String(search || '').replace(/^\?/, ''));
   const tk = hp.get('tk') || sp.get('tk') || '';
   const goal = raw.split('&')[0].split('?')[0];
-  if (goal === 'rate' || goal === 'site' || goal === 'shop' || goal === 'sub' || goal === 'help') return { tk: tk, tab: goal };
-  return { tk: tk, tab: (hp.get('go') || sp.get('go')) === 'help' ? 'help' : '' };
+  if (goal === 'rate' || goal === 'site' || goal === 'shop' || goal === 'sub' || goal === 'help' || goal === 'hist') return { tk: tk, tab: goal };
+  const asked = hp.get('go') || sp.get('go') || '';
+  if (asked === 'help' || asked === 'hist') return { tk: tk, tab: asked };
+  return { tk: tk, tab: '' };
 }
 function detectAuth(){
   const w = tg();
@@ -753,10 +755,11 @@ function detectAuth(){
   if (hp.get('pkg') || sp.get('pkg')) pendingPkg = hp.get('pkg') || sp.get('pkg');
   window.__vkPaid = hp.get('paid') === '1' || sp.get('paid') === '1';
   window.__vkGoal = launch.tab || '';
-  if (sp.get('vk_user_id') && window.__vkGoal !== 'rate' && window.__vkGoal !== 'site' && window.__vkGoal !== 'help') wantMenu = true;
+  if (sp.get('vk_user_id') && window.__vkGoal !== 'rate' && window.__vkGoal !== 'site' && window.__vkGoal !== 'help' && window.__vkGoal !== 'hist') wantMenu = true;
   if (window.__vkGoal === 'rate') { wantMenu = false; tab = 'rate'; }
   if (window.__vkGoal === 'shop') { wantMenu = false; tab = 'shop'; }
   if (window.__vkGoal === 'help') { wantMenu = false; tab = 'help'; }
+  if (window.__vkGoal === 'hist') { wantMenu = false; tab = 'hist'; }
   if (w && w.initDataUnsafe && w.initDataUnsafe.user && w.initDataUnsafe.user.id) userId = w.initDataUnsafe.user.id;
   else if (w && w.initData) userId = parseUser(w.initData);
   else if (token) userId = token.split('.')[0];

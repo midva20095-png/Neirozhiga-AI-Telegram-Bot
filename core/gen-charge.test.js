@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
 const db = require('./db');
 const gen = require('./generate');
 const { userMessage, QUIET_ERROR } = require('./user_message');
@@ -519,6 +520,20 @@ test('ошибка доставки не говорит, что кредиты �
     assert.equal(freeSaved.includes('кабинете'), true);
     const freeLost = deliveryMissedText({ cost: 0, workId: null });
     assert.equal(freeLost, 'Генерация выполнена, но отправить результат не удалось.');
+    const { deliveryMissedExtra, confirmedSaves } = require('./bot');
+    assert.equal(confirmedSaves({ saved: [null, 8] }), true);
+    assert.equal(deliveryMissedText({ cost: 30, saved: [null, 8], workId: null }).includes('кабинете.'), true);
+    assert.equal(confirmedSaves({ saved: [], workId: 9 }), false);
+    assert.equal(deliveryMissedText({ cost: 30, saved: [], workId: 9 }).includes('кабинете.'), false);
+    const extra = deliveryMissedExtra(15, { saved: [null, '8'] });
+    const button = extra.reply_markup.inline_keyboard[0][0];
+    assert.equal(button.text, 'Мои работы');
+    assert.equal(String(button.web_app.url).includes('go=hist'), true);
+    assert.equal(String(button.web_app.url).includes('workId'), false);
+    assert.equal(deliveryMissedExtra(15, { saved: [], workId: 9 }), undefined);
+    const menu = fs.readFileSync(path.join(__dirname, 'bot.js'), 'utf8');
+    const keyboard = menu.slice(menu.indexOf('function mainKeyboard'), menu.indexOf('function shortHelp'));
+    assert.equal(keyboard.includes('go=hist'), false);
 });
 
 test('интеграционный скрипт не принимает боевой адрес', () => {

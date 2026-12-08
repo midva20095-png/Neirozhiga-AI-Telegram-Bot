@@ -67,6 +67,10 @@ function webappUrlFor(userId) {
     return `${baseWebappUrl()}/?v=20#tk=${auth.signUserId(userId)}`;
 }
 
+function worksOpenUrl(userId) {
+    return `${webappUrlFor(userId)}&go=hist`;
+}
+
 function mainKeyboard(userId) {
     return Markup.keyboard([
         [Markup.button.webApp('📱 Кабинет', webappUrlFor(userId))],
@@ -564,13 +568,29 @@ async function createYookassaPayment(amount, description, email, metadata) {
     }
 }
 
+function savedWork(id) {
+    if (typeof id === 'number') return Number.isInteger(id) && id > 0;
+    if (typeof id === 'string' && /^[1-9]\d*$/.test(id)) return true;
+    return false;
+}
+
+function confirmedSaves(result) {
+    if (Array.isArray(result && result.saved)) return result.saved.some(savedWork);
+    return savedWork(result && result.workId);
+}
+
 function deliveryMissedText(result) {
     const paid = Number(result && result.cost) > 0;
     const head = paid
         ? 'Генерация выполнена, но отправить результат не удалось. Кредиты списаны.'
         : 'Генерация выполнена, но отправить результат не удалось.';
-    if (result && result.workId) return `${head} Откройте результат в кабинете.`;
+    if (confirmedSaves(result)) return `${head} Откройте результат в кабинете.`;
     return head;
+}
+
+function deliveryMissedExtra(userId, result) {
+    if (!confirmedSaves(result)) return undefined;
+    return Markup.inlineKeyboard([[Markup.button.webApp('Мои работы', worksOpenUrl(userId))]]);
 }
 
 // Отправка результата генерации в чат.
@@ -1266,7 +1286,11 @@ async function startBot(app) {
                 await sendResult(ctx, result, notes.length ? notes.join(' | ') + ' | ' : '');
             } catch (error) {
                 console.error('gen delivery');
-                try { await ctx.reply(deliveryMissedText(result)); } catch (err) {}
+                try {
+                    const extra = deliveryMissedExtra(ctx.from.id, result);
+                    if (extra) await ctx.reply(deliveryMissedText(result), extra);
+                    else await ctx.reply(deliveryMissedText(result));
+                } catch (err) {}
             }
             return;
         } catch (error) {
@@ -1575,4 +1599,4 @@ async function startBot(app) {
     });
 }
 
-module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite, deliveryMissedText };
+module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite, deliveryMissedText, deliveryMissedExtra, worksOpenUrl, confirmedSaves };

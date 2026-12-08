@@ -345,6 +345,14 @@ test('go=help открывает вкладку помощи и не режет 
     assert.equal(launchGoal('', '?go=help').tab, 'help');
     assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij', '').tab, '');
     assert.equal(launchGoal('#help', '').tab, 'help');
+    assert.equal(launchGoal('#hist', '').tab, 'hist');
+    assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij&go=hist', '').tab, 'hist');
+    assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij&go=hist', '').tk, '15.abcDEF0123456789_-abcdefghij');
+    assert.equal(launchGoal('', '?go=hist').tab, 'hist');
+    assert.equal(launchGoal('#tk=15.abcDEF0123456789_-abcdefghij&go=shop', '').tab, '');
+    assert.equal(launchGoal('#rate', '').tab, 'rate');
+    assert.equal(page.includes("if (window.__vkGoal === 'hist')"), true);
+    assert.equal(page.includes('data-t="hist"'), true);
 });
 
 test('чат поддержки открывается в приложении ВК через #help, страница без кэша', () => {
