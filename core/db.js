@@ -1868,13 +1868,11 @@ async function beginGenCharge({ id, userId, amount, reason }) {
   let pending = null;
   try {
     await client.query('BEGIN');
-    const current = await client.query('SELECT pg_current_xact_id()::text AS tx');
-    txid = current.rows[0] && current.rows[0].tx;
     const ins = await client.query(
       `INSERT INTO gen_charge (id, user_id, amount, reason, status)
        VALUES ($1, $2, $3, $4, 'open')
        ON CONFLICT (id) DO NOTHING
-       RETURNING id`,
+       RETURNING id, xmin::text AS txid`,
       [charge, uid, sum, why]
     );
     if (!ins.rows[0]) {
@@ -1892,6 +1890,7 @@ async function beginGenCharge({ id, userId, amount, reason }) {
       }
     } else {
       inserted = true;
+      txid = ins.rows[0].txid;
       const updated = await client.query(
         `UPDATE users
          SET balance = balance - $1, updated_at = NOW()
