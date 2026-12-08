@@ -21,6 +21,7 @@ const communityGoods = require('../core/community-goods');
 const promo = require('../core/promo');
 const maintenance = require('../core/maintenance');
 const saveWork = require('../public/save-work');
+const works = require('../core/works');
 const supportChat = require('../core/support-chat');
 const broadcastJobs = require('../core/broadcast-jobs');
 const adminCore = require('../public/admin-core');
@@ -314,8 +315,19 @@ async function sendWorkToChatOnce(userId, workId, opts) {
     return outcome.body;
 }
 
+function describeStoredWork(row) {
+    const bytes = row && row.bytes;
+    const audio = bytes ? works.audioFacts(bytes) : null;
+    if (audio) return { mime: audio.mime, ext: audio.ext, filename: audio.filename };
+    const allowed = ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'audio/mpeg'];
+    const mime = allowed.includes(row && row.mime) ? row.mime : 'application/octet-stream';
+    const ext = mime === 'video/mp4' ? 'mp4' : mime === 'audio/mpeg' ? 'mp3' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : mime === 'image/png' ? 'png' : 'bin';
+    return { mime, ext, filename: `neuroyaga.${ext}` };
+}
+
 async function deliverSavedWork(req, row, bot, budgetMs) {
-    const mime = row.mime || 'image/png';
+    const stored = describeStoredWork(row);
+    const mime = stored.mime;
     if (String(req.userId).startsWith('-')) {
         const sent = await vk.sendToUser(req.userId, row.bytes, mime, 'Файл из кабинета.', req.body && req.body.group, budgetMs);
         if (!sent) return { ok: false, code: 'vk_file_rejected', error: VK_FILE_REJECTED };
@@ -326,13 +338,12 @@ async function deliverSavedWork(req, row, bot, budgetMs) {
         error.status = 503;
         throw error;
     }
-    const ext = mime === 'video/mp4' ? 'mp4' : mime === 'audio/mpeg' ? 'mp3' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
-    const file = { source: row.bytes, filename: `neuroyaga.${ext}` };
+    const file = { source: row.bytes, filename: stored.filename };
     if (mime.startsWith('image/') && mime !== 'image/webp' && row.bytes.length <= 9 * 1024 * 1024) {
         await bot.telegram.sendPhoto(req.userId, file);
     } else if (mime === 'video/mp4') {
         await bot.telegram.sendVideo(req.userId, file);
-    } else if (mime === 'audio/mpeg') {
+    } else if (mime === 'audio/mpeg' || mime === 'audio/mp4') {
         await bot.telegram.sendAudio(req.userId, file);
     } else {
         await bot.telegram.sendDocument(req.userId, file);
@@ -1303,9 +1314,9 @@ function startWebApp(options) {
         try {
             const row = await loadWorkBytes(req.userId, req.params.id, () => db.getWork(req.userId, req.params.id));
             if (!row || !row.bytes) return res.status(404).end();
-            const allowed = ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'audio/mpeg'];
-            const mime = allowed.includes(row.mime) ? row.mime : 'application/octet-stream';
-            const ext = mime === 'video/mp4' ? 'mp4' : mime === 'audio/mpeg' ? 'mp3' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+            const stored = describeStoredWork(row);
+            const mime = stored.mime;
+            const ext = stored.ext;
             res.set('Content-Type', mime);
             res.set('Cache-Control', 'private, max-age=86400');
             res.set('X-Content-Type-Options', 'nosniff');
@@ -1355,9 +1366,9 @@ function startWebApp(options) {
             if (await maintenance.isOn()) return res.status(503).end();
             const row = await loadWorkBytes(userId, req.params.id, () => db.getWork(userId, req.params.id));
             if (!row || !row.bytes) return res.status(404).end();
-            const allowed = ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'audio/mpeg'];
-            const mime = allowed.includes(row.mime) ? row.mime : 'application/octet-stream';
-            const ext = mime === 'video/mp4' ? 'mp4' : mime === 'audio/mpeg' ? 'mp3' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+            const stored = describeStoredWork(row);
+            const mime = stored.mime;
+            const ext = stored.ext;
             res.set('Content-Type', mime);
             res.set('Cache-Control', 'private, max-age=600');
             res.set('X-Content-Type-Options', 'nosniff');

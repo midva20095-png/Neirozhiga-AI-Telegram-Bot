@@ -15,6 +15,7 @@ const maintenance = require('./maintenance');
 const promo = require('./promo');
 const pay = require('./pay');
 const videoWait = require('./video-wait');
+const works = require('./works');
 const { crumb, hereLine, menuText } = require('./nav');
 const { createTelegramLock, ownPolling, launchPolling, stopLaunch } = require('./telegram-lock');
 
@@ -593,6 +594,21 @@ function deliveryMissedExtra(userId, result) {
     return Markup.inlineKeyboard([[Markup.button.webApp('Мои работы', worksOpenUrl(userId))]]);
 }
 
+async function sendAudioFile(ctx, buffer, caption) {
+    const facts = works.audioFacts(buffer);
+    const filename = facts ? facts.filename : 'neuroyaga.bin';
+    const file = { source: buffer, filename };
+    if (facts && facts.mime === 'audio/wav') {
+        await ctx.replyWithDocument(file, caption ? { caption } : {});
+        return;
+    }
+    if (facts && (facts.mime === 'audio/mpeg' || facts.mime === 'audio/mp4')) {
+        await ctx.replyWithAudio(file, caption ? { caption } : {});
+        return;
+    }
+    await ctx.replyWithDocument(file, caption ? { caption } : {});
+}
+
 // Отправка результата генерации в чат.
 async function sendResult(ctx, result, extra) {
     const suffix = `${extra || ''}💳 Списано: ${result.cost} кр. | Остаток: ${result.balance} кр.`;
@@ -611,9 +627,9 @@ async function sendResult(ctx, result, extra) {
     } else if (result.buffer && result.type === 'video') {
         await ctx.replyWithVideo({ source: result.buffer }, { caption: `${result.text || ''}\n\n${suffix}` });
     } else if (result.buffer && result.type === 'audio') {
-        await ctx.replyWithAudio({ source: result.buffer }, { caption: `${result.text || ''}\n\n${suffix}` });
+        await sendAudioFile(ctx, result.buffer, `${result.text || ''}\n\n${suffix}`);
         for (const buf of result.extra || []) {
-            try { await ctx.replyWithAudio({ source: buf }); } catch (e) {}
+            try { await sendAudioFile(ctx, buf, ''); } catch (e) {}
         }
     } else {
         const full = `${result.text || 'Готово'}\n\n───────────────\n${suffix}`;

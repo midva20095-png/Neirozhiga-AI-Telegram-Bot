@@ -1,7 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const sharp = require('sharp');
 const vk = require('./vk');
+
+function audioSample(name) {
+    return fs.readFileSync(path.join(__dirname, 'fixtures', name));
+}
+
+function mp3Copy(mark) {
+    const buf = Buffer.from(audioSample('tone-noid3.mp3'));
+    buf[buf.length - 1] = mark;
+    return buf;
+}
 
 test('видео и аудио для чата ВК уходят файлом с верным именем', () => {
     const mp4 = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
@@ -9,10 +21,17 @@ test('видео и аудио для чата ВК уходят файлом с
     assert.equal(video.filename, 'neuroyaga.mp4');
     assert.equal(video.type, 'video/mp4');
     assert.equal(video.title, 'Видео.mp4');
-    const ogg = Buffer.from('OggS');
-    const audio = vk.mediaFile('audio', ogg);
-    assert.equal(audio.filename, 'neuroyaga.ogg');
-    assert.equal(vk.mediaFile('audio', Buffer.from('ID3')).filename, 'neuroyaga.mp3');
+    const ogg = vk.mediaFile('audio', audioSample('tone.ogg'));
+    assert.equal(ogg.filename, 'neuroyaga.ogg');
+    assert.equal(ogg.type, 'audio/ogg');
+    assert.equal(vk.mediaFile('audio', audioSample('tone-id3.mp3')).filename, 'neuroyaga.mp3');
+    assert.equal(vk.mediaFile('audio', audioSample('tone-noid3.mp3')).type, 'audio/mpeg');
+    assert.equal(vk.mediaFile('audio', audioSample('tone.m4a')).filename, 'neuroyaga.m4a');
+    assert.equal(vk.mediaFile('audio', Buffer.from('ID3')), null);
+    const wav = audioSample('tone.wav');
+    assert.equal(vk.mediaFile('audio', wav).filename, 'neuroyaga.wav');
+    assert.equal(vk.mediaFile('audio', wav).type, 'audio/wav');
+    assert.equal(vk.mediaFile('audio', Buffer.from('не звук')), null);
     assert.equal(vk.mediaFile('image', mp4), null);
 });
 
@@ -562,8 +581,8 @@ test('отказ video.save пишется один раз, остальные �
 
         axios.post = async () => ({ data: { error: { error_code: 901, error_msg: 'file failed' } } });
         const before = logs.filter(line => line.includes('файл в чат не ушёл')).length;
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'audio/mpeg', 'звук', '214554778'), false);
-        assert.equal(await vk.sendToUser(-230706467, buffer, 'audio/mpeg', 'звук', '214554778'), false);
+        assert.equal(await vk.sendToUser(-230706467, mp3Copy(21), 'audio/mpeg', 'звук', '214554778'), false);
+        assert.equal(await vk.sendToUser(-230706467, mp3Copy(24), 'audio/mpeg', 'звук', '214554778'), false);
         const chatNotes = logs.filter(line => line.includes('файл в чат не ушёл'));
         assert.equal(chatNotes.length - before, 2);
         assert.match(chatNotes.at(-1), /214554778.*файл в чат не ушёл:.*\[901\] file failed/);
@@ -1156,7 +1175,7 @@ test('e.logged не даёт второй строке и остаётся по�
     delete process.env.VK_GROUP_TOKEN_2;
     try {
         axios.post = async () => ({ data: { error: { error_code: 901, error_msg: 'file failed' } } });
-        assert.equal(await vk.sendToUser(-230706467, Buffer.from('mp3'), 'audio/mpeg', 'звук', '214554778'), false);
+        assert.equal(await vk.sendToUser(-230706467, mp3Copy(22), 'audio/mpeg', 'звук', '214554778'), false);
         const missed = logs.filter(line => line.includes('файл в чат не ушёл'));
         assert.equal(missed.length, 1);
         assert.match(missed[0], /шаг docs.getMessagesUploadServer, \[901\] file failed/);
@@ -1323,8 +1342,8 @@ const NONE_KEPT = 'Музыка готова, но ВК не принял фай
 function musicPair(over) {
     return Object.assign({
         type: 'audio',
-        buffer: Buffer.from([1, 2, 3, 4]),
-        extra: [Buffer.from([5, 6, 7, 8])],
+        buffer: mp3Copy(1),
+        extra: [mp3Copy(2)],
         cost: 30,
         balance: 70,
         saved: [11, 12]
@@ -1684,7 +1703,7 @@ test('одиночные фото, видео и озвучка остаются
         });
         await withDocs({ uploads: ['ok'] }, async (docs) => {
             gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
-            gen.run = async () => ({ type: 'audio', buffer: Buffer.from('ID3voice'), cost: 100, balance: 5, workId: 5 });
+            gen.run = async () => ({ type: 'audio', buffer: audioSample('tone-id3.mp3'), cost: 100, balance: 5, workId: 5 });
             await vk.runJob('voice-token', 83, 'music-voice-user', { modelKey: 'qwen3-tts', prompt: 'текст' });
             const voice = docs.sends.find(item => item.attachment.startsWith('doc'));
             assert.equal(voice.message, 'Готово. Списано 100 кр. Осталось 5.');
@@ -1693,7 +1712,7 @@ test('одиночные фото, видео и озвучка остаются
         });
         await withDocs({ uploads: [400] }, async (docs) => {
             gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
-            gen.run = async () => ({ type: 'audio', buffer: Buffer.from('ID3voice'), cost: 100, balance: 5, workId: 6 });
+            gen.run = async () => ({ type: 'audio', buffer: audioSample('tone-id3.mp3'), cost: 100, balance: 5, workId: 6 });
             await vk.runJob('voice-fail-token', 84, 'music-voice-fail', { modelKey: 'qwen3-tts', prompt: 'текст', groupId: '214554778' });
             const text = summary(docs.sends);
             assert.equal(text.includes('Аудио в чат не вставилось, оно лежит в кабинете на вкладке «История».'), true);
@@ -1711,7 +1730,7 @@ test('одиночные фото, видео и озвучка остаются
             console.error = (line) => { logs.push(String(line)); };
             try {
                 gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
-                gen.run = async () => ({ type: 'audio', buffer: Buffer.from('ID3voice'), cost: 100, balance: 5, saved: [], workId: null });
+                gen.run = async () => ({ type: 'audio', buffer: audioSample('tone-id3.mp3'), cost: 100, balance: 5, saved: [], workId: null });
                 await vk.runJob('voice-miss-token', 85, 'music-voice-miss', { modelKey: 'qwen3-tts', prompt: 'текст', groupId: '230706467' });
             } finally {
                 console.error = prevError;
@@ -1739,8 +1758,8 @@ test('одиночные фото, видео и озвучка остаются
 });
 
 test('пустой буфер не сдвигает идентификатор следующей композиции', async () => {
-    const first = Buffer.from([1, 1, 1]);
-    const third = Buffer.from([3, 3, 3]);
+    const first = mp3Copy(4);
+    const third = mp3Copy(6);
     await withDocs({ uploads: ['ok', 400] }, async (docs) => {
         const sent = await vk.deliverAudioTracks('music-gap', 42, {
             type: 'audio',
@@ -1761,8 +1780,8 @@ test('три композиции сообщают число доставлен
     await withDocs({ uploads: ['ok', 'ok', 400] }, async (docs) => {
         const sent = await vk.deliverAudioTracks('music-three', 42, {
             type: 'audio',
-            buffer: Buffer.from([1]),
-            extra: [Buffer.from([2]), Buffer.from([3])],
+            buffer: mp3Copy(7),
+            extra: [mp3Copy(8), mp3Copy(9)],
             saved: [1, 2, 3],
             cost: 30,
             balance: 40
@@ -1836,7 +1855,7 @@ test('последовательные запросы доставки не вы
 });
 
 test('повтор одного буфера не отправляется дважды и не считается двумя работами', async () => {
-    const same = Buffer.from('same-track');
+    const same = mp3Copy(23);
     await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
         const sent = await vk.deliverAudioTracks('music-same', 42, {
             type: 'audio',
@@ -1941,7 +1960,7 @@ test('runJob после успешного gen.run не возвращает к�
     };
     brat.processRequest = async () => {
         state.provider += 1;
-        return { type: 'audio', buffer: Buffer.from('track-a'), extra: [Buffer.from('track-b')] };
+        return { type: 'audio', buffer: mp3Copy(11), extra: [mp3Copy(12)] };
     };
     try {
         await withDocs({ uploads: [400, 400] }, async (docs) => {

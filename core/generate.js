@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const db = require('./db');
 const catalog = require('./catalog');
 const siteInput = require('./bratukha_input');
+const works = require('./works');
 
 let googlePlugin = null;
 try { googlePlugin = require('../ai_plugins/google_gemini_plugin'); } catch (e) {}
@@ -262,10 +263,14 @@ async function generateForWeb({ userId, prompt, modelKey, fileBuffer, fileBuffer
         const clean = String(out.text || '').split(String(prompt)).join('').trim();
         out.text = clean || 'Готово';
     }
-    const mime = out.type === 'audio' ? 'audio/mpeg' : out.type === 'video' ? 'video/mp4' : 'image/png';
-    if (out.buffer) out.media = `data:${mime};base64,${out.buffer.toString('base64')}`;
+    const heard = out.type === 'audio' ? works.audioMime(out.buffer) : '';
+    const mime = heard || (out.type === 'video' ? 'video/mp4' : out.type === 'audio' ? '' : 'image/png');
+    if (out.buffer && mime) out.media = `data:${mime};base64,${out.buffer.toString('base64')}`;
     if (out.extra && out.extra.length && out.type === 'audio') {
-        out.more = out.extra.filter(Boolean).map(buf => `data:${mime};base64,${buf.toString('base64')}`);
+        out.more = out.extra.filter(Boolean).map(buf => {
+            const part = works.audioMime(buf);
+            return part ? `data:${part};base64,${buf.toString('base64')}` : '';
+        }).filter(Boolean);
     }
     delete out.buffer;
     delete out.extra;
