@@ -39,6 +39,7 @@ async function postJson(axios, key, path, body) {
         return await axios.post(`${API}${path}`, body, {
             headers: headers(key),
             timeout: 90000,
+            maxRedirects: 0,
             validateStatus: () => true
         });
     } catch (e) {
@@ -106,14 +107,7 @@ function failureError(text, fallback) {
 
 async function chat(axios, key, spec, prompt) {
     const built = kie.buildChat(spec, prompt);
-    let res = await postJson(axios, key, built.path, built.body);
-    if (res.status === 400 && built.retry && /max_output_tokens|max_tokens/i.test(errorText(res.data))) {
-        res = await postJson(axios, key, built.path, built.retry);
-    }
-    if (res.status >= 500) {
-        await wait(1500);
-        res = await postJson(axios, key, built.path, built.retry || built.body);
-    }
+    const res = await postJson(axios, key, built.path, built.body);
     if (res.status === 401 || res.status === 403) throw userError('Эта модель пока не подключена.');
     if (res.status >= 400) throw failureError(errorText(res.data), 'Ответ не получился. Кредиты не списаны.');
     const text = kie.textFromResponse(spec.kieChat.style, res.data);
