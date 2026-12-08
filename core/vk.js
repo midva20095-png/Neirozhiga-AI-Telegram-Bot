@@ -1198,7 +1198,15 @@ async function postFile(url, field, file, timeoutMs) {
         maxBodyLength: Infinity,
         maxContentLength: Infinity
     });
-    return readUpload(res.data);
+    try {
+        return readUpload(res.data);
+    } catch (error) {
+        if (error && typeof error === 'object') {
+            error.uploadStatus = Number(res.status) || 200;
+            error.uploadAnswer = true;
+        }
+        throw error;
+    }
 }
 
 async function deliverFile(token, peerId, caption, attachment, deadline) {
@@ -1289,8 +1297,9 @@ function retryUpload(error) {
 
 function uploadNote(error) {
     const status = uploadHttpStatus(error);
-    if (status) return 'HTTP ' + status;
     if (error && error.uploadUnreadable) return 'нечитаемый ответ';
+    if (error && error.uploadAnswer) return 'HTTP ' + (error.uploadStatus || status || 200) + ', ответ не принят';
+    if (status) return 'HTTP ' + status;
     const code = String(error && error.code || '');
     if (code === 'ECONNABORTED' || /timeout/i.test(String(error && error.message || ''))) return 'таймаут';
     if (code) return 'сеть';
@@ -1322,10 +1331,11 @@ function noteFileMiss(token, peerId, step, error) {
     if (error && error.logged) return;
     const parts = ['шаг ' + step];
     const status = uploadHttpStatus(error);
-    if (status) parts.push('HTTP ' + status);
+    if (error && error.uploadUnreadable) parts.push('нечитаемый ответ');
+    else if (error && error.uploadAnswer) parts.push('HTTP ' + (error.uploadStatus || status || 200) + ', ответ не принят');
+    else if (status) parts.push('HTTP ' + status);
     const api = callNote(error);
     if (api) parts.push(api);
-    else if (!status && error && error.uploadUnreadable) parts.push('нечитаемый ответ');
     console.error(missHead(token, peerId) + ': файл в чат не ушёл: ' + parts.join(', '));
     if (error && typeof error === 'object') error.logged = true;
 }
@@ -1978,8 +1988,9 @@ function noteTrack(index, error) {
     const parts = ['композиция ' + (index + 1)];
     if (error.stage) parts.push('этап ' + error.stage);
     const status = uploadHttpStatus(error);
-    if (status) parts.push('HTTP ' + status);
-    else if (error.uploadUnreadable) parts.push('нечитаемый ответ');
+    if (error.uploadUnreadable) parts.push('нечитаемый ответ');
+    else if (error.uploadAnswer) parts.push('HTTP ' + (error.uploadStatus || status || 200) + ', ответ не принят');
+    else if (status) parts.push('HTTP ' + status);
     const api = callNote(error);
     if (api) parts.push(api);
     console.error('ВК: ' + parts.join(', '));
@@ -4117,5 +4128,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };
