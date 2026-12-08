@@ -365,6 +365,8 @@ test('чат поддержки открывается в приложении �
     assert.match(page, /tab = 'help'/);
     assert.match(page, /id="supchat"/);
     assert.match(host, /goal === 'help'/);
+    const bridge = fs.readFileSync(path.join(root, 'public/vk.html'), 'utf8');
+    assert.match(bridge, /goal === 'rate' \|\| goal === 'site' \|\| goal === 'sub' \|\| goal === 'help' \|\| goal === 'hist'/);
     assert.match(server, /Cache-Control', 'no-cache'/);
     assert.match(server, /sendFile\(path\.join\(publicPath, 'index\.html'\)\)/);
 });
