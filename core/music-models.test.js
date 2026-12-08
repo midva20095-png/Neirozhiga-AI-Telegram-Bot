@@ -147,7 +147,7 @@ function supplierVoice(slug) {
     return plugin.BRATUKHA_MODELS.find(item => item.slug === slug) || null;
 }
 
-async function voiceCase(key) {
+async function voiceCase(key, longLength) {
     const voice = model(key);
     assert.equal(voice.site, undefined);
     assert.equal(voice.cost, 100);
@@ -158,22 +158,28 @@ async function voiceCase(key) {
     assert.equal(listed.price, 20);
     assert.equal(listed.unit, '1000 символов');
     const shortText = 'Короткий текст';
-    const short = await capture({ spec: voice, modelKey: voice.key, prompt: shortText });
+    const short = await capture({ spec: voice, modelKey: voice.key, prompt: shortText, aspectRatio: '16:9' });
     assert.equal(short.tool, key);
     assert.deepEqual(short.input, { prompt: shortText, text: shortText });
-    const longText = 'д'.repeat(2500);
+    const longText = 'д'.repeat(longLength);
     const long = await capture({ spec: voice, modelKey: voice.key, prompt: longText });
     assert.equal(long.tool, key);
     assert.equal(long.input.prompt, longText);
     assert.equal(long.input.text, longText);
-    assert.equal(long.input.prompt.length, 2500);
     assert.equal(catalog.quote(voice, {}), 100);
 }
 
 test('qwen3-tts: короткий и длинный текст стоят 100 кредитов', async () => {
-    await voiceCase('qwen3-tts');
+    await voiceCase('qwen3-tts', 2500);
+    const voice = model('qwen3-tts');
+    await capture({ spec: voice, modelKey: voice.key, prompt: 'д'.repeat(5000) });
+    await rejectLong({ spec: voice, modelKey: voice.key, prompt: 'д'.repeat(5001) }, error => error.code === 'user' && error.message.includes('5001') && error.message.includes('5000'));
+    await rejectLong({ spec: voice, modelKey: voice.key, prompt: '' }, error => error.code === 'user' && error.message.includes('Нужен текст'));
 });
 
 test('qwen3-tts-flash: короткий и длинный текст стоят 100 кредитов', async () => {
-    await voiceCase('qwen3-tts-flash');
+    await voiceCase('qwen3-tts-flash', 2000);
+    const voice = model('qwen3-tts-flash');
+    await rejectLong({ spec: voice, modelKey: voice.key, prompt: 'д'.repeat(2001) }, error => error.code === 'user' && error.message.includes('2001') && error.message.includes('2000'));
+    await rejectLong({ spec: voice, modelKey: voice.key, prompt: 'д'.repeat(2500) }, error => error.code === 'user' && error.message.includes('2000'));
 });

@@ -1,6 +1,6 @@
 require('dotenv').config();
 const axios = require('axios');
-const { buildSiteInput, siteModes, collectResultUrls, mediaName, mediaType } = require('../core/bratukha_input');
+const { buildSiteInput, siteModes, collectResultUrls, mediaName, mediaType, assertVoiceText } = require('../core/bratukha_input');
 
 // Берем URL из переменных Railway или ставим рабочий дефолт
 const BRATUKHA_API_URL = process.env.BRATUKHA_API_URL || 'https://bratuha.ru/api/v1';
@@ -317,14 +317,17 @@ async function processRequest(context) {
         throw new Error('⚠️ Для выбранной модели обязательно требуется прикрепить изображение.');
     }
 
+    const voice = toolSlug === 'qwen3-tts' || toolSlug === 'qwen3-tts-flash';
+    if (voice) assertVoiceText(prompt, toolSlug);
     const inputData = {};
     if (prompt) {
         inputData.prompt = prompt;
-        inputData.text = prompt; // Обязательный параметр для TTS
+        inputData.text = prompt;
     }
 
-    // Передаем соотношение сторон во все возможные параметры + дублируем в промпт
-    if (!context.exactPrompt && aspectRatio && aspectRatio !== 'auto') {
+    // Передаем соотношение сторон во все возможные параметры + дублируем в промпт.
+    // Для озвучки text читается целиком, поэтому к нему ничего не добавляется.
+    if (!voice && !context.exactPrompt && aspectRatio && aspectRatio !== 'auto') {
         inputData.aspect_ratio = aspectRatio;
         inputData.ratio = aspectRatio;
         inputData.ar = aspectRatio;
@@ -368,7 +371,7 @@ async function processRequest(context) {
         input: inputData
     };
 
-    console.log(`🚀 [Bratukha Operations] Создание операции: ${toolSlug} ${aspectRatio ? `(формат: ${aspectRatio})` : ''}`);
+    console.log(`🚀 [Bratukha Operations] Создание операции: ${toolSlug} ${!voice && aspectRatio ? `(формат: ${aspectRatio})` : ''}`);
 
     let createRes;
     try {

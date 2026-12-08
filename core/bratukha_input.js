@@ -335,6 +335,27 @@ function sunoTextLength(text) {
     return count;
 }
 
+function voiceTextLimit(key) {
+    return key === 'qwen3-tts-flash' ? 2000 : 5000;
+}
+
+function assertVoiceText(prompt, key) {
+    const raw = String(prompt || '');
+    const length = sunoTextLength(raw);
+    const limit = voiceTextLimit(key);
+    if (length < 1) {
+        const error = new Error('Нужен текст для озвучки.');
+        error.code = 'user';
+        throw error;
+    }
+    if (length > limit) {
+        const error = new Error('Текст длиннее лимита: ' + length + ' символов, можно ' + limit + '.');
+        error.code = 'user';
+        throw error;
+    }
+    return raw;
+}
+
 function sunoMode(quality) {
     if (quality === 'song' || quality === 'instrumental' || quality === 'sounds') return quality;
     return 'song';
@@ -362,4 +383,4 @@ function assertSunoText(prompt, quality) {
     return raw;
 }
 
-module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoMode, sunoTextLength, sunoTextLimit, assertSunoText };
+module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoMode, sunoTextLength, sunoTextLimit, assertSunoText, voiceTextLimit, assertVoiceText };
