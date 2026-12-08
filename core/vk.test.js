@@ -2249,3 +2249,288 @@ test('подтверждённый отказ messages.send отправляет
         restoreEnv(saved);
     }
 });
+function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+const READ_METHODS = new Set(['wall.getComments', 'wall.get']);
+const WRITE_METHODS = ['wall.post', 'wall.edit', 'wall.pin', 'wall.createComment', 'wall.repost'];
+
+function installLessonRead(options) {
+    const axios = require('axios');
+    const db = require('./db');
+    const audit = require('./vk-audit');
+    const originalPost = axios.post;
+    const originalError = console.error;
+    const saved = {
+        VK_GROUP_ID: process.env.VK_GROUP_ID,
+        VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN,
+        VK_GROUP_ID_2: process.env.VK_GROUP_ID_2,
+        VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2,
+        VK_AUDIT_TOKEN: process.env.VK_AUDIT_TOKEN,
+        getSettings: db.getSettings,
+        setSetting: db.setSetting,
+        readerTokens: audit.readerTokens,
+        serviceToken: audit.serviceToken
+    };
+    process.env.VK_GROUP_ID = '214554778';
+    process.env.VK_GROUP_TOKEN = 'club-read-token';
+    process.env.VK_GROUP_ID_2 = '230706467';
+    process.env.VK_GROUP_TOKEN_2 = 'other-community-token';
+    delete process.env.VK_AUDIT_TOKEN;
+    const logs = [];
+    console.error = (...args) => { logs.push(args.join(' ')); };
+    const seen = [];
+    const allowed = new Set(['reader-stub', 'service-stub', 'club-read-token']);
+    audit.readerTokens = () => options.readers || ['reader-stub'];
+    audit.serviceToken = async () => options.service == null ? '' : options.service;
+    db.getSettings = async (keys) => {
+        const key = Array.isArray(keys) ? keys[0] : '';
+        if (key === 'vk_lesson_pin_214554778') return { [key]: { postId: 20527, published: true } };
+        if (key === 'vk_lesson_pin_999000111') return { [key]: { postId: 7, published: true } };
+        return {};
+    };
+    db.setSetting = async () => {};
+    axios.post = async (url, body) => {
+        const href = String(url);
+        const method = href.includes('/method/') ? href.split('/method/')[1] : '';
+        const params = typeof body === 'string' ? new URLSearchParams(body) : null;
+        const token = params ? params.get('access_token') : '';
+        if (token && !allowed.has(token)) throw new Error('лишний ключ чтения');
+        seen.push({ method, token });
+        if (options.fail) return options.fail(method, token);
+        return { data: { response: { items: [] } } };
+    };
+    return {
+        logs,
+        seen,
+        restore() {
+            axios.post = originalPost;
+            console.error = originalError;
+            db.getSettings = saved.getSettings;
+            db.setSetting = saved.setSetting;
+            audit.readerTokens = saved.readerTokens;
+            audit.serviceToken = saved.serviceToken;
+            vk.stopLessonWatch('214554778');
+            vk.stopLessonWatch('999000111');
+            vk.setLessonReadPauseMs(15 * 60 * 1000);
+            if (saved.VK_GROUP_ID == null) delete process.env.VK_GROUP_ID;
+            else process.env.VK_GROUP_ID = saved.VK_GROUP_ID;
+            if (saved.VK_GROUP_TOKEN == null) delete process.env.VK_GROUP_TOKEN;
+            else process.env.VK_GROUP_TOKEN = saved.VK_GROUP_TOKEN;
+            if (saved.VK_GROUP_ID_2 == null) delete process.env.VK_GROUP_ID_2;
+            else process.env.VK_GROUP_ID_2 = saved.VK_GROUP_ID_2;
+            if (saved.VK_GROUP_TOKEN_2 == null) delete process.env.VK_GROUP_TOKEN_2;
+            else process.env.VK_GROUP_TOKEN_2 = saved.VK_GROUP_TOKEN_2;
+            if (saved.VK_AUDIT_TOKEN == null) delete process.env.VK_AUDIT_TOKEN;
+            else process.env.VK_AUDIT_TOKEN = saved.VK_AUDIT_TOKEN;
+        }
+    };
+}
+
+test('постоянный отказ чтения ставит паузу и возобновляет опрос', async () => {
+    let opened = false;
+    const harness = installLessonRead({
+        service: 'service-stub',
+        fail(method) {
+            if (!READ_METHODS.has(method)) return { data: { response: { items: [] } } };
+            if (!opened) return { data: { error: { error_code: 27, error_msg: 'Group authorization failed' } } };
+            return { data: { response: { items: [] } } };
+        }
+    });
+    try {
+        vk.setLessonReadPauseMs(200);
+        vk.watchLessonPin('club-read-token', '214554778', { firstDelayMs: 0, pollMs: 30 });
+        await wait(80);
+        const first = harness.seen.filter(item => item.method === 'wall.getComments').length;
+        assert.equal(first, 3);
+        await wait(40);
+        assert.equal(harness.seen.filter(item => item.method === 'wall.getComments').length, first);
+        const refusal = harness.logs.filter(line => line.includes('Пауза этого метода'));
+        assert.equal(refusal.filter(line => line.includes('wall.getComments')).length, 3);
+        assert.equal(refusal.filter(line => line.includes('метод wall.get,')).length, 3);
+        assert.equal(refusal.some(line => line.includes('метод wall.getComments') && line.includes('тип ключа читатель') && line.includes('код 27')), true);
+        assert.equal(refusal.some(line => line.includes('тип ключа сервисный')), true);
+        assert.equal(refusal.some(line => line.includes('тип ключа сообщество')), true);
+        harness.logs.forEach(line => {
+            assert.equal(line.includes('reader-stub'), false);
+            assert.equal(line.includes('service-stub'), false);
+            assert.equal(line.includes('club-read-token'), false);
+            assert.equal(line.includes('other-community-token'), false);
+        });
+        opened = true;
+        await wait(280);
+        assert.equal(harness.seen.filter(item => item.method === 'wall.getComments').length > first, true);
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
+    } finally {
+        harness.restore();
+    }
+});
+
+test('сетевой сбой чтения не отключает наблюдатель', async () => {
+    let opened = false;
+    const harness = installLessonRead({
+        fail(method) {
+            if (opened || !READ_METHODS.has(method)) return { data: { response: { items: [] } } };
+            const error = new Error('socket hang up');
+            error.code = 'ECONNRESET';
+            throw error;
+        }
+    });
+    try {
+        vk.watchLessonPin('club-read-token', '214554778', { firstDelayMs: 0, pollMs: 40 });
+        await wait(50);
+        const during = harness.seen.filter(item => item.method === 'wall.getComments').length;
+        assert.equal(during >= 2, true);
+        await wait(80);
+        assert.equal(harness.seen.filter(item => item.method === 'wall.getComments').length > during, true);
+        assert.equal(harness.logs.some(line => line.includes('тип сеть') && line.includes('продолжит опрос')), true);
+        harness.logs.forEach(line => {
+            assert.equal(line.includes('reader-stub'), false);
+            assert.equal(line.includes('club-read-token'), false);
+        });
+        opened = true;
+        const mark = harness.seen.length;
+        await wait(80);
+        assert.equal(harness.seen.length > mark, true);
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
+    } finally {
+        harness.restore();
+    }
+});
+
+test('пауза чтения одного ключа не блокирует другой ключ и другое сообщество', async () => {
+    const harness = installLessonRead({
+        fail(method, token) {
+            if (method === 'wall.getComments' && token === 'reader-stub') {
+                return { data: { error: { error_code: 5, error_msg: 'User authorization failed' } } };
+            }
+            return { data: { response: { items: [] } } };
+        }
+    });
+    const lesson = require('./vk-lesson');
+    const prevClub = lesson.isClub;
+    lesson.isClub = (id) => {
+        const clean = String(id || '').replace(/\D/g, '');
+        return clean === '214554778' || clean === '999000111';
+    };
+    try {
+        vk.setLessonReadPauseMs(60000);
+        const first = await vk.loadLessonComments('club-read-token', '214554778');
+        assert.equal(first.postId, 20527);
+        const used = harness.seen.map(item => item.token);
+        assert.equal(used.includes('reader-stub'), true);
+        assert.equal(used.includes('club-read-token'), true);
+        harness.seen.length = 0;
+        await vk.loadLessonComments('club-read-token', '214554778');
+        assert.deepEqual(harness.seen.map(item => item.token), ['club-read-token']);
+        await vk.loadLessonComments('club-read-token', '999000111');
+        assert.equal(harness.seen.some(item => item.token === 'reader-stub'), true);
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
+    } finally {
+        lesson.isClub = prevClub;
+        harness.restore();
+    }
+});
+
+test('отказ комментариев 15 и 27 не останавливает wall.get того же ключа', async () => {
+    const harness = installLessonRead({
+        service: 'service-stub',
+        fail(method, token) {
+            if (method === 'wall.getComments' && token === 'reader-stub') {
+                return { data: { error: { error_code: 15, error_msg: 'Access denied' } } };
+            }
+            if (method === 'wall.getComments' && token === 'club-read-token') {
+                return { data: { error: { error_code: 27, error_msg: 'Group authorization failed' } } };
+            }
+            if (method === 'wall.getComments' && token === 'service-stub') {
+                return { data: { error: { error_code: 15, error_msg: 'Access denied' } } };
+            }
+            if (method === 'wall.get' && token !== 'club-read-token') {
+                const error = new Error('socket hang up');
+                error.code = 'ECONNRESET';
+                throw error;
+            }
+            if (method === 'wall.get') return { data: { response: { items: [{ id: 20527, is_pinned: 1 }] } } };
+            return { data: { response: { items: [] } } };
+        }
+    });
+    try {
+        vk.setLessonReadPauseMs(15 * 60 * 1000);
+        await assert.rejects(() => vk.loadLessonComments('club-read-token', '214554778'));
+        const wall = harness.seen.filter(item => item.method === 'wall.get').map(item => item.token);
+        assert.equal(wall.includes('reader-stub'), true);
+        assert.equal(wall.includes('service-stub'), true);
+        assert.equal(wall.includes('club-read-token'), true);
+        const commentPause = vk.lessonReadPauseLeft('214554778', 'reader-stub', 'wall.getComments');
+        assert.equal(commentPause > 14 * 60 * 1000 && commentPause <= 15 * 60 * 1000, true);
+        assert.equal(vk.lessonReadPauseLeft('214554778', 'reader-stub', 'wall.get'), 0);
+        assert.equal(vk.lessonReadPauseLeft('214554778', 'club-read-token', 'wall.get'), 0);
+        const stored = vk.lessonReadPauseCount();
+        assert.equal(stored, 3);
+        harness.seen.length = 0;
+        for (let i = 0; i < 12; i += 1) await assert.rejects(() => vk.loadLessonComments('club-read-token', '214554778'));
+        assert.equal(vk.lessonReadPauseCount(), stored);
+        assert.equal(harness.seen.some(item => item.method === 'wall.getComments'), false);
+        assert.equal(harness.seen.filter(item => item.method === 'wall.get' && item.token === 'reader-stub').length, 24);
+        assert.equal(harness.seen.filter(item => item.method === 'wall.get' && item.token === 'club-read-token').length, 12);
+        harness.logs.forEach(line => {
+            assert.equal(line.includes('reader-stub'), false);
+            assert.equal(line.includes('service-stub'), false);
+            assert.equal(line.includes('club-read-token'), false);
+        });
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
+        vk.stopLessonWatch('214554778');
+        assert.equal(vk.lessonReadPauseCount(), 0);
+        vk.setLessonReadPauseMs(40);
+        await assert.rejects(() => vk.loadLessonComments('club-read-token', '214554778'));
+        assert.equal(vk.lessonReadPauseCount(), stored);
+        await wait(60);
+        harness.seen.length = 0;
+        await assert.rejects(() => vk.loadLessonComments('club-read-token', '214554778'));
+        assert.equal(harness.seen.some(item => item.method === 'wall.getComments' && item.token === 'reader-stub'), true);
+        assert.equal(vk.lessonReadPauseCount(), stored);
+    } finally {
+        harness.restore();
+    }
+});
+
+test('сетевой сбой не пишет паузу чтения', async () => {
+    const harness = installLessonRead({
+        fail(method) {
+            if (!READ_METHODS.has(method)) return { data: { response: { items: [] } } };
+            const error = new Error('socket hang up');
+            error.code = 'ECONNRESET';
+            throw error;
+        }
+    });
+    try {
+        await assert.rejects(() => vk.loadLessonComments('club-read-token', '214554778'));
+        assert.equal(vk.lessonReadPauseCount(), 0);
+        assert.equal(harness.seen.some(item => item.method === 'wall.get'), true);
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
+    } finally {
+        harness.restore();
+    }
+});
+
+test('наблюдатель держит один таймер и останавливается без хвоста', async () => {
+    const harness = installLessonRead({
+        fail() {
+            return { data: { response: { items: [] } } };
+        }
+    });
+    try {
+        vk.watchLessonPin('club-read-token', '214554778', { firstDelayMs: 50, pollMs: 50 });
+        vk.watchLessonPin('club-read-token', '214554778', { firstDelayMs: 0, pollMs: 10 });
+        assert.equal(vk.lessonWatchTimerCount(), 1);
+        vk.stopLessonWatch('214554778');
+        assert.equal(vk.lessonWatchTimerCount(), 0);
+        const mark = harness.seen.length;
+        await wait(80);
+        assert.equal(harness.seen.length, mark);
+        WRITE_METHODS.forEach(method => assert.equal(harness.seen.some(item => item.method === method), false));
+    } finally {
+        harness.restore();
+    }
+});

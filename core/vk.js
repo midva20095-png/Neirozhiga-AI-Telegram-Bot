@@ -3071,47 +3071,154 @@ async function ensureLessonPin(token, groupId) {
     watchLessonPin(token, groupId);
 }
 
+const LESSON_READ_PAUSE_MS = 15 * 60 * 1000;
+let lessonReadPauseMs = LESSON_READ_PAUSE_MS;
+const lessonTokenPause = new Map();
+
+function setLessonReadPauseMs(ms) {
+    const next = Number(ms);
+    lessonReadPauseMs = Number.isFinite(next) && next >= 0 ? next : LESSON_READ_PAUSE_MS;
+}
+
+function readTokenOf(item) {
+    if (item && typeof item === 'object') return { token: String(item.token || '').trim(), type: String(item.type || 'неизвестный') };
+    return { token: String(item || '').trim(), type: 'неизвестный' };
+}
+
+function tokenPauseKey(groupId, token, method) {
+    return String(groupId || '').replace(/\D/g, '') + '\n' + String(token || '') + '\n' + String(method || '');
+}
+
+function sweepReadPause() {
+    const now = Date.now();
+    for (const [key, until] of lessonTokenPause) {
+        if (until <= now) lessonTokenPause.delete(key);
+    }
+}
+
+function tokenPaused(groupId, token, method) {
+    const key = tokenPauseKey(groupId, token, method);
+    const until = lessonTokenPause.get(key) || 0;
+    if (!until) return false;
+    if (until <= Date.now()) {
+        lessonTokenPause.delete(key);
+        return false;
+    }
+    return true;
+}
+
+function pauseReadToken(groupId, token, method) {
+    sweepReadPause();
+    lessonTokenPause.set(tokenPauseKey(groupId, token, method), Date.now() + lessonReadPauseMs);
+}
+
+function lessonReadPauseCount() {
+    sweepReadPause();
+    return lessonTokenPause.size;
+}
+
+function lessonReadPauseLeft(groupId, token, method) {
+    const until = lessonTokenPause.get(tokenPauseKey(groupId, token, method)) || 0;
+    return Math.max(0, until - Date.now());
+}
+
+function lessonWatchTimerCount() {
+    return lessonWatchTimer.size;
+}
+
+function clearTokenPause(groupId) {
+    const prefix = String(groupId || '').replace(/\D/g, '') + '\n';
+    for (const key of lessonTokenPause.keys()) {
+        if (key.startsWith(prefix)) lessonTokenPause.delete(key);
+    }
+}
+
+function nextTokenPause(groupId, list, method) {
+    let soonest = 0;
+    list.forEach(item => {
+        const until = lessonTokenPause.get(tokenPauseKey(groupId, item.token, method)) || 0;
+        if (until > Date.now() && (!soonest || until < soonest)) soonest = until;
+    });
+    return soonest;
+}
+
+function authReadCode(error) {
+    const code = Number(error && error.code);
+    return code === 5 || code === 15 || code === 27 || code === 28;
+}
+
+function noteReadPause(groupId, error) {
+    const code = Number(error && error.code);
+    const method = error && error.vkMethod ? error.vkMethod : 'wall';
+    const type = error && error.vkTokenType ? error.vkTokenType : 'неизвестный';
+    const stage = error && error.vkStage ? error.vkStage : 'чтение';
+    console.error('ВК ' + groupId + ': этап ' + stage + ', метод ' + method + ', тип ключа ' + type + (code ? ', код ' + code : '') + '. Пауза этого метода.');
+}
+
+function tagReadError(error, method, stage, type) {
+    const tagged = error && typeof error === 'object' ? error : new Error('vk read');
+    tagged.vkMethod = method;
+    tagged.vkStage = stage;
+    tagged.vkTokenType = type;
+    return tagged;
+}
+
 async function commentReadTokens(groupToken) {
     const list = [];
-    const add = value => {
+    const add = (value, type) => {
         const token = String(value || '').trim();
-        if (token && !list.includes(token)) list.push(token);
+        if (!token || list.some(item => item.token === token)) return;
+        list.push({ token, type });
     };
-    audit.readerTokens().forEach(add);
-    try { add(await audit.serviceToken()); } catch (error) {}
-    add(groupToken);
+    audit.readerTokens().forEach(token => add(token, 'читатель'));
+    try { add(await audit.serviceToken(), 'сервисный'); } catch (error) {}
+    add(groupToken, 'сообщество');
     return list;
 }
 
+async function readWithTokens(tokens, groupId, method, stage, attempts) {
+    const list = (Array.isArray(tokens) ? tokens : []).map(readTokenOf).filter(item => item.token);
+    let last = null;
+    for (const item of list) {
+        if (tokenPaused(groupId, item.token, method)) continue;
+        for (const params of attempts) {
+            try {
+                return await call(item.token, method, params);
+            } catch (error) {
+                last = tagReadError(error, method, stage, item.type);
+                if (authReadCode(error)) {
+                    pauseReadToken(groupId, item.token, method);
+                    noteReadPause(groupId, last);
+                    break;
+                }
+            }
+        }
+    }
+    if (list.length && list.every(item => tokenPaused(groupId, item.token, method))) {
+        const error = last && typeof last === 'object' ? last : new Error('vk read paused');
+        error.paused = true;
+        error.until = nextTokenPause(groupId, list, method);
+        throw error;
+    }
+    throw last || new Error(method);
+}
+
 async function readPostComments(tokens, groupId, postId) {
-    const params = {
+    return readWithTokens(tokens, groupId, 'wall.getComments', 'комментарии', [{
         owner_id: String(-Number(groupId)),
         post_id: String(postId),
         count: '30',
         sort: 'desc',
         thread_items_count: '10'
-    };
-    let last = null;
-    for (const item of tokens) {
-        try { return await call(item, 'wall.getComments', params); }
-        catch (error) { last = error; }
-    }
-    throw last || new Error('comments');
+    }]);
 }
 
 async function readCommunityWall(tokens, groupId) {
     const owner = String(-Number(groupId));
-    let last = null;
-    for (const token of tokens) {
-        for (const params of [
-            { owner_id: owner, count: '10', filter: 'owner' },
-            { owner_id: owner, count: '10' }
-        ]) {
-            try { return await call(token, 'wall.get', params); }
-            catch (error) { last = error; }
-        }
-    }
-    throw last || new Error('wall');
+    return readWithTokens(tokens, groupId, 'wall.get', 'стена', [
+        { owner_id: owner, count: '10', filter: 'owner' },
+        { owner_id: owner, count: '10' }
+    ]);
 }
 
 async function rememberPinPost(groupId, postId, saved) {
@@ -3179,27 +3286,52 @@ async function answerFreshLessonComments(token, groupId, postId, pack) {
 }
 
 const lessonWatch = new Set();
+const lessonWatchTimer = new Map();
 let lessonReadFail = 0;
 
-function watchLessonPin(token, groupId) {
+function armLessonWatch(id, fn, ms) {
+    const prev = lessonWatchTimer.get(id);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(fn, Math.max(0, ms));
+    if (timer.unref) timer.unref();
+    lessonWatchTimer.set(id, timer);
+}
+
+function stopLessonWatch(groupId) {
+    const id = String(groupId);
+    const timer = lessonWatchTimer.get(id);
+    if (timer) clearTimeout(timer);
+    lessonWatchTimer.delete(id);
+    lessonWatch.delete(id);
+    clearTokenPause(id);
+}
+
+function watchLessonPin(token, groupId, options) {
     const id = String(groupId);
     if (!lesson.isClub(id) || lessonWatch.has(id)) return;
     lessonWatch.add(id);
+    const poll = options && Number(options.pollMs) > 0 ? Number(options.pollMs) : 20000;
+    const first = options && Number(options.firstDelayMs) >= 0 ? Number(options.firstDelayMs) : 8000;
     const tick = async () => {
+        let wait = poll;
         try {
             const found = await loadLessonComments(token, id);
             if (found && found.postId) await answerFreshLessonComments(token, id, found.postId, found.pack);
         } catch (error) {
-            const now = Date.now();
-            if (now - lessonReadFail > 5 * 60 * 1000) {
-                lessonReadFail = now;
-                const code = Number(error && error.code);
-                console.error(`ВК ${id}: закреп не прочитался${code ? ` (${code})` : ''}.${wallAccessLine(id, code)}`);
+            if (error && error.paused && error.until > Date.now()) {
+                wait = error.until - Date.now();
+            } else if (!authReadCode(error)) {
+                const now = Date.now();
+                if (now - lessonReadFail > 5 * 60 * 1000) {
+                    lessonReadFail = now;
+                    const kind = error && typeof error.code === 'string' && error.code ? 'сеть' : 'чтение';
+                    console.error('ВК ' + id + ': этап закреп, тип ' + kind + '. Наблюдатель продолжит опрос.');
+                }
             }
         }
-        setTimeout(tick, 20000);
+        if (lessonWatch.has(id)) armLessonWatch(id, tick, wait);
     };
-    setTimeout(tick, 8000);
+    armLessonWatch(id, tick, first);
 }
 
 const lessonSent = [];
@@ -3956,5 +4088,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };
