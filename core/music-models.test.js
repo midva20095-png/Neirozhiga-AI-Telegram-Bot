@@ -155,8 +155,9 @@ async function voiceCase(key, longLength) {
     const listed = supplierVoice(key);
     assert.ok(listed);
     assert.equal(listed.slug, voice.key);
-    assert.equal(listed.price, 20);
-    assert.equal(listed.unit, '1000 символов');
+    assert.equal(listed.price, 10);
+    assert.equal(listed.currency, 'RUB');
+    assert.equal(listed.unit, 'начатые 1000 символов');
     const shortText = 'Короткий текст';
     const short = await capture({ spec: voice, modelKey: voice.key, prompt: shortText, aspectRatio: '16:9' });
     assert.equal(short.tool, key);
