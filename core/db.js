@@ -2720,10 +2720,8 @@ const GEN_FAIL_LABEL = {
   refunded: 'возвращено',
   open: 'исход неизвестен'
 };
-const GEN_FAIL_REFUND = 'Возврат · генерация не вышла';
 const GEN_FAIL_FRESH_SECONDS = 15 * 60;
 const GEN_FAIL_NOTE = 'Общесистемный журнал gen_charge. Это не статистика Telegram, ВК или одного сообщества.';
-const GEN_FAIL_HISTORY_NOTE = 'Только причины «Генерация ·», «Шаблон ·» и «ВК ·», от 15 минут до 30 дней и строго раньше первой сохранённой операции gen_charge. Пустая таблица не доказывает, что все списания старые. Первая строка — не записанный момент внедрения, поэтому списание после внедрения, но до неё, может попасть в список. Возврат с тем же клиентом, суммой и причиной «Возврат · генерация не вышла» в течение 24 часов скрывает строку. Совпадение работы — тот же клиент и модель или название шаблона в пределах двух минут; это не доказательство успеха. Переводы, покупки и прочие списания не входят.';
 
 function genFailLimit(value) {
   const n = Number(value);
@@ -2790,68 +2788,6 @@ async function listGenFailures(scope, runner) {
   }));
 }
 
-async function listUnlinkedDebits(scope, runner) {
-  const q = runner || pool;
-  const bounds = await q.query('SELECT MIN(created_at) AS at, COUNT(*)::int AS n FROM gen_charge');
-  const bound = bounds.rows[0];
-  if (!bound || Number(bound.n) === 0 || !bound.at) return [];
-  const params = [genFailLimit(scope && scope.limit), GEN_FAIL_REFUND];
-  let search = '';
-  if (scope && scope.search) {
-    params.push('%' + scope.search.replace(/[\\%_]/g, ch => '\\' + ch) + '%');
-    search = ` AND (h.user_id::text ILIKE $${params.length} ESCAPE '\\' OR h.reason ILIKE $${params.length} ESCAPE '\\')`;
-  }
-  const res = await q.query(
-    `SELECT h.id, h.user_id::text AS user_id, h.delta, h.reason, h.created_at,
-            EXISTS (
-              SELECT 1
-              FROM works w
-              WHERE w.user_id = h.user_id
-                AND w.created_at BETWEEN h.created_at - INTERVAL '2 minutes' AND h.created_at + INTERVAL '2 minutes'
-                AND (
-                  ((h.reason LIKE 'Генерация · %' OR h.reason LIKE 'ВК · %') AND w.model = split_part(h.reason, ' · ', 2))
-                  OR (
-                    h.reason LIKE 'Шаблон · %'
-                    AND EXISTS (
-                      SELECT 1 FROM templates t
-                      WHERE t.id = w.template_id AND t.title = split_part(h.reason, ' · ', 2)
-                    )
-                  )
-                )
-            ) AS work_match
-     FROM history h
-     WHERE h.delta < 0
-       AND h.created_at >= NOW() - INTERVAL '30 days'
-       AND h.created_at <= NOW() - INTERVAL '15 minutes'
-       AND h.created_at < (SELECT MIN(created_at) FROM gen_charge)
-       AND (
-         h.reason LIKE 'Генерация · %'
-         OR h.reason LIKE 'Шаблон · %'
-         OR h.reason LIKE 'ВК · %'
-       )
-       ${search}
-       AND NOT EXISTS (
-         SELECT 1 FROM history r
-         WHERE r.user_id = h.user_id
-           AND r.delta = -h.delta
-           AND r.reason = $2
-           AND r.created_at >= h.created_at
-           AND r.created_at <= h.created_at + INTERVAL '24 hours'
-       )
-     ORDER BY h.created_at DESC, h.id DESC
-     LIMIT $1`,
-    params
-  );
-  return res.rows.map(row => ({
-    historyId: Number(row.id),
-    userId: row.user_id,
-    amount: Math.abs(Number(row.delta)),
-    reason: row.reason,
-    createdAt: row.created_at,
-    link: row.work_match ? 'possible' : 'none'
-  }));
-}
-
 function genFailureRefusal(reason) {
   const known = reason === 'no_community_column' || reason === 'no_platform_column';
   return {
@@ -2859,9 +2795,7 @@ function genFailureRefusal(reason) {
     reason,
     scope: '',
     rows: [],
-    suspicious: [],
-    scopeNote: known ? 'Для этого разреза колонки нет. Общий журнал здесь не показывается.' : 'Параметр не принят. Строки не показаны.',
-    suspiciousNote: ''
+    scopeNote: known ? 'Для этого разреза колонки нет. Общий журнал здесь не показывается.' : 'Параметр не принят. Строки не показаны.'
   };
 }
 
@@ -2869,7 +2803,6 @@ async function adminGenFailures(query, runner) {
   const scope = genFailureScope(query);
   if (!scope.available) return genFailureRefusal(scope.reason);
   const rows = await listGenFailures(scope, runner);
-  const suspicious = await listUnlinkedDebits(scope, runner);
   return {
     available: true,
     scope: 'system',
@@ -2877,9 +2810,7 @@ async function adminGenFailures(query, runner) {
     rows,
     limit: scope.limit,
     offset: scope.offset,
-    openHiddenSeconds: GEN_FAIL_FRESH_SECONDS,
-    suspicious,
-    suspiciousNote: GEN_FAIL_HISTORY_NOTE
+    openHiddenSeconds: GEN_FAIL_FRESH_SECONDS
   };
 }
 

@@ -56,4 +56,5 @@ test('донат оставляет свои карточки, общие ост
     assert.equal(home.includes('paintGenFailures'), false);
     assert.equal(stats.includes('paintGenFailures'), false);
     assert.equal(html.includes("else if (k==='genfail')"), true);
+    assert.equal(html.includes('Старые списания'), false);
 });

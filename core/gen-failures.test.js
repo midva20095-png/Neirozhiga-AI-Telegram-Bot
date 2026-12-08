@@ -49,7 +49,6 @@ test('сбои gen_charge читаются без лишних полей и б�
         await client.query('BEGIN');
         const mark = 'gf-' + Date.now();
         const userId = '880000000123';
-        const otherId = '880000000124';
         const ids = {
             due: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
             back: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -67,79 +66,6 @@ test('сбои gen_charge читаются без лишних полей и б�
                     ($11, $2, 30, $12, 'succeeded', $4)`,
             [ids.due, userId, mark + ' due', sameTime, ids.back, mark + ' back', ids.open, mark + ' open', ids.fresh, mark + ' fresh', ids.done, mark + ' done']
         );
-        const min = await client.query('SELECT MIN(created_at) AS at FROM gen_charge');
-        const oldAt = min.rows[0].at;
-        const generation = await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, -30, 10, $2, $3::timestamptz - interval '20 minutes')
-             RETURNING id, created_at`,
-            [userId, 'Генерация · ' + mark, oldAt]
-        );
-        const transfer = await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, -30, 10, $2, $3::timestamptz - interval '20 minutes')
-             RETURNING id`,
-            [userId, 'Перенос на сайт · ' + mark, oldAt]
-        );
-        const shop = await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, -10, 10, $2, $3::timestamptz - interval '20 minutes')
-             RETURNING id`,
-            [userId, 'Магазин · ' + mark, oldAt]
-        );
-        const tooOld = await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, -30, 10, $2, $3::timestamptz - interval '40 days')
-             RETURNING id`,
-            [userId, 'ВК · ' + mark, oldAt]
-        );
-        const tooFresh = await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, -30, 10, 'Генерация · ' || $2, NOW() - interval '1 minute')
-             RETURNING id`,
-            [userId, mark]
-        );
-        const refundedDebit = await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, -15, 10, $2, $3::timestamptz - interval '25 minutes')
-             RETURNING id, created_at`,
-            [userId, 'Генерация · ' + mark, oldAt]
-        );
-        await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, 15, 40, 'Возврат · генерация не вышла', $2::timestamptz + interval '1 hour')`,
-            [userId, refundedDebit.rows[0].created_at]
-        );
-        await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, 15, 40, 'Возврат · генерация не вышла', $2::timestamptz + interval '1 hour')`,
-            [otherId, generation.rows[0].created_at]
-        );
-        await client.query(
-            `INSERT INTO works (user_id, kind, model, prompt, mime, bytes, created_at)
-             VALUES ($1, 'audio', $2, '', 'audio/mpeg', ''::bytea, $3)`,
-            [userId, mark, generation.rows[0].created_at]
-        );
-        const template = await client.query(
-            `INSERT INTO templates (title, prompt) VALUES ($1, '') RETURNING id`,
-            ['Шаблон ' + mark]
-        );
-        const templateDebit = await client.query(
-            `INSERT INTO history (user_id, delta, balance, reason, created_at)
-             VALUES ($1, -4, 10, $2, $3::timestamptz - interval '30 minutes')
-             RETURNING id, created_at`,
-            [userId, 'Шаблон · Шаблон ' + mark, oldAt]
-        );
-        await client.query(
-            `INSERT INTO works (user_id, kind, model, prompt, mime, bytes, template_id, created_at)
-             VALUES ($1, 'image', 'flash', '', 'image/png', ''::bytea, $2, $3)`,
-            [userId, template.rows[0].id, templateDebit.rows[0].created_at]
-        );
-        const emptyProbe = await client.query(
-            `SELECT 1 AS hit WHERE NOW() < (SELECT MIN(created_at) FROM gen_charge WHERE false)`
-        );
-        assert.equal(emptyProbe.rows.length, 0);
-
         const found = await db.adminGenFailures({ q: mark, limit: 10, platform: 'all' }, client);
         assert.equal(found.available, true);
         assert.equal(found.scope, 'system');
@@ -165,7 +91,8 @@ test('сбои gen_charge читаются без лишних полей и б�
         assert.equal(hidden.available, false);
         assert.equal(hidden.reason, 'no_community_column');
         assert.deepEqual(hidden.rows, []);
-        assert.equal(hidden.suspicious.length, 0);
+        assert.equal('suspicious' in found || 'suspiciousNote' in found, false);
+        assert.equal('suspicious' in hidden, false);
         const platform = await db.adminGenFailures({ platform: 'vk', q: mark }, client);
         assert.equal(platform.available, false);
         assert.equal(platform.reason, 'no_platform_column');
@@ -174,16 +101,6 @@ test('сбои gen_charge читаются без лишних полей и б�
         assert.equal(badPlatform.reason, 'bad_platform');
         const badGroup = await db.adminGenFailures({ group: 'club', q: mark }, client);
         assert.equal(badGroup.reason, 'bad_group');
-        const idsShown = found.suspicious.map(row => row.historyId);
-        assert.equal(idsShown.includes(Number(generation.rows[0].id)), true);
-        assert.equal(idsShown.includes(Number(templateDebit.rows[0].id)), true);
-        [transfer, shop, tooOld, tooFresh, refundedDebit].forEach(row => {
-            assert.equal(idsShown.includes(Number(row.rows[0].id)), false);
-        });
-        assert.equal(found.suspicious.find(row => row.historyId === Number(generation.rows[0].id)).link, 'possible');
-        assert.equal(found.suspicious.find(row => row.historyId === Number(templateDebit.rows[0].id)).link, 'possible');
-        assert.match(found.suspiciousNote, /не доказывает/);
-        assert.match(found.suspiciousNote, /Пустая таблица/);
         const after = await client.query('SELECT status FROM gen_charge WHERE id = $1', [ids.due]);
         assert.equal(after.rows[0].status, 'refund_due');
         assert.equal(JSON.stringify(found).includes('SELECT'), false);
@@ -197,6 +114,12 @@ test('маршрут сбоев требует админа и не отдаёт
     const source = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
     const line = source.split('\n').find(item => item.includes("'/api/admin/gen-failures'"));
     assert.match(line, /requireAdmin/);
+    const dbSource = fs.readFileSync(path.join(__dirname, 'db.js'), 'utf8');
+    const adminHtml = fs.readFileSync(path.join(__dirname, '../public/admin.html'), 'utf8');
+    assert.equal(dbSource.includes('listUnlinkedDebits'), false);
+    assert.equal(adminHtml.includes('Старые списания'), false);
+    const card = adminHtml.slice(adminHtml.indexOf('function genFailureCard'), adminHtml.indexOf('async function paintGenFailures'));
+    ['Вернуть', 'Начислить', 'Списать'].forEach(label => assert.equal(card.includes(label), false));
     const { startWebApp } = require('../ui_modules/webapp_server');
     const token = auth.issueAdminToken('password');
     const app = startWebApp({ listen: false });
@@ -207,6 +130,11 @@ test('маршрут сбоев требует админа и не отдаёт
         assert.equal(denied.status, 401);
         const body = await denied.json();
         assert.deepEqual(body, { error: 'admin_auth_required' });
+        const asUser = await fetch('http://127.0.0.1:' + port + '/api/admin/gen-failures', {
+            headers: { authorization: 'Bearer ' + auth.signUserId(880000000123) }
+        });
+        assert.equal(asUser.status, 401);
+        assert.deepEqual(await asUser.json(), { error: 'admin_auth_required' });
         const allowed = await fetch('http://127.0.0.1:' + port + '/api/admin/gen-failures?group=214554778&platform=all&limit=999999', {
             headers: { authorization: 'Bearer ' + token }
         });

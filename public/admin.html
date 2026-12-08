@@ -895,7 +895,6 @@ function genFailureCard(data) {
     return '<h3>Сбои генерации</h3><p class="note">'+esc((data && data.scopeNote) || 'Для этого разреза колонки нет.')+'</p>';
   }
   const rows = data.rows || [];
-  const odd = data.suspicious || [];
   return '<h3>Сбои генерации</h3><p class="note">'+esc(data.scopeNote || '')+'</p>'+
     '<p class="note">open моложе 15 минут не показывается: генерация может ещё выполняться.</p>'+
     '<form id="genFailForm" class="row">'+
@@ -906,12 +905,7 @@ function genFailureCard(data) {
     rows.map(row => '<tr><td>'+esc(row.id)+'</td><td>'+esc(row.createdAt ? new Date(row.createdAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '')+'</td><td>'+esc(row.userId)+'</td><td>'+esc(row.amount)+'</td><td>'+esc(row.reason)+'</td><td>'+esc(row.statusLabel || row.status)+'</td><td>'+esc(genAge(row.ageSeconds))+'</td></tr>').join('')+
     (rows.length ? '' : '<tr><td colspan="7" class="note">Таких сбоев нет.</td></tr>')+
     '</table>'+
-    '<div class="row"><button type="button" id="genFailPrev" class="ghost">Назад</button><button type="button" id="genFailNext" class="ghost">Дальше</button></div>'+
-    '<h3>Старые списания до gen_charge</h3><p class="note">'+esc(data.suspiciousNote || '')+'</p>'+
-    '<table><tr><th>Запись</th><th>Время</th><th>Клиент</th><th>Сумма</th><th>Причина</th><th>Работа</th></tr>'+
-    odd.map(row => '<tr><td>'+esc(row.historyId)+'</td><td>'+esc(row.createdAt ? new Date(row.createdAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '')+'</td><td>'+esc(row.userId)+'</td><td>'+esc(row.amount)+'</td><td>'+esc(row.reason)+'</td><td>'+(row.link === 'possible' ? 'возможная' : 'нет')+'</td></tr>').join('')+
-    (odd.length ? '' : '<tr><td colspan="6" class="note">Таких записей нет.</td></tr>')+
-    '</table>';
+    '<div class="row"><button type="button" id="genFailPrev" class="ghost">Назад</button><button type="button" id="genFailNext" class="ghost">Дальше</button></div>';
 }
 async function paintGenFailures(host) {
   let box = document.getElementById('gen-failures');
