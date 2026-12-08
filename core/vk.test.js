@@ -1711,6 +1711,7 @@ test('последовательные запросы доставки не вы
     const axios = require('axios');
     const original = axios.post;
     const steps = [];
+    const texts = [];
     const started = Date.now();
     const limit = started + 1500;
     async function pace(config) {
@@ -1732,6 +1733,7 @@ test('последовательные запросы доставки не вы
                 : href.includes('messages.send') ? 'send'
                     : href.includes('upload.example') ? 'upload' : '';
         if (!stage) throw new Error('unexpected ' + href);
+        if (stage === 'send' && !fileSend && params) texts.push(params.get('message') || '');
         if (stage !== 'send' || fileSend) {
             steps.push(stage);
             await pace(config);
@@ -1744,11 +1746,147 @@ test('последовательные запросы доставки не вы
     try {
         const sent = await vk.deliverAudioTracks('music-budget', 42, musicPair({ deliveryDeadline: limit }));
         const elapsed = Date.now() - started;
-        assert.deepEqual(sent, [false, false]);
+        assert.deepEqual(sent, [false, 'skipped']);
         assert.deepEqual(steps, ['url', 'upload', 'save']);
         assert.equal(elapsed < 2100, true);
         assert.equal(elapsed >= 1200, true);
+        const text = texts.at(-1) || '';
+        assert.equal(text.includes('не начали'), true);
+        assert.equal(text.includes('не принял файлы'), false);
     } finally {
         axios.post = original;
+    }
+});
+
+test('повтор одного буфера не отправляется дважды и не считается двумя работами', async () => {
+    const same = Buffer.from('same-track');
+    await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
+        const sent = await vk.deliverAudioTracks('music-same', 42, {
+            type: 'audio',
+            buffer: same,
+            extra: [same],
+            saved: [11, 11],
+            cost: 30,
+            balance: 70
+        });
+        assert.deepEqual(sent, [true]);
+        assert.equal(docs.stats().upload, 1);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 1);
+        assert.equal(summary(docs.sends).includes('2 из 2'), false);
+    });
+    const counted = vk.musicDeliveryText({ cost: 30, balance: 70 }, [false, false], [11, 11]);
+    assert.equal(counted.includes('Обе доступны'), false);
+    assert.equal(counted.includes('подтверждена 1 композиция'), true);
+    const pgIds = vk.musicDeliveryText({ cost: 30, balance: 70 }, [false, false], ['15', 16]);
+    assert.equal(pgIds.startsWith(NONE_KEPT), true);
+});
+
+test('обычное сообщение не дублируется, запасная клавиатура остаётся', async () => {
+    const axios = require('axios');
+    const original = axios.post;
+    const saved = {
+        VK_GROUP_ID: process.env.VK_GROUP_ID,
+        VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN
+    };
+    process.env.VK_GROUP_ID = '214554778';
+    process.env.VK_GROUP_TOKEN = 'menu-token';
+    let mode = 'reset';
+    let sends = 0;
+    axios.post = async (url) => {
+        const href = String(url);
+        if (!href.includes('messages.send')) throw new Error('unexpected ' + href);
+        sends += 1;
+        if (mode === 'reset') {
+            const error = new Error('socket hang up');
+            error.code = 'ECONNRESET';
+            throw error;
+        }
+        if (mode === '911' && sends === 1) return { data: { error: { error_code: 911, error_msg: 'Keyboard format is invalid' } } };
+        return { data: { response: sends } };
+    };
+    try {
+        assert.equal(await vk.notify(-230706467, 'Баланс пополнен', '214554778'), false);
+        assert.equal(sends, 1);
+        mode = '911';
+        sends = 0;
+        assert.equal(await vk.notify(-230706467, 'Баланс пополнен', '214554778'), true);
+        assert.equal(sends > 1, true);
+    } finally {
+        axios.post = original;
+        if (saved.VK_GROUP_ID == null) delete process.env.VK_GROUP_ID;
+        else process.env.VK_GROUP_ID = saved.VK_GROUP_ID;
+        if (saved.VK_GROUP_TOKEN == null) delete process.env.VK_GROUP_TOKEN;
+        else process.env.VK_GROUP_TOKEN = saved.VK_GROUP_TOKEN;
+    }
+});
+
+test('runJob после успешного gen.run не возвращает кредиты при отказе ВК', async () => {
+    const db = require('./db');
+    const brat = require('../ai_plugins/bratukha_plugin');
+    const prev = {
+        getUser: db.getUser,
+        beginGenCharge: db.beginGenCharge,
+        markGenSucceeded: db.markGenSucceeded,
+        scheduleGenMark: db.scheduleGenMark,
+        recordGeneration: db.recordGeneration,
+        setCurrentModel: db.setCurrentModel,
+        saveWork: db.saveWork,
+        refundGenCharge: db.refundGenCharge,
+        markGenRefundDue: db.markGenRefundDue,
+        updateBalance: db.updateBalance,
+        processRequest: brat.processRequest
+    };
+    const state = { provider: 0, charges: 0, refunds: 0, saves: 0, status: '' };
+    db.getUser = async () => ({ blocked: false, balance: 100 });
+    db.beginGenCharge = async () => {
+        state.charges += 1;
+        return { ok: true, created: true, status: 'open', balance: 70 };
+    };
+    db.markGenSucceeded = async () => {
+        state.status = 'succeeded';
+        return { ok: true, status: 'succeeded' };
+    };
+    db.scheduleGenMark = () => {};
+    db.recordGeneration = async () => {};
+    db.setCurrentModel = async () => {};
+    db.updateBalance = async () => 70;
+    db.markGenRefundDue = async () => {
+        state.refunds += 1;
+        return { ok: true, status: 'refund_due' };
+    };
+    db.refundGenCharge = async () => {
+        state.refunds += 1;
+        return { ok: true, status: 'refunded' };
+    };
+    db.saveWork = async () => {
+        state.saves += 1;
+        return state.saves;
+    };
+    brat.processRequest = async () => {
+        state.provider += 1;
+        return { type: 'audio', buffer: Buffer.from('track-a'), extra: [Buffer.from('track-b')] };
+    };
+    try {
+        await withDocs({ uploads: [400, 400] }, async (docs) => {
+            await vk.runJob('refund-token', 90, 'music-refund-user', { modelKey: 'suno', prompt: 'песня', quality: 'song' });
+            assert.equal(summary(docs.sends).startsWith(NONE_KEPT), true);
+        });
+        assert.equal(state.provider, 1);
+        assert.equal(state.charges, 1);
+        assert.equal(state.refunds, 0);
+        assert.equal(state.status, 'succeeded');
+        assert.equal(state.saves, 2);
+    } finally {
+        db.getUser = prev.getUser;
+        db.beginGenCharge = prev.beginGenCharge;
+        db.markGenSucceeded = prev.markGenSucceeded;
+        db.scheduleGenMark = prev.scheduleGenMark;
+        db.recordGeneration = prev.recordGeneration;
+        db.setCurrentModel = prev.setCurrentModel;
+        db.saveWork = prev.saveWork;
+        db.refundGenCharge = prev.refundGenCharge;
+        db.markGenRefundDue = prev.markGenRefundDue;
+        db.updateBalance = prev.updateBalance;
+        brat.processRequest = prev.processRequest;
     }
 });

@@ -1497,7 +1497,15 @@ async function sendDoc(token, peerId, file, caption, title, deadline) {
         let last = null;
         for (let attempt = 1; attempt <= 3; attempt++) {
             const left = limit - Date.now();
-            if (left <= 0) throw stopForDeadline(last);
+            if (left <= 0) {
+                const spent = stopForDeadline(last);
+                if (!last) {
+                    spent.unattempted = true;
+                    console.error(missHead(token, peerId) + ': отправку не начали, истёк срок');
+                    spent.logged = true;
+                }
+                throw spent;
+            }
             step = 'docs.getMessagesUploadServer';
             const server = await call(token, 'docs.getMessagesUploadServer', { peer_id: String(peerId), type: 'doc' }, left);
             const afterUrl = limit - Date.now();
@@ -1830,13 +1838,23 @@ function workSaved(id) {
     return false;
 }
 
+function keptCount(ids) {
+    const seen = new Set();
+    (Array.isArray(ids) ? ids : []).forEach(id => {
+        if (workSaved(id)) seen.add(String(Number(id)));
+    });
+    return seen.size;
+}
+
 function pieceList(result) {
     const buffers = [result && result.buffer].concat(Array.isArray(result && result.extra) ? result.extra : []);
     const listed = Array.isArray(result && result.saved) ? result.saved : null;
     const pieces = [];
+    const seen = new Set();
     for (let i = 0; i < buffers.length; i += 1) {
         const buffer = buffers[i];
-        if (!Buffer.isBuffer(buffer) || buffer.length === 0) continue;
+        if (!Buffer.isBuffer(buffer) || buffer.length === 0 || seen.has(buffer)) continue;
+        seen.add(buffer);
         const id = listed ? listed[i] : (i === 0 ? result && result.workId : null);
         pieces.push({ buffer, id });
     }
@@ -1849,9 +1867,10 @@ function musicDeliveryText(result, sent, ids) {
     if (total < 2) return '';
     const delivered = flags.filter(flag => flag === true).length;
     const unknown = flags.filter(flag => flag === 'unknown').length;
-    const kept = (Array.isArray(ids) ? ids : []).filter(workSaved).length;
+    const skipped = flags.filter(flag => flag === 'skipped').length;
+    const kept = keptCount(ids);
     const charge = chargeSuffix(result);
-    if (total === 2 && unknown === 0) {
+    if (total === 2 && unknown === 0 && skipped === 0) {
         if (delivered === 2) return BOTH_TRACKS_SENT + charge;
         if (delivered === 1 && kept === 2) return ONE_TRACK_KEPT + charge + CABINET_FIND;
         if (delivered === 0 && kept === 2) return NO_TRACK_KEPT + charge + CABINET_FIND;
@@ -1861,18 +1880,29 @@ function musicDeliveryText(result, sent, ids) {
         if (delivered === 1) return 'Готово! В чат отправлена 1 из 2 композиций.' + one + charge;
         return 'Музыка готова, но ВК не принял файлы.' + one + charge;
     }
+    const refused = total - delivered - skipped - unknown;
     let head = 'Музыка готова, но ВК не принял файлы.';
-    if (delivered === total) head = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
+    if (skipped > 0 && unknown === 0 && delivered === 0) {
+        head = refused > 0
+            ? 'Музыка готова. ВК не принял ' + refused + (refused === 1 ? ' композицию.' : ' композиций.')
+            : 'Срок отправки истёк.';
+    }
+    else if (delivered === total) head = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
     else if (unknown > 0 && delivered === 0) head = UNCERTAIN_SEND;
     else if (unknown > 0) head = 'Готово! В чат подтверждена отправка ' + delivered + ' из ' + total + ' композиций.';
     else if (delivered > 0) head = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
     const uncertain = unknown > 0 && head !== UNCERTAIN_SEND ? ' ' + UNCERTAIN_SEND : '';
+    const notStarted = skipped > 0
+        ? (skipped === 1 && total === 2
+            ? ' Отправку второй композиции не начали: истёк срок.'
+            : ' Отправку ' + skipped + ' композиций не начали: истёк срок.')
+        : '';
     let where = '';
     if (kept === total) where = ' Сохранено ' + kept + ' из ' + total + '. Все доступны в разделе ' + WORKS_PLACE + '.';
     else if (kept > 0) where = ' В кабинете подтверждено ' + kept + ' из ' + total + '. Откройте «Кабинет»: вкладка «История», раздел ' + WORKS_PLACE + '.';
     const hint = kept === total && (delivered < total || unknown > 0) ? CABINET_FIND : '';
-    if (delivered === total && unknown === 0) return head + ' Сохранено ' + kept + ' из ' + total + '.' + charge;
-    return head + uncertain + where + charge + hint;
+    if (delivered === total && unknown === 0 && skipped === 0) return head + ' Сохранено ' + kept + ' из ' + total + '.' + charge;
+    return head + uncertain + notStarted + where + charge + hint;
 }
 
 function trackDeadline(result) {
@@ -1884,6 +1914,11 @@ function trackDeadline(result) {
 
 function noteTrack(index, error) {
     if (!error || typeof error !== 'object' || error.trackNoted) return;
+    if (error.unattempted) {
+        console.error('ВК: композиция ' + (index + 1) + ', отправку не начали, истёк срок');
+        error.trackNoted = true;
+        return;
+    }
     const parts = ['композиция ' + (index + 1)];
     if (error.stage) parts.push('этап ' + error.stage);
     const status = uploadHttpStatus(error);
@@ -1896,6 +1931,7 @@ function noteTrack(index, error) {
 }
 
 function trackState(error) {
+    if (error && error.unattempted) return 'skipped';
     if (error && error.stage === 'messages.send' && !error.notStarted && !knownVkCode(error)) return 'unknown';
     return false;
 }
