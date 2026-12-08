@@ -1317,17 +1317,16 @@ async function startBot(app) {
             const t = c.message?.text || c.message?.caption;
             if (t) { prompt = t; break; }
         }
-        const MAX = 3500;
-        if (prompt.length > MAX) {
-            return ctx.reply(`⚠️ Слишком длинный запрос (${prompt.length}). Лимит — ${MAX} символов.`);
-        }
-
         let modelKey = (await db.getCurrentModel(userId)) || catalog.defaultModelKey();
         if (!catalog.getModel(modelKey)) {
             modelKey = catalog.defaultModelKey();
             await db.setCurrentModel(userId, modelKey);
         }
         const model = catalog.getModel(modelKey);
+        const voiceModel = model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash';
+        if (!voiceModel && prompt.length > 3500) {
+            return ctx.reply(`⚠️ Слишком длинный запрос (${prompt.length}). Лимит — 3500 символов.`);
+        }
 
         const fileBuffers = [];
         let audioBuffer = null;

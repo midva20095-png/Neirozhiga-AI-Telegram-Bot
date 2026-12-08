@@ -124,6 +124,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             : catalog.quote(model, { duration, quality, seconds: audioSeconds });
         const why = reason || `Генерация · ${model.name}`;
         if (model.key === 'suno') siteInput.assertSunoText(prompt, siteInput.sunoMode(quality));
+        if (model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash') siteInput.assertVoiceText(prompt, model.key);
         let balance = null;
         let chargeId = null;
         if (cost > 0) {
