@@ -389,6 +389,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   <div id="section-tpl"></div>
   <div id="section-models"></div>
   <div id="section-journal"></div>
+  <div id="section-genfail"></div>
   <div id="section-packages"></div>
   <div id="section-tickets"></div>
   <div id="section-broadcast"></div>
@@ -750,6 +751,7 @@ const TAB_COPY = {
   tickets: ['Поддержка', 'Открытые диалоги и ответы.'],
   broadcast: ['Рассылка', 'Сообщение клиентам этого входа.'],
   journal: ['Журнал', 'События обоих чатов.'],
+  genfail: ['Сбои генерации', 'Общий журнал gen_charge, не статистика одного входа.'],
   settings: ['Настройки', 'Модель по умолчанию и сайт.']
 };
 function paintTopbar(){
@@ -795,7 +797,7 @@ function go(k){
   document.body.classList.toggle('tickets-on', k==='tickets');
   paintTopbar();
   renderTabs();
-  ['home','stats','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings'].forEach(t=>{
+  ['home','stats','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
     const node = document.getElementById('section-'+t);
     if (node) node.style.display = t===k ? 'block' : 'none';
   });
@@ -861,6 +863,7 @@ async function loadSection(k){
     else if (k==='tpl') await loadTpl();
     else if (k==='models') await loadModels();
     else if (k==='journal') await loadJournal();
+    else if (k==='genfail') await loadGenFail();
     else if (k==='packages') await loadPackages();
     else if (k==='tickets') await loadTickets(ticketFilter || 'open');
     else if (k==='broadcast') await renderBroadcast();
@@ -889,11 +892,12 @@ function genAge(seconds) {
 }
 function genFailureCard(data) {
   if (!data || data.available === false) {
-    return '<h3>Сбои генерации</h3><p class="note">'+esc((data && data.suspiciousNote) || 'Для этого разреза колонки нет.')+'</p>';
+    return '<h3>Сбои генерации</h3><p class="note">'+esc((data && data.scopeNote) || 'Для этого разреза колонки нет.')+'</p>';
   }
   const rows = data.rows || [];
   const odd = data.suspicious || [];
-  return '<h3>Сбои генерации</h3>'+
+  return '<h3>Сбои генерации</h3><p class="note">'+esc(data.scopeNote || '')+'</p>'+
+    '<p class="note">open моложе 15 минут не показывается: генерация может ещё выполняться.</p>'+
     '<form id="genFailForm" class="row">'+
     '<input id="genFailQ" placeholder="UUID, клиент или причина">'+
     '<select id="genFailStatus"><option value="">Все сбои</option><option value="refund_due">Возврат ожидается</option><option value="refunded">Возвращено</option><option value="open">Исход неизвестен</option></select>'+
@@ -903,13 +907,13 @@ function genFailureCard(data) {
     (rows.length ? '' : '<tr><td colspan="7" class="note">Таких сбоев нет.</td></tr>')+
     '</table>'+
     '<div class="row"><button type="button" id="genFailPrev" class="ghost">Назад</button><button type="button" id="genFailNext" class="ghost">Дальше</button></div>'+
-    '<h3>Подозрительные до журнала gen_charge</h3><p class="note">'+esc(data.suspiciousNote || '')+'</p>'+
-    '<table><tr><th>Запись</th><th>Время</th><th>Клиент</th><th>Сумма</th><th>Причина</th></tr>'+
-    odd.map(row => '<tr><td>'+esc(row.historyId)+'</td><td>'+esc(row.createdAt ? new Date(row.createdAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '')+'</td><td>'+esc(row.userId)+'</td><td>'+esc(row.amount)+'</td><td>'+esc(row.reason)+'</td></tr>').join('')+
-    (odd.length ? '' : '<tr><td colspan="5" class="note">Таких записей нет.</td></tr>')+
+    '<h3>Старые списания до gen_charge</h3><p class="note">'+esc(data.suspiciousNote || '')+'</p>'+
+    '<table><tr><th>Запись</th><th>Время</th><th>Клиент</th><th>Сумма</th><th>Причина</th><th>Работа</th></tr>'+
+    odd.map(row => '<tr><td>'+esc(row.historyId)+'</td><td>'+esc(row.createdAt ? new Date(row.createdAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '')+'</td><td>'+esc(row.userId)+'</td><td>'+esc(row.amount)+'</td><td>'+esc(row.reason)+'</td><td>'+(row.link === 'possible' ? 'возможная' : 'нет')+'</td></tr>').join('')+
+    (odd.length ? '' : '<tr><td colspan="6" class="note">Таких записей нет.</td></tr>')+
     '</table>';
 }
-async function paintGenFailures(host, group) {
+async function paintGenFailures(host) {
   let box = document.getElementById('gen-failures');
   if (!box) {
     box = document.createElement('div');
@@ -919,7 +923,7 @@ async function paintGenFailures(host, group) {
   }
   box.innerHTML = '<h3>Сбои генерации</h3><p class="note">Смотрю…</p>';
   const params = new URLSearchParams();
-  if (group) params.set('group', String(group));
+  params.set('platform', 'all');
   if (genFailStatus) params.set('status', genFailStatus);
   if (genFailQuery) params.set('q', genFailQuery);
   params.set('limit', '20');
@@ -937,15 +941,20 @@ async function paintGenFailures(host, group) {
       genFailQuery = q ? q.value : '';
       genFailStatus = st ? st.value : '';
       genFailPage = 0;
-      paintGenFailures(host, group);
+      paintGenFailures(host);
     };
     const prev = box.querySelector('#genFailPrev');
     const next = box.querySelector('#genFailNext');
-    if (prev) prev.onclick = () => { if (genFailPage > 0) { genFailPage -= 1; paintGenFailures(host, group); } };
-    if (next) next.onclick = () => { if ((data.rows || []).length === 20) { genFailPage += 1; paintGenFailures(host, group); } };
+    if (prev) prev.onclick = () => { if (genFailPage > 0) { genFailPage -= 1; paintGenFailures(host); } };
+    if (next) next.onclick = () => { if ((data.rows || []).length === 20) { genFailPage += 1; paintGenFailures(host); } };
   } catch (e) {
     box.innerHTML = '<h3>Сбои генерации</h3><p class="bad">'+esc(e.message)+'</p>';
   }
+}
+async function loadGenFail() {
+  const el = document.getElementById('section-genfail');
+  el.innerHTML = '';
+  await paintGenFailures(el);
 }
 async function loadHome(){
   const el = document.getElementById('section-home');
@@ -973,7 +982,6 @@ async function loadHome(){
     '<div class="stat"><div class="n">'+(report.weekPoints||0)+'</div><div class="l">Баллы месяца</div></div>'+
     '<div class="stat"><div class="n">'+(report.weekPeople||0)+'</div><div class="l">Людей в рейтинге</div></div>'+
     '</div></div>';
-  paintGenFailures(el, home.id);
 }
 
 function courseCard(course) {
@@ -2199,7 +2207,6 @@ async function loadStats(){
     el.querySelectorAll('[data-client]').forEach(b => { b.onclick = () => openClientCard(b.getAttribute('data-client')); });
     const csvPays = document.getElementById('csvPays');
     if (csvPays) csvPays.onclick = () => downloadCsv('/api/admin/export/payments?platform='+place+groupQuery(), 'payments.csv');
-    paintGenFailures(el, '');
   }catch(e){ el.innerHTML = failCard(e.message, 'loadStats()'); }
 }
 

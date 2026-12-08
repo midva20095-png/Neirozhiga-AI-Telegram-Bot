@@ -14,6 +14,7 @@
     models: 'Модели',
     packages: 'Пакеты',
     journal: 'Журнал',
+    genfail: 'Сбои генерации',
     settings: 'Настройки',
     assist: 'Кафедра',
     home: 'Обзор',
@@ -25,14 +26,14 @@
     ['Обзор', ['stats']],
     ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
     ['Каталог', ['tpl', 'models', 'packages']],
-    ['Система', ['journal', 'settings']]
+    ['Система', ['journal', 'settings', 'genfail']]
   ];
   const VK_GROUPS = [
     ['Обзор', ['stats']],
     ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
     ['Каталог', ['tpl', 'models', 'packages']],
     ['Кафедра', ['assist']],
-    ['Система', ['journal', 'settings']]
+    ['Система', ['journal', 'settings', 'genfail']]
   ];
   const HOME_GROUPS = [
     ['Обзор', ['home']],

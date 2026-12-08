@@ -432,7 +432,7 @@ async function grantRatingPrizes(pool, { group, period, grants, reasonOf }) {
     return { count, total, skipped, failed, winners };
 }
 
-function startWebApp() {
+function startWebApp(options) {
     const app = express();
     app.use((req, res, next) => {
         const origin = req.headers.origin;
@@ -2874,10 +2874,12 @@ function startWebApp() {
     const passwordWarning = auth.passwordStartupWarning();
     if (passwordWarning) db.note('sys', passwordWarning).catch(() => {});
 
-    const PORT = process.env.PORT || 10000;
-    app.listen(PORT, '0.0.0.0', () => {
-        console.log(`📱 Интерфейс и Мини-приложение запущены на порту ${PORT}`);
-    });
+    if (!options || options.listen !== false) {
+        const PORT = process.env.PORT || 10000;
+        app.listen(PORT, '0.0.0.0', () => {
+            console.log(`📱 Интерфейс и Мини-приложение запущены на порту ${PORT}`);
+        });
+    }
 
     return app;
 }
