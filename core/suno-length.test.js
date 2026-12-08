@@ -67,6 +67,29 @@ test('длина Suno считается по символам Юникода и
         }
     };
     try {
+        for (const prompt of ['', ' ', '   ', 'я', 'яя', '😀', '😀😀', '  я  ']) {
+            await assert.rejects(() => gen.run({
+                userId: '7700190',
+                prompt,
+                model,
+                plugin,
+                quality: 'sounds',
+                charge: 30
+            }), error => error.code === 'user' && gen.userMessage(error) === error.message && error.message.includes('нужно 3'));
+            await assert.rejects(async () => input.buildSiteInput(model, { prompt, quality: 'song' }));
+            await assert.rejects(async () => input.buildSiteInput(model, { prompt, quality: 'instrumental' }));
+            await assert.rejects(async () => input.buildSiteInput(model, { prompt, quality: 'sounds' }));
+        }
+        assert.equal(box.charges.length, 0);
+        assert.equal(calls, 0);
+        const minSong = input.buildSiteInput(model, { prompt: 'яяя', quality: 'song' });
+        assert.equal(minSong.input.prompt_simple, 'яяя');
+        const minSounds = input.buildSiteInput(model, { prompt: '😀😀😀', quality: 'sounds' });
+        assert.equal(minSounds.input.sounds_prompt, '😀😀😀');
+        const padded = input.buildSiteInput(model, { prompt: '  яяя  ', quality: 'instrumental' });
+        assert.equal(padded.input.prompt_simple, '  яяя  ');
+        assert.equal(padded.input.instrumental, 'true');
+
         await assert.rejects(() => gen.run({
             userId: '7700101',
             prompt: 'а'.repeat(3001),
