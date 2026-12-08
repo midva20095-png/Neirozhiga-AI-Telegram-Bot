@@ -3,6 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
+const net = require('net');
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const { Client } = require('pg');
 const { Telegraf } = require('telegraf');
@@ -412,6 +415,10 @@ queued('клиент блокировки включает keepalive и не п�
     assert.equal(options.keepAliveInitialDelayMillis > 0, true);
     assert.equal(options.connectionTimeoutMillis > 0, true);
     assert.equal(options.application_name, APP_NAME);
+    assert.equal(options.ssl, false);
+    const remote = clientOptions('postgres://lock-user:lock-secret@monorail.proxy.rlwy.net:12345/railway');
+    assert.equal(remote.ssl && remote.ssl.rejectUnauthorized, false);
+    assert.equal(Object.prototype.hasOwnProperty.call(remote, 'statement_timeout'), false);
     const lines = [];
     const prev = console.log;
     console.log = (line) => { lines.push(String(line)); };
@@ -438,6 +445,82 @@ queued('клиент блокировки включает keepalive и не п�
         console.log = prev;
         await lock.shutdown();
     }
+});
+
+queued('SIGTERM во время connect не ждёт тайм-аут и не запускает polling', async () => {
+    const sockets = new Set();
+    const server = net.createServer(socket => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+        socket.pause();
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    let started = 0;
+    const lock = createTelegramLock({
+        connectionString: 'postgres://lock-user:lock-secret@127.0.0.1:' + port + '/gen_charge_test',
+        retryMs: 50,
+        onOwn: async () => { started += 1; }
+    });
+    const pending = lock.hold();
+    try {
+        await waitUntil(() => lock.stats().connects >= 1, 2000);
+        const startedAt = Date.now();
+        await lock.shutdown();
+        await pending;
+        assert.equal(Date.now() - startedAt < 1000, true);
+        assert.equal(started, 0);
+        assert.equal(lock.stats().owns, 0);
+        assert.equal(lock.stats().looping, false);
+    } finally {
+        await lock.shutdown();
+        for (const socket of sockets) socket.destroy();
+        await new Promise(resolve => server.close(resolve));
+    }
+});
+
+queuedDb('SIGTERM во время проверки соединения не ждёт полный таймаут SELECT', async () => {
+    const gate = deferred();
+    const lock = createTelegramLock({
+        connectionString: DB_URL,
+        retryMs: 20,
+        watchMs: 15,
+        checkMs: 20000,
+        stopPolling: async () => { gate.resolve(); },
+        onOwn: async () => { await gate.promise; }
+    });
+    try {
+        lock.hold();
+        await waitUntil(() => lock.stats().holding, 2000);
+        await sleep(40);
+        const startedAt = Date.now();
+        await lock.shutdown();
+        assert.equal(Date.now() - startedAt < 1000, true);
+        assert.equal(lock.stats().holding, false);
+        assert.equal(lock.stats().looping, false);
+    } finally {
+        gate.resolve();
+        await lock.shutdown();
+    }
+});
+
+queued('кнопка меню по умолчанию ставится только владельцем, getMe остаётся для кабинета', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'bot.js'), 'utf8');
+    const ownStart = source.indexOf('async function ownTelegram');
+    const lockStart = source.indexOf('const telegramLock');
+    assert.equal(ownStart > 0 && lockStart > ownStart, true);
+    const own = source.slice(ownStart, lockStart);
+    assert.equal(own.includes('setChatMenuButton'), true);
+    assert.equal(own.includes('gate.owns()'), true);
+    const before = source.slice(0, ownStart);
+    assert.equal(before.includes('getMe'), true);
+    assert.equal(before.includes('chat_id: ctx.chat.id'), true);
+    assert.equal(before.includes("baseWebappUrl() + '/?v=20'"), false);
+    assert.equal(own.includes("baseWebappUrl() + '/?v=20'"), true);
+    assert.equal(source.includes('startGenRefundRecovery'), true);
+    const recovery = source.indexOf('startGenRefundRecovery');
+    assert.equal(recovery < ownStart, true);
+    assert.equal(source.includes('process.exit(0)'), true);
 });
 
 function controllableGate() {

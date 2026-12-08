@@ -1536,32 +1536,42 @@ async function startBot(app) {
         return queueAlbum(ctx);
     });
 
+    // Имя бота нужно кабинету и на экземпляре без polling. getMe не запускает получение обновлений.
     try {
         const me = await bot.telegram.getMe();
         if (me && me.username && app) app.locals.botUsername = me.username;
     } catch (e) {}
 
-    try {
-        await bot.telegram.setChatMenuButton({
-            menu_button: { type: 'web_app', text: 'Кабинет', web_app: { url: baseWebappUrl() + '/?v=20' } }
-        });
-        console.log('✅ Кнопка меню Mini App установлена');
-    } catch (e) {
-        console.error('❌ Не удалось поставить кнопку меню:', e.message);
+    async function ownTelegram(gate) {
+        if (!gate.owns()) return;
+        try {
+            await bot.telegram.setChatMenuButton({
+                menu_button: { type: 'web_app', text: 'Кабинет', web_app: { url: baseWebappUrl() + '/?v=20' } }
+            });
+            if (gate.owns()) console.log('✅ Кнопка меню Mini App установлена');
+        } catch (error) {
+            if (!gate.owns()) return;
+            console.error('❌ Не удалось поставить кнопку меню:', error && error.message ? error.message : 'сбой');
+        }
+        if (!gate.owns()) return;
+        await ownPolling(bot.telegram, (gate) => launchPolling(bot, gate), gate);
     }
 
-    // 409 значит, что старый контейнер ещё опрашивает Telegram. Ждём, пока он отпустит бота,
-    // и не роняем веб-сервер: кабинет продолжает работать. Повтор только пока эта сессия
+    // 409 значит, что старый контейнер ещё опрашивает Telegram. Повтор только пока эта сессия
     // держит блокировку. bot.stop() не дожидается конца launch — это делает stopLaunch.
     const telegramLock = createTelegramLock({
         connectionString: process.env.DATABASE_URL,
         stopPolling: () => stopLaunch(bot),
-        onOwn: (gate) => ownPolling(bot.telegram, (gate) => launchPolling(bot, gate), gate)
+        onOwn: ownTelegram
     });
-    process.once('SIGINT', () => { telegramLock.shutdown().catch(() => {}); });
-    process.once('SIGTERM', () => { telegramLock.shutdown().catch(() => {}); });
+    const stopProcess = () => {
+        telegramLock.shutdown().catch(() => {}).finally(() => process.exit(0));
+    };
+    process.once('SIGINT', stopProcess);
+    process.once('SIGTERM', stopProcess);
     telegramLock.hold().catch(error => {
-        console.error('Telegram lock:', error && error.message ? error.message : 'сбой');
+        const message = String(error && error.message ? error.message : 'сбой').replace(/postgres(?:ql)?:\/\/\S+/gi, 'база');
+        console.error('Telegram lock:', message);
     });
 }
 

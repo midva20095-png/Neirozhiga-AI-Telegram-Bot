@@ -41,13 +41,24 @@ function note(events, kind) {
     console.log('Telegram lock: ' + kind);
 }
 
+function localDatabase(connectionString) {
+    const text = String(connectionString || '');
+    try {
+        const host = new URL(text).hostname;
+        return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    } catch (error) {
+        return text.includes('localhost') || text.includes('127.0.0.1');
+    }
+}
+
 function clientOptions(connectionString) {
     return {
         connectionString,
         application_name: APP_NAME,
         keepAlive: true,
         keepAliveInitialDelayMillis: 10000,
-        connectionTimeoutMillis: 5000
+        connectionTimeoutMillis: 5000,
+        ssl: localDatabase(connectionString) ? false : { rejectUnauthorized: false }
     };
 }
 
@@ -152,6 +163,8 @@ function createTelegramLock(options) {
     let stopping = null;
     let onOwnDone = null;
     let shut = null;
+    let loopDone = Promise.resolve();
+    let resolveLoop = null;
     let delay = Math.max(retryMs, minRetryMs);
 
     function stats() {
@@ -218,12 +231,38 @@ function createTelegramLock(options) {
                 ]);
             } catch (error) {
                 markLost(session.gen, session);
-                try { session.client.end(); } catch (err) {}
+                const stream = session.client && session.client.connection && session.client.connection.stream;
+                if (stream && !stream.destroyed) {
+                    try { stream.destroy(); } catch (err) {}
+                }
                 return;
             } finally {
                 if (timer) clearTimeout(timer);
             }
         }
+    }
+
+    function endClient(session) {
+        const client = session && session.client;
+        if (!client) return Promise.resolve();
+        session.client = null;
+        client.removeAllListeners();
+        client.on('error', () => {});
+        if (client.connectionTimeoutHandle) clearTimeout(client.connectionTimeoutHandle);
+        const stream = client.connection && client.connection.stream;
+        if (!stream || stream.destroyed) return Promise.resolve();
+        return new Promise(resolve => {
+            let settled = false;
+            const done = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve();
+            };
+            const timer = setTimeout(done, 500);
+            stream.once('close', done);
+            try { stream.destroy(); } catch (error) { done(); }
+        });
     }
 
     async function shutdown() {
@@ -233,14 +272,16 @@ function createTelegramLock(options) {
         if (session && session.controller && !session.controller.signal.aborted) session.controller.abort();
         wakeSleepers();
         shut = (async () => {
+            const held = Boolean(session && session.holding);
+            if (!held) await endClient(session);
             const done = onOwnDone;
             try {
-                if (stopping || polling || done) await stopOnce();
-                if (done) await done;
+                if (held && (stopping || polling || done)) await stopOnce();
+                if (held && done) await done;
             } catch (error) {}
-            if (session && session.client) {
-                try { await session.client.end(); } catch (error) {}
-            }
+            await endClient(session);
+            if (session) session.holding = false;
+            await loopDone;
         })();
         return shut;
     }
@@ -249,6 +290,7 @@ function createTelegramLock(options) {
         if (looping) return;
         looping = true;
         loops += 1;
+        loopDone = new Promise(resolve => { resolveLoop = resolve; });
         try {
             while (!closing) {
                 if (stopping) await stopping;
@@ -262,6 +304,7 @@ function createTelegramLock(options) {
                     sleep: (ms) => sleep(ms, controller.signal)
                 };
                 let owned = false;
+                let busy = false;
                 try {
                     connects += 1;
                     note(events, 'ожидание');
@@ -271,47 +314,49 @@ function createTelegramLock(options) {
                     await session.client.connect();
                     if (!closing && !session.lost) {
                         session.alive = true;
-                        await session.client.query('SELECT pg_advisory_lock($1::bigint)', [LOCK_KEY]);
+                        const got = await session.client.query('SELECT pg_try_advisory_lock($1::bigint) AS ok', [LOCK_KEY]);
+                        busy = !(got.rows[0] && got.rows[0].ok === true);
                     }
-                    if (!closing && session.alive && !session.lost && current === session) {
-                    session.holding = true;
-                    owned = true;
-                    owns += 1;
-                    delay = Math.max(retryMs, minRetryMs);
-                    note(events, 'захват');
-                    void watch(session);
-                    while (!closing && session.alive && !session.lost && current === session) {
-                        const run = Promise.resolve().then(() => onOwn(gate));
-                        onOwnDone = run;
-                        polling = true;
-                        try {
-                            await run;
-                        } finally {
-                            polling = false;
-                            if (onOwnDone === run) onOwnDone = null;
+                    if (!busy && !closing && session.alive && !session.lost && current === session) {
+                        session.holding = true;
+                        owned = true;
+                        owns += 1;
+                        delay = Math.max(retryMs, minRetryMs);
+                        note(events, 'захват');
+                        void watch(session);
+                        while (!closing && session.alive && !session.lost && current === session) {
+                            const run = Promise.resolve().then(() => onOwn(gate));
+                            onOwnDone = run;
+                            polling = true;
+                            try {
+                                await run;
+                            } finally {
+                                polling = false;
+                                if (onOwnDone === run) onOwnDone = null;
+                            }
+                            if (closing || !session.alive || session.lost || current !== session) break;
+                            await sleep(retryMs, controller.signal);
                         }
-                        if (closing || !session.alive || session.lost || current !== session) break;
-                        await sleep(retryMs, controller.signal);
-                    }
                     }
                 } catch (error) {
                     if (session.holding) markLost(gen, session);
                     else if (!closing) note(events, 'база недоступна');
                 } finally {
+                    const release = owned;
                     session.holding = false;
                     session.alive = false;
                     if (!session.controller.signal.aborted) session.controller.abort();
-                    if (session.client) {
-                        if (owned) note(events, 'освобождение');
-                        try { await session.client.end(); } catch (error) {}
-                    }
+                    if (release) note(events, 'освобождение');
+                    await endClient(session);
                     if (current === session) current = null;
                 }
                 if (closing) break;
-                await sleep(nextDelay(), null);
+                await sleep(busy ? retryMs : nextDelay(), null);
             }
         } finally {
             looping = false;
+            if (resolveLoop) resolveLoop();
+            resolveLoop = null;
         }
     }
 
