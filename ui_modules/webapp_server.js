@@ -1569,8 +1569,8 @@ function startWebApp(options) {
                     photos = (extra.length ? extra : (body.image ? [body.image] : [])).slice(0, templateFields.MAX_PHOTOS);
                     if (tpl.photo && !photos.length) return res.status(400).json({ error: 'Прикрепите фото' });
                 }
-                if (!prompt) prompt = 'Сделай изображение по прикреплённому фото';
                 const templateKind = (catalog.getModel(modelKey, { includeDisabled: true, audience }) || {}).kind;
+                if (!prompt && templateKind !== 'audio') prompt = 'Сделай изображение по прикреплённому фото';
                 if (templateKind !== 'video' && templateKind !== 'audio') prompt = templateFields.withAspect(prompt, aspect);
             } else {
                 photos = listedPhotos.slice();

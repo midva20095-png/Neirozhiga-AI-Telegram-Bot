@@ -341,13 +341,13 @@ function voiceTextLimit(key) {
 
 function assertVoiceText(prompt, key) {
     const raw = String(prompt || '');
-    const length = sunoTextLength(raw);
     const limit = voiceTextLimit(key);
-    if (length < 1) {
+    if (sunoTextLength(raw.trim()) < 1) {
         const error = new Error('Нужен текст для озвучки.');
         error.code = 'user';
         throw error;
     }
+    const length = sunoTextLength(raw);
     if (length > limit) {
         const error = new Error('Текст длиннее лимита: ' + length + ' символов, можно ' + limit + '.');
         error.code = 'user';

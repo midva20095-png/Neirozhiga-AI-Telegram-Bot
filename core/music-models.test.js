@@ -175,6 +175,11 @@ test('qwen3-tts: короткий и длинный текст стоят 100 к
     await capture({ spec: voice, modelKey: voice.key, prompt: 'д'.repeat(5000) });
     await rejectLong({ spec: voice, modelKey: voice.key, prompt: 'д'.repeat(5001) }, error => error.code === 'user' && error.message.includes('5001') && error.message.includes('5000'));
     await rejectLong({ spec: voice, modelKey: voice.key, prompt: '' }, error => error.code === 'user' && error.message.includes('Нужен текст'));
+    await rejectLong({ spec: voice, modelKey: voice.key, prompt: ' \n\t ' }, error => error.code === 'user' && error.message.includes('Нужен текст'));
+    const padded = await capture({ spec: voice, modelKey: voice.key, prompt: '  я, я!  ', aspectRatio: '9:16' });
+    assert.equal(padded.input.text, '  я, я!  ');
+    assert.equal(padded.input.prompt, '  я, я!  ');
+    assert.equal(JSON.stringify(padded.input).includes('aspect'), false);
 });
 
 test('qwen3-tts-flash: короткий и длинный текст стоят 100 кредитов', async () => {
@@ -182,4 +187,7 @@ test('qwen3-tts-flash: короткий и длинный текст стоят 
     const voice = model('qwen3-tts-flash');
     await rejectLong({ spec: voice, modelKey: voice.key, prompt: 'д'.repeat(2001) }, error => error.code === 'user' && error.message.includes('2001') && error.message.includes('2000'));
     await rejectLong({ spec: voice, modelKey: voice.key, prompt: 'д'.repeat(2500) }, error => error.code === 'user' && error.message.includes('2000'));
+    await rejectLong({ spec: voice, modelKey: voice.key, prompt: 'я' + ' '.repeat(2000) }, error => error.code === 'user' && error.message.includes('2001') && error.message.includes('2000'));
+    const edge = await capture({ spec: voice, modelKey: voice.key, prompt: 'я'.repeat(2000) });
+    assert.equal(edge.input.text.length, 2000);
 });
