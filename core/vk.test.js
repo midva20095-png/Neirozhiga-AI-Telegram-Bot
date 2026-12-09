@@ -2218,7 +2218,8 @@ test('ECONNRESET у video.save не включает постоянную бло
                 return { data: { response: { upload_url: 'https://upload.example/video', video_id: 12, owner_id: -515000005 } } };
             }
             if (href.includes('docs.getMessagesUploadServer')) return { data: { response: { upload_url: 'https://upload.example/doc' } } };
-            if (href.includes('upload.example')) return { data: { size: 1 } };
+            if (href.includes('upload.example/video')) return { data: { size: 1 } };
+            if (href.includes('upload.example')) return { data: { file: 'abc' } };
             if (href.includes('docs.save')) return { data: { response: { doc: { id: 12, owner_id: -515000005 } } } };
             if (href.includes('messages.send')) {
                 attachments.push(params ? params.get('attachment') : '');

@@ -1180,31 +1180,195 @@ function unreadableUpload() {
     return error;
 }
 
+const UPLOAD_FACTS = Symbol('uploadFacts');
+
+function uploadHost(value) {
+    try {
+        const host = new URL(String(value)).hostname;
+        return /^[a-z0-9.-]{1,80}$/i.test(host) ? host.toLowerCase() : '';
+    } catch (error) {
+        return '';
+    }
+}
+
+function headerToken(value) {
+    const text = String(value || '').split(';')[0].trim().toLowerCase();
+    return /^[a-z0-9!#$&^_.+-]{1,40}(\/[a-z0-9!#$&^_.+-]{1,40})?$/.test(text) ? text : '';
+}
+
+function allowMethods(value) {
+    return String(value || '').split(',')
+        .map(part => part.trim().toUpperCase())
+        .filter(part => /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(part))
+        .join(',');
+}
+
+function describedError(err) {
+    if (typeof err === 'string' && err) return { error: 'строка', code: '' };
+    if (!err || typeof err !== 'object') return { error: 'нет', code: '' };
+    const raw = err.error_code != null ? err.error_code : err.code;
+    let code = '';
+    if (typeof raw === 'number' && Number.isFinite(raw)) code = String(raw);
+    else if (typeof raw === 'string' && /^[1-9]\d{0,6}$/.test(raw)) code = raw;
+    else if (typeof err.code === 'string' && /^[a-z0-9_]{1,40}$/i.test(err.code)) code = err.code;
+    return { error: 'объект', code };
+}
+
+function objectKind(body) {
+    let size = 0;
+    try { size = Buffer.byteLength(JSON.stringify(body)); } catch (error) { size = 0; }
+    const ownsFile = body && Object.prototype.hasOwnProperty.call(body, 'file');
+    const file = ownsFile ? body.file : undefined;
+    const fileState = typeof file === 'string' && file.length > 0 ? 'есть' : (file === '' ? 'пусто' : 'нет');
+    const described = describedError(body && body.error);
+    return { kind: 'json', size, file: fileState, error: described.error, code: described.code };
+}
+
+function bodyKind(data) {
+    if (data == null || data === '') return { kind: 'empty', size: 0, file: 'нет', error: 'нет', code: '' };
+    if (Buffer.isBuffer(data)) return { kind: 'buffer', size: data.length, file: 'нет', error: 'нет', code: '' };
+    if (typeof data === 'string') {
+        const size = Buffer.byteLength(data);
+        const trimmed = data.trim();
+        if (!trimmed) return { kind: 'empty', size, file: 'нет', error: 'нет', code: '' };
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+                const parsed = JSON.parse(trimmed);
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return Object.assign(objectKind(parsed), { size });
+            } catch (error) {
+                return { kind: 'text', size, file: 'нет', error: 'нет', code: '' };
+            }
+        }
+        return { kind: /<\s*html/i.test(trimmed) ? 'html' : 'text', size, file: 'нет', error: 'нет', code: '' };
+    }
+    if (typeof data === 'object' && !Array.isArray(data)) return objectKind(data);
+    return { kind: 'other', size: 0, file: 'нет', error: 'нет', code: '' };
+}
+
+function redirectable(res) {
+    const request = res && res.request;
+    return request && (request._redirectable || request);
+}
+
+function redirectCount(res) {
+    const count = redirectable(res) && redirectable(res)._redirectCount;
+    return Number.isFinite(Number(count)) ? Number(count) : 0;
+}
+
+function finalMethod(res) {
+    const method = redirectable(res) && redirectable(res)._options && redirectable(res)._options.method;
+    return typeof method === 'string' && /^(GET|HEAD|POST|PUT|PATCH|DELETE)$/.test(method) ? method : '';
+}
+
+function responseHost(res) {
+    const req = res && res.request;
+    let raw = '';
+    if (req && req.res && typeof req.res.responseUrl === 'string') raw = req.res.responseUrl;
+    else if (req && typeof req._currentUrl === 'string') raw = req._currentUrl;
+    else if (req && req._currentUrl && typeof req._currentUrl.href === 'string') raw = req._currentUrl.href;
+    return uploadHost(raw);
+}
+
+function proxyNames() {
+    const names = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'];
+    return [...new Set(names.filter(name => process.env[name]).map(name => name.toUpperCase()))];
+}
+
+function uploadFacts(res, data, started) {
+    const status = Number(res && res.status) || 0;
+    const headers = res && res.headers || {};
+    const kind = bodyKind(data);
+    return {
+        status,
+        contentType: headerToken(headers['content-type'] || headers['Content-Type']),
+        size: kind.size,
+        kind: kind.kind,
+        file: kind.file,
+        error: kind.error,
+        code: kind.code,
+        allow: status === 405 ? allowMethods(headers.allow || headers.Allow) : '',
+        redirects: redirectCount(res),
+        method: finalMethod(res) || 'POST',
+        host: responseHost(res),
+        ms: Math.max(0, Date.now() - (started || Date.now())),
+        proxy: proxyNames()
+    };
+}
+
+function formatFacts(facts) {
+    if (!facts) return '';
+    return [
+        facts.status ? 'HTTP ' + facts.status : '',
+        facts.contentType ? 'content-type ' + facts.contentType : '',
+        'тело ' + facts.size,
+        'вид ' + facts.kind,
+        'file ' + facts.file,
+        'error ' + facts.error,
+        facts.code ? 'код ' + facts.code : '',
+        facts.allow ? 'Allow ' + facts.allow : '',
+        'редиректы ' + facts.redirects,
+        'метод POST→' + facts.method,
+        facts.host ? 'хост ' + facts.host : '',
+        'длительность ' + facts.ms + ' мс',
+        facts.proxy && facts.proxy.length ? 'прокси ' + facts.proxy.join(',') : 'прокси нет'
+    ].filter(Boolean).join(', ');
+}
+
+function rememberFacts(target, facts) {
+    if (target && typeof target === 'object') Object.defineProperty(target, UPLOAD_FACTS, { value: facts, enumerable: false });
+    return target;
+}
+
 function readUpload(data) {
     let body = data;
     if (typeof body === 'string') {
         try { body = JSON.parse(body); } catch (e) { body = null; }
     }
-    if (!body || typeof body !== 'object') throw unreadableUpload();
-    if (body.error) throw new Error(typeof body.error === 'string' ? body.error : 'ВК не принял файл');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw unreadableUpload();
+    if (body.error) {
+        const error = new Error('ВК не принял файл');
+        const described = describedError(body.error);
+        error.uploadErrorKind = described.error;
+        if (described.code && /^[1-9]\d{0,6}$/.test(described.code)) error.code = Number(described.code);
+        else if (described.code) error.uploadErrorCode = described.code;
+        throw error;
+    }
     return body;
+}
+
+function uploadFactsOf(value) {
+    if (!value || typeof value !== 'object') return null;
+    return value[UPLOAD_FACTS] || value.uploadFacts || null;
+}
+
+function usableDocFile(uploaded) {
+    return !!(uploaded && typeof uploaded.file === 'string' && uploaded.file.length > 0);
 }
 
 async function postFile(url, field, file, timeoutMs) {
     const form = new FormData();
     form.append(field, file.buffer, { filename: file.filename, contentType: file.type });
-    const res = await axios.post(url, form, {
-        headers: form.getHeaders({ 'User-Agent': 'Mozilla/5.0' }),
-        timeout: timeoutMs || 60000,
-        maxBodyLength: Infinity,
-        maxContentLength: Infinity
-    });
+    const started = Date.now();
+    let res;
     try {
-        return readUpload(res.data);
+        res = await axios.post(url, form, {
+            headers: form.getHeaders({ 'User-Agent': 'Mozilla/5.0' }),
+            timeout: timeoutMs || 60000,
+            maxBodyLength: Infinity,
+            maxContentLength: Infinity
+        });
+    } catch (error) {
+        if (error && error.response) error.uploadFacts = uploadFacts(error.response, error.response.data, started);
+        throw error;
+    }
+    const facts = uploadFacts(res, res.data, started);
+    try {
+        return rememberFacts(readUpload(res.data), facts);
     } catch (error) {
         if (error && typeof error === 'object') {
             error.uploadStatus = Number(res.status) || 200;
             error.uploadAnswer = true;
+            error.uploadFacts = facts;
         }
         throw error;
     }
@@ -1378,9 +1542,10 @@ function noteVideoRefuse(token, peerId, error) {
     if (error && typeof error === 'object') error.logged = true;
 }
 
-function noteUploadTry(token, peerId, file, attempt, note, seconds) {
+function noteUploadTry(token, peerId, file, attempt, note, seconds, facts) {
     const mb = (Math.max(1, Math.round((file && file.buffer ? file.buffer.length : 0) / (1024 * 1024) * 10)) / 10);
-    console.log(missHead(token, peerId) + ': загрузка файла ' + mb + ' МБ, попытка ' + attempt + '/3: ' + note + ', ' + seconds + ' с');
+    const detail = facts ? ', ' + formatFacts(facts) : '';
+    console.log(missHead(token, peerId) + ': загрузка файла ' + mb + ' МБ, попытка ' + attempt + '/3: ' + note + ', ' + seconds + ' с' + detail);
 }
 
 async function postFileAttempts(url, field, file, timeoutMs, deadline, markExhausted, trace) {
@@ -1397,11 +1562,11 @@ async function postFileAttempts(url, field, file, timeoutMs, deadline, markExhau
         const started = Date.now();
         try {
             const body = await postFile(url, field, file, timeout);
-            if (trace) noteUploadTry(trace.token, trace.peerId, file, attempt, 'HTTP 200', Math.max(1, Math.round((Date.now() - started) / 1000)));
+            if (trace) noteUploadTry(trace.token, trace.peerId, file, attempt, 'HTTP 200', Math.max(1, Math.round((Date.now() - started) / 1000)), body && body[UPLOAD_FACTS]);
             return body;
         } catch (error) {
             last = error;
-            if (trace) noteUploadTry(trace.token, trace.peerId, file, attempt, uploadNote(error) || 'сбой', Math.max(1, Math.round((Date.now() - started) / 1000)));
+            if (trace) noteUploadTry(trace.token, trace.peerId, file, attempt, uploadNote(error) || 'сбой', Math.max(1, Math.round((Date.now() - started) / 1000)), error && error.uploadFacts);
             if (attempt >= 3 || !retryUpload(error)) {
                 if (markExhausted && attempt >= 3 && error && typeof error === 'object') error.uploadsExhausted = true;
                 throw error;
@@ -1576,11 +1741,18 @@ async function sendDoc(token, peerId, file, caption, title, deadline) {
             const started = Date.now();
             try {
                 uploaded = await postFile(server.upload_url, 'file', file, Math.min(wait, afterUrl));
-                noteUploadTry(token, peerId, file, attempt, 'HTTP 200', Math.max(1, Math.round((Date.now() - started) / 1000)));
+                if (!usableDocFile(uploaded)) {
+                    const missing = new Error('ВК не принял файл');
+                    missing.uploadAnswer = true;
+                    missing.uploadStatus = 200;
+                    missing.uploadFacts = uploaded && uploaded[UPLOAD_FACTS];
+                    throw missing;
+                }
+                noteUploadTry(token, peerId, file, attempt, 'HTTP 200', Math.max(1, Math.round((Date.now() - started) / 1000)), uploaded[UPLOAD_FACTS]);
                 break;
             } catch (error) {
                 last = error;
-                noteUploadTry(token, peerId, file, attempt, uploadNote(error) || 'сбой', Math.max(1, Math.round((Date.now() - started) / 1000)));
+                noteUploadTry(token, peerId, file, attempt, uploadNote(error) || 'сбой', Math.max(1, Math.round((Date.now() - started) / 1000)), error && error.uploadFacts);
                 if (attempt >= 3 || !retryUpload(error)) throw error;
                 const pause = attempt === 1 ? 3000 : 8000;
                 if (Date.now() + pause >= limit) throw stopForDeadline(error);
@@ -4182,5 +4354,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadNote, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };
