@@ -302,6 +302,33 @@ function worksOpenKeyboard(account, peerId, groupId) {
     return JSON.stringify(menu);
 }
 
+function workFileUrl(account, workId) {
+    const id = workSaved(workId) ? String(Number(workId)) : '';
+    if (!id || account == null || account === '') return '';
+    const token = auth.signFileToken(account, id);
+    if (!token) return '';
+    const url = `${appBase()}/api/works/${id}/file?ft=${encodeURIComponent(token)}&dl=1`;
+    if (!/^https:\/\/\S+$/i.test(url) || url.length > 400) return '';
+    return url;
+}
+
+function fileFallbackKeyboard(account, peerId, groupId, tracks) {
+    const base = worksOpenKeyboard(account, peerId, groupId);
+    if (!base) return '';
+    const menu = JSON.parse(base);
+    const extra = [];
+    const seen = new Set();
+    (Array.isArray(tracks) ? tracks : []).forEach(track => {
+        const id = workSaved(track && track.id) ? String(Number(track.id)) : '';
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        const button = linkButton(track.label || ('Скачать ' + seen.size), workFileUrl(account, id));
+        if (button) extra.push([button]);
+    });
+    if (extra.length) menu.buttons = extra.concat(menu.buttons);
+    return JSON.stringify(menu);
+}
+
 function linkButton(label, link) {
     const safe = String(link || '').trim();
     if (!/^https:\/\/\S+$/i.test(safe) || safe.length > 400) return null;
@@ -2269,10 +2296,14 @@ async function deliverAudioTracks(token, peerId, result, groupId) {
         const failed = sent.some(flag => flag !== true);
         const owner = accountId(peerId);
         const group = groupId || currentGroup();
+        const tracks = pieces.map((piece, index) => ({
+            id: sent[index] === true ? null : piece.id,
+            label: pieces.length > 1 ? ('Композиция ' + (index + 1)) : 'Скачать файл'
+        }));
         const keyboard = !failed
             ? ''
             : keptCount(ids) > 0
-                ? worksOpenKeyboard(owner, peerId, group)
+                ? fileFallbackKeyboard(owner, peerId, group, tracks)
                 : supportLockKeyboard(owner, group);
         try { await sendText(token, peerId, text, keyboard || undefined); }
         catch (error) { noteTrack(0, error); }
@@ -2357,9 +2388,17 @@ async function runJob(token, peerId, account, job) {
             const where = saved
                 ? readyLine(result.type, keptCount(result.saved) || (workSaved(result.workId) ? 1 : 0))
                 : NOWHERE;
-            const keyboard = saved
-                ? worksOpenKeyboard(account, peerId, job.groupId)
-                : supportLockKeyboard(account, job.groupId);
+            const savedIds = Array.isArray(result.saved) ? result.saved : [result.workId];
+            const several = savedIds.filter(workSaved).length > 1;
+            const tracks = savedIds.map((id, index) => ({
+                id,
+                label: several ? ('Композиция ' + (index + 1)) : 'Скачать файл'
+            }));
+            const keyboard = !saved
+                ? supportLockKeyboard(account, job.groupId)
+                : result.type === 'image'
+                    ? worksOpenKeyboard(account, peerId, job.groupId)
+                    : fileFallbackKeyboard(account, peerId, job.groupId, tracks);
             const head = unknown ? UNCERTAIN_SEND : done;
             await sendText(token, peerId, saved ? `${done} ${where}` : `${head} ${where}`, keyboard);
         }
@@ -4082,6 +4121,29 @@ async function noticeGroup(accountIdValue, groupId) {
     }
 }
 
+async function sendSavedLink(accountIdValue, workId, mime, groupId) {
+    const id = Number(accountIdValue);
+    const kind = String(mime || '');
+    if (!Number.isInteger(id) || id >= 0 || !workSaved(workId)) return false;
+    if (!kind.startsWith('audio/') && !kind.startsWith('video/')) return false;
+    const peerId = -id;
+    const home = await noticeGroup(id, groupId);
+    const targets = communitiesForNotice(communityList(), home);
+    const text = kind.startsWith('video/') ? READY_VIDEO : READY_ONE;
+    const tracks = [{ id: workId, label: 'Скачать файл' }];
+    for (const item of targets) {
+        try {
+            const keyboard = fileFallbackKeyboard(id, peerId, item.id, tracks);
+            if (!String(keyboard || '').includes('/api/works/' + String(Number(workId)) + '/file?ft=')) return false;
+            await sendText(item.token, peerId, text, keyboard);
+            return true;
+        } catch (e) {
+            if (!maySwitchSender(e, home)) return false;
+        }
+    }
+    return false;
+}
+
 async function sendToUser(accountIdValue, buffer, mime, caption, groupId, budgetMs) {
     const id = Number(accountIdValue);
     if (!Number.isInteger(id) || id >= 0 || !buffer) return false;
@@ -4381,5 +4443,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };

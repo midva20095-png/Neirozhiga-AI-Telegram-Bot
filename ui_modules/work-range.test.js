@@ -2,7 +2,11 @@ require('../core/test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
+const auth = require('../core/auth');
+const db = require('../core/db');
+const vk = require('../core/vk');
 const works = require('./webapp_server');
 
 function fakeRes() {
@@ -37,6 +41,57 @@ function sendRange(bytes, header) {
     works.fillWorkRange(res, bytes, header);
     return res;
 }
+
+function listen(app) {
+    return new Promise(resolve => {
+        const server = app.listen(0, '127.0.0.1', () => resolve(server));
+    });
+}
+
+function readResponse(url) {
+    return new Promise((resolve, reject) => {
+        http.get(url, (res) => {
+            const chunks = [];
+            res.on('data', (chunk) => chunks.push(chunk));
+            res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks) }));
+        }).on('error', reject);
+    });
+}
+
+test('ссылка скачивает исходные байты только владельцу и только в срок', async () => {
+    process.env.BOT_TOKEN = 'file-route-secret';
+    const original = db.getWork;
+    const bytes = Buffer.from('original-mp3-bytes');
+    db.getWork = async (userId, id) => {
+        if (String(userId) !== '-42' || String(id) !== '5') return null;
+        return { id: 5, mime: 'audio/mpeg', bytes };
+    };
+    const app = works.startWebApp({ listen: false });
+    const server = await listen(app);
+    try {
+        const now = Math.floor(Date.now() / 1000);
+        const port = server.address().port;
+        const token = auth.signFileToken('-42', '5', now);
+        const own = await readResponse(`http://127.0.0.1:${port}/api/works/5/file?ft=${encodeURIComponent(token)}&dl=1`);
+        assert.equal(own.status, 200);
+        assert.equal(Buffer.compare(own.body, bytes), 0);
+        const swapped = await readResponse(`http://127.0.0.1:${port}/api/works/6/file?ft=${encodeURIComponent(token)}&dl=1`);
+        assert.equal(swapped.status, 401);
+        const expired = auth.signFileToken('-42', '5', now - auth.FILE_TOKEN_TTL_SEC - 5);
+        const late = await readResponse(`http://127.0.0.1:${port}/api/works/5/file?ft=${encodeURIComponent(expired)}&dl=1`);
+        assert.equal(late.status, 401);
+        const foreign = auth.signFileToken('-43', '5', now);
+        const other = await readResponse(`http://127.0.0.1:${port}/api/works/5/file?ft=${encodeURIComponent(foreign)}&dl=1`);
+        assert.equal(other.status, 404);
+        assert.equal(Buffer.compare(other.body, bytes) === 0, false);
+        const cabinet = vk.worksOpenKeyboard(-42, 42, '214554778');
+        assert.equal(cabinet.includes('Мои работы'), true);
+        assert.equal(cabinet.includes('goal=hist'), true);
+    } finally {
+        db.getWork = original;
+        await new Promise(resolve => server.close(resolve));
+    }
+});
 
 test('файл работы отдаётся кусками Range', () => {
     const bytes = Buffer.from('abcdefghijklmnopqrstuvwxyz');

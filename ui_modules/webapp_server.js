@@ -406,6 +406,10 @@ async function deliverSavedWork(req, row, bot, budgetMs) {
     const mime = stored.mime;
     if (String(req.userId).startsWith('-')) {
         const sent = await vk.sendToUser(req.userId, row.bytes, mime, 'Файл из кабинета.', req.body && req.body.group, budgetMs);
+        if (sent !== true && row && row.id && (mime.startsWith('audio/') || mime.startsWith('video/'))) {
+            try { await vk.sendSavedLink(req.userId, row.id, mime, req.body && req.body.group); }
+            catch (error) {}
+        }
         if (sent === 'unknown') return { ok: false, code: 'vk_send_unknown', error: VK_SEND_UNKNOWN };
         if (!sent) return { ok: false, code: 'vk_file_rejected', error: VK_FILE_REJECTED };
         return { ok: true };
@@ -1428,7 +1432,7 @@ function startWebApp(options) {
         try {
             const id = String(req.params.id || '');
             const ft = auth.signFileToken(req.userId, id);
-            if (!ft) return res.status(403).json({ error: 'Ссылка доступна только в Telegram' });
+            if (!ft) return res.status(403).json({ error: 'Не удалось подготовить ссылку' });
             const row = await loadWorkBytes(req.userId, id, () => db.getWork(req.userId, id));
             if (!row || !row.bytes) return res.status(404).json({ error: 'Файл не найден' });
             res.json({ ok: true, path: `/api/works/${id}/file?ft=${encodeURIComponent(ft)}` });

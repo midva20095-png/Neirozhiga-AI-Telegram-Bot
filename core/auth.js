@@ -92,7 +92,7 @@ const FILE_TOKEN_TTL_SEC = 30 * 60;
 function signFileToken(userId, workId, nowSec) {
     const user = String(userId || '');
     const work = String(workId || '');
-    if (!/^\d{1,20}$/.test(user) || !/^\d{1,12}$/.test(work)) return '';
+    if (!/^-?\d{1,20}$/.test(user) || user === '0' || user === '-0' || !/^\d{1,12}$/.test(work)) return '';
     const exp = Math.floor(Number.isFinite(nowSec) ? nowSec : Date.now() / 1000) + FILE_TOKEN_TTL_SEC;
     const body = `${user}.${work}.${exp}`;
     const sig = hmac(`file:${secretBase()}`, body).toString('base64url').slice(0, 32);
@@ -100,7 +100,7 @@ function signFileToken(userId, workId, nowSec) {
 }
 
 function verifyFileToken(token, workId, nowSec) {
-    const m = /^(\d{1,20})\.(\d{1,12})\.(\d{1,12})\.([A-Za-z0-9_-]{32})$/.exec(String(token || ''));
+    const m = /^(-?\d{1,20})\.(\d{1,12})\.(\d{1,12})\.([A-Za-z0-9_-]{32})$/.exec(String(token || ''));
     if (!m || m[2] !== String(workId || '')) return null;
     const now = Math.floor(Number.isFinite(nowSec) ? nowSec : Date.now() / 1000);
     if (Number(m[3]) < now) return null;
