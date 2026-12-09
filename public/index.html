@@ -902,6 +902,16 @@ function launchFields(extra){
   if (extra && extra.vk_user_id && extra.sign) put(extra);
   return bag;
 }
+function withCommunity(body){
+  return Object.assign({}, launchFields(), body || {});
+}
+function communitySearch(extra){
+  const params = new URLSearchParams();
+  const fields = launchFields();
+  Object.keys(fields).forEach(function(key){ if (fields[key] != null) params.set(key, fields[key]); });
+  Object.keys(extra || {}).forEach(function(key){ params.set(key, String(extra[key] == null ? '' : extra[key])); });
+  return params.toString();
+}
 async function adoptVkLaunch(extra){
   const bag = launchFields(extra);
   const gid = String(bag.vk_group_id || vkGroupId() || '').replace(/\D/g, '');
@@ -6398,7 +6408,7 @@ async function subscribeMail(on){
   const msg = document.getElementById('submsg');
   if (btn) btn.disabled = true;
   try {
-    const r = await fetch('/api/vk/subscribe', { method:'POST', headers: authHeaders(), body: JSON.stringify({ on: on, group: vkGroupId() }) });
+    const r = await fetch('/api/vk/subscribe', { method:'POST', headers: authHeaders(), body: JSON.stringify(withCommunity({ on: on, group: vkGroupId() })) });
     const d = await r.json();
     if (!r.ok || !d.ok) throw new Error(d.error || 'Не удалось сохранить');
     if (me) me.mail = !!d.mail;
@@ -6915,7 +6925,7 @@ async function openVkTopup(){
   const btn = document.getElementById('vktop');
   if (btn) btn.disabled = true;
   try {
-    const r = await fetch('/api/vk/topup', {method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId() })});
+    const r = await fetch('/api/vk/topup', {method:'POST', headers: authHeaders(), body: JSON.stringify(withCommunity({ group: vkGroupId() }))});
     const d = await r.json();
     if (!r.ok || !d.url) { if (msg) msg.textContent = (d && d.error) || 'Чат не открылся. Нажмите «Пополнить» в диалоге.'; return; }
     if (msg) msg.textContent = 'В чате уже можно выбрать пакет.';
@@ -6930,7 +6940,7 @@ async function sendVkMove(){
   const amount = ((document.getElementById('tgamt')||{}).value||'').trim();
   if (msg) msg.textContent = '';
   try {
-    const r = await fetch('/api/vk/transfer', {method:'POST', headers: authHeaders(), body: JSON.stringify({telegram, amount, group: vkGroupId()})});
+    const r = await fetch('/api/vk/transfer', {method:'POST', headers: authHeaders(), body: JSON.stringify(withCommunity({telegram, amount, group: vkGroupId()}))});
     const d = await r.json();
     if (!r.ok || !d.ok) { if (msg) msg.textContent = (d && d.error) || 'Перенос не выполнился.'; return; }
     if (me) me.balance = d.balance;
@@ -6952,7 +6962,7 @@ function workWatchUrl(id){
   return fileOrigin() + '/api/works/' + id + '?tk=' + encodeURIComponent(token || '');
 }
 async function sendWorkToChat(id){
-  const r = await fetch('/api/works/'+id+'/send', {method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId() })});
+  const r = await fetch('/api/works/'+id+'/send', {method:'POST', headers: authHeaders(), body: JSON.stringify(withCommunity({ group: vkGroupId() }))});
   const d = await r.json().catch(function(){ return {}; });
   if (!r.ok || !d.ok) {
     const error = new Error(d.error || 'Не удалось отправить файл в чат');
@@ -8003,7 +8013,7 @@ async function generateTemplate(){
   let hold = false;
   let status = null;
   try {
-    const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify({templateId:t.id, image:photoData, photos:photos, answers:tplAnswers, format:pickedFormat, group: vkGroupId(), sync: !genAsyncOn()})});
+    const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({templateId:t.id, image:photoData, photos:photos, answers:tplAnswers, format:pickedFormat, group: vkGroupId(), sync: !genAsyncOn()}))});
     status = r.status;
     const d = await r.json().catch(function(){ return {}; });
     stopVideoWait();
@@ -8049,7 +8059,7 @@ function buy(pkgId){
     if (!email) { alert('Укажите почту для чека'); return; }
     const code = ((document.getElementById('paycode')||{}).value||'').trim();
     const attempt = payAttemptOf(pkgId, email, code);
-    fetch('/api/vk/pay', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({tk: token, packageId: pkgId, email, code, group: vkGroupId(), attempt: attempt})})
+    fetch('/api/vk/pay', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(withCommunity({tk: token, packageId: pkgId, email, code, group: vkGroupId(), attempt: attempt}))})
       .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
       .then(function(x){
         if (!x.ok || !x.d.url) { alert((x.d && x.d.error) || 'Оплата не открылась'); return; }
@@ -8088,7 +8098,7 @@ async function generateForm(){
   let hold = false;
   let status = null;
   try {
-    const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify({
+    const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({
       prompt, model: me&&me.current_model,
       image: (m && m.image !== 'forbidden') ? (genPhotos[0] || null) : null,
       photos: (m && m.image !== 'forbidden' && !m.audio) ? genPhotos.slice() : [],
@@ -8097,7 +8107,7 @@ async function generateForm(){
       quality: pickedQuality, duration: pickedDuration, format: pickedAspect,
       tune: currentTune(),
       group: vkGroupId(), sync: !genAsyncOn()
-    })});
+    }))});
     status = r.status;
     const d = await r.json().catch(function(){ return {}; });
     stopVideoWait();
@@ -8164,7 +8174,7 @@ async function generateChat(){
   let hold = false;
   let status = null;
   try {
-    const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify({
+    const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({
       prompt: pack.prompt, model: me&&me.current_model,
       image: (m && m.image !== 'forbidden') ? (pack.photos[0] || null) : null,
       photos: (m && m.image !== 'forbidden' && !m.audio) ? pack.photos.slice() : [],
@@ -8173,7 +8183,7 @@ async function generateChat(){
       quality: pack.quality, duration: pack.duration, format: pack.aspect,
       tune: currentTune(),
       group: vkGroupId(), sync: !genAsyncOn()
-    })});
+    }))});
     status = r.status;
     const d = await r.json().catch(function(){ return {}; });
     stopVideoWait();
@@ -9020,7 +9030,7 @@ async function loadShop(){
   const box = document.getElementById('shopbox');
   if (!box) return;
   try {
-    const r = await fetchT('/api/shop?group='+encodeURIComponent(vkGroupId()), { headers: authHeaders() }, 18000);
+    const r = await fetchT('/api/shop?'+communitySearch({ group: vkGroupId() }), { headers: authHeaders() }, 18000);
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Не удалось открыть магазин');
     const live = document.getElementById('shopbox');
@@ -9034,7 +9044,7 @@ async function loadShop(){
 async function buyPromo(packageId){
   shopNote = 'Оформляю промокод…';
   try {
-    const r = await fetch('/api/shop/promo', { method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId(), packageId: packageId }) });
+    const r = await fetch('/api/shop/promo', { method:'POST', headers: authHeaders(), body: JSON.stringify(withCommunity({ group: vkGroupId(), packageId: packageId })) });
     const d = await r.json();
     shopNote = d.ok ? ('Промокод '+(d.code||'')+'. Напишите его при оплате пакета.'+(d.bonuses?(' Списано '+d.bonuses+' б.'):'')) : (d.error || 'Промокод не оформился.');
   } catch (e) { shopNote = e.message || 'Промокод не оформился.'; }
@@ -9043,7 +9053,7 @@ async function buyPromo(packageId){
 async function buyListedPromo(id){
   shopNote = 'Оформляю промокод…';
   try {
-    const r = await fetch('/api/shop/promo-buy', { method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId(), id: Number(id) }) });
+    const r = await fetch('/api/shop/promo-buy', { method:'POST', headers: authHeaders(), body: JSON.stringify(withCommunity({ group: vkGroupId(), id: Number(id) })) });
     const d = await r.json();
     shopNote = d.ok ? ('Промокод '+(d.code||'')+'. Напишите его при оплате пакета.'+(d.bonuses?(' Списано '+d.bonuses+' б.'):'')) : (d.error || 'Промокод не оформился.');
   } catch (e) { shopNote = e.message || 'Промокод не оформился.'; }
@@ -9052,7 +9062,7 @@ async function buyListedPromo(id){
 async function buyShop(id){
   shopNote = 'Оформляю…';
   try {
-    const r = await fetch('/api/shop/buy', { method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId(), itemId: Number(id) }) });
+    const r = await fetch('/api/shop/buy', { method:'POST', headers: authHeaders(), body: JSON.stringify(withCommunity({ group: vkGroupId(), itemId: Number(id) })) });
     const d = await r.json();
     shopNote = d.ok ? ('Заказ принят: '+(d.title||'товар')+'. Списано '+(d.bonuses||0)+' б.') : (d.error || 'Заказ не оформился.');
   } catch (e) { shopNote = e.message || 'Заказ не оформился.'; }
@@ -9064,7 +9074,7 @@ async function askShopCredits(){
   if (!amount) { shopNote = 'Напишите, сколько бонусов обменять.'; loadShop(); return; }
   shopNote = 'Отправляю заявку…';
   try {
-    const r = await fetch('/api/shop/credits', { method:'POST', headers: authHeaders(), body: JSON.stringify({ group: vkGroupId(), bonuses: amount }) });
+    const r = await fetch('/api/shop/credits', { method:'POST', headers: authHeaders(), body: JSON.stringify(withCommunity({ group: vkGroupId(), bonuses: amount })) });
     const d = await r.json();
     shopNote = d.ok ? ('Заявка на '+(d.credits||0)+' кр. принята. Списано '+(d.spend||0)+' б.') : (d.error || 'Заявка не оформилась.');
   } catch (e) { shopNote = e.message || 'Заявка не оформилась.'; }
@@ -9075,7 +9085,7 @@ async function loadRating(){
   if (!box) return;
   try {
     const gid = vkGroupId();
-    const r = await fetchT('/api/rating' + (gid ? '?group=' + encodeURIComponent(gid) : ''), { headers: authHeaders() }, 18000);
+    const r = await fetchT('/api/rating?' + communitySearch(gid ? { group: gid } : {}), { headers: authHeaders() }, 18000);
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Не удалось открыть рейтинг');
     if (document.getElementById('ratebox')) document.getElementById('ratebox').innerHTML = renderRating(d);

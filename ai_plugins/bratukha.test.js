@@ -27,20 +27,24 @@ test('готовый ролик mp4 и webm принимается как фай
     assert.equal(isMedia(Buffer.from('не файл'.padEnd(40, '.')), 'text/html'), false);
 });
 
-test('если второй файл не скачался, частичный файл не возвращается и ссылка не пишется', async () => {
+test('одна пригодная композиция сохраняется, без файла ссылка не пишется', async () => {
     const logs = [];
     const original = console.error;
     console.error = (line) => { logs.push(String(line)); };
     try {
         const first = Buffer.from('one');
-        await assert.rejects(() => collectSiteFiles(['https://files.example/a', 'https://files.example/secret'], 2, 0, async (url) => {
+        const second = Buffer.from('two');
+        const kept = await collectSiteFiles(['https://files.example/a', 'https://files.example/secret'], 2, 0, async (url) => {
             if (String(url).endsWith('secret')) throw new Error('https://files.example/secret?sig=1');
             return first;
-        }), (error) => {
-            assert.equal(error.code, 'partial');
-            assert.equal(String(error.message).includes('http'), false);
-            return true;
         });
+        assert.deepEqual(kept, [first]);
+        const both = await collectSiteFiles(['https://files.example/a', 'https://files.example/b'], 2, 0, async (url) => {
+            return String(url).endsWith('/b') ? second : first;
+        });
+        assert.deepEqual(both, [first, second]);
+        const single = await collectSiteFiles(['https://files.example/only'], 1, 0, async () => first);
+        assert.deepEqual(single, [first]);
         assert.equal(logs.some((line) => line.includes('следующий файл не скачался')), true);
         assert.equal(logs.some((line) => line.includes('http')), false);
         await assert.rejects(() => collectSiteFiles(['https://files.example/a'], 1, 0, async () => {
