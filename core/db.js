@@ -938,23 +938,37 @@ function journalSelect(limit, filter) {
   };
 }
 
+const JOURNAL_MAX = 200;
+
 async function note(kind, message) {
   const line = String(message || '').replace(/\s+/g, ' ').trim().slice(0, 500);
   if (!line) return;
   console.log(`[${kind}] ${line}`);
+  let client;
   try {
-    await pool.query('INSERT INTO journal (kind, message) VALUES ($1, $2)', [String(kind || 'sys').slice(0, 20), line]);
-    await pool.query(
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('journal'))");
+    await client.query('INSERT INTO journal (kind, message) VALUES ($1, $2)', [String(kind || 'sys').slice(0, 20), line]);
+    await client.query(
       `DELETE FROM journal
        WHERE created_at < NOW() - INTERVAL '90 days'
           OR id NOT IN (
             SELECT id FROM journal
             WHERE created_at >= NOW() - INTERVAL '90 days'
             ORDER BY id DESC
-            LIMIT 5000
-          )`
+            LIMIT $1
+          )`,
+      [JOURNAL_MAX]
     );
-  } catch (e) {}
+    await client.query('COMMIT');
+  } catch (e) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (error) {}
+    }
+  } finally {
+    if (client) client.release();
+  }
 }
 
 async function listJournal(limit, filter) {
