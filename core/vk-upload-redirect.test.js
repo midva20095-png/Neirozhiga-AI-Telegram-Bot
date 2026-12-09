@@ -28,12 +28,12 @@ function readBody(req) {
     });
 }
 
-test('редирект загрузки повторяет POST и не теряет тело', async () => {
+test('редиректы загрузки сохраняют или меняют метод по коду ответа', async () => {
     const hits = [];
     const server = await listen(async (req, res) => {
         const body = await readBody(req);
         const url = new URL(req.url, 'http://127.0.0.1');
-        hits.push({ method: req.method, path: url.pathname, bytes: body.length, type: req.headers['content-type'] || '' });
+        hits.push({ method: req.method, path: url.pathname, body, type: req.headers['content-type'] || '' });
         const mode = url.pathname.slice(1);
         if (/^(301|302|303|307|308)$/.test(mode)) {
             res.writeHead(Number(mode), { Location: '/land?sig=secret-query' });
@@ -60,11 +60,18 @@ test('редирект загрузки повторяет POST и не теря
             const first = hits.filter(hit => hit.path === '/' + code).at(-1);
             const last = hits.filter(hit => hit.path === '/land').at(-1);
             assert.equal(first.method, 'POST');
-            assert.equal(first.bytes > 0, true);
+            assert.equal(first.body.includes(sample.buffer), true);
             assert.match(first.type, /multipart\/form-data/);
-            assert.equal(facts.method, 'POST');
-            assert.equal(last.method, 'POST');
-            assert.equal(last.bytes, first.bytes);
+            if (code === 307 || code === 308) {
+                assert.equal(facts.method, 'POST');
+                assert.equal(last.method, 'POST');
+                assert.equal(last.body.includes(sample.buffer), true);
+                assert.equal(Buffer.compare(last.body, first.body), 0);
+            } else {
+                assert.equal(facts.method, 'GET');
+                assert.equal(last.method, 'GET');
+                assert.equal(last.body.length, 0);
+            }
         }
         const text = logs.join('\n');
         assert.equal(text.includes('sig='), false);
