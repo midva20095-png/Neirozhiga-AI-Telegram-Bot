@@ -189,34 +189,13 @@ test('после перезапуска состояние читается из
   assert.equal(view.sent, 2);
   assert.equal(view.total, 5);
   const resumed = await box.book.resume({ who: '7' });
-  assert.equal(resumed.status, 200);
-  await box.book.wait(resumed.body.jobId);
-  assert.deepEqual(sent, ['3', '4', '5']);
-  const missing = memory({
-    listIds: async () => ['4', '1', '5', '2', '3'],
-    send: async (id) => { sent.push('missing-' + id); return true; }
-  });
-  const without = Object.assign({}, saved);
-  delete without.audienceHash;
-  missing.store.value = without;
-  const refused = await missing.book.resume({ who: '7' });
-  assert.equal(refused.status, 409);
-  assert.equal(refused.body.error, 'Список получателей не подтверждён');
-  assert.equal(sent.some((id) => String(id).startsWith('missing-')), false);
-  const changed = memory({
-    listIds: async () => ['9', '1', '5', '2', '3'],
-    send: async () => { sent.push('changed'); return true; }
-  });
-  changed.store.value = saved;
-  const moved = await changed.book.resume({ who: '7' });
-  assert.equal(moved.status, 409);
-  assert.equal(sent.includes('changed'), false);
-  const job = box.book.get(resumed.body.jobId);
-  assert.equal(job.status, 'done');
-  assert.equal(job.sent, 5);
-  assert.equal(job.offset, 5);
-  assert.equal(box.notes.length, 1);
-  assert.match(box.notes[0], /итог/);
+  assert.equal(resumed.status, 409);
+  assert.equal(resumed.body.error, 'Продолжение прерванной рассылки отключено, чтобы не отправить сообщения повторно');
+  assert.deepEqual(sent, []);
+  assert.equal(box.book.get(resumed.body && resumed.body.jobId), null);
+  assert.equal(box.notes.length, 0);
+  const again = await box.book.active();
+  assert.equal(again.status, 'interrupted');
 });
 
 test('тот же текст и платформа в течение 10 минут просят подтверждение', async () => {

@@ -1646,6 +1646,8 @@ test('сохранение совпадает с доставкой и не об
     assert.equal(bothSaved.includes('Списано 30 кр. Осталось 70.'), true);
     const oneSaved = vk.musicDeliveryText(pay, [false, false], [1, null]);
     assert.equal(oneSaved.includes('Ваше аудио готово'), true);
+    assert.equal(oneSaved.includes('Ваши композиции готовы'), false);
+    assert.equal(oneSaved.includes('Обе композиции'), false);
     assert.equal(oneSaved.includes('Оставшиеся'), false);
     const onlyDeliveredSaved = vk.musicDeliveryText(pay, [true, false], [5, null]);
     assert.equal(onlyDeliveredSaved.includes('Ваше аудио готово'), true);

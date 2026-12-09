@@ -468,34 +468,13 @@ function createBroadcast(deps) {
       if (requestId) flight.set(requestId, run);
       return run;
     },
-    async resume(input) {
-      return occupy(async (token) => {
-        const saved = await readState();
-        if (token.stop) return cancelled(token);
-        if (!saved || saved.status !== 'running') return { status: 404, body: { error: 'Нет прерванной рассылки' } };
-        const ids = sortIds(await deps.listIds(saved.platform, saved.subscribers));
-        if (token.stop) return cancelled(token);
-        const listed = audienceHash(ids);
-        if (!saved.audienceHash || saved.audienceHash !== listed) {
-          return { status: 409, body: { ok: false, error: 'Список получателей не подтверждён' } };
-        }
-        const offset = Math.max(0, Number(saved.offset) || 0);
-        return begin({
-          platform: saved.platform,
-          subscribers: saved.subscribers,
-          text: String(saved.text || ''),
-          textHash: saved.textHash || textHash(saved.text || ''),
-          audienceHash: listed,
-          who: (input && input.who) || saved.who || 'пароль',
-          ids: ids.slice(offset),
-          total: Number(saved.total) || ids.length,
-          sent: Number(saved.sent) || 0,
-          failed: Number(saved.failed) || 0,
-          offset,
-          startedAt: saved.startedAt || token.startedAt,
-          resumed: true
-        }, token);
-      });
+    async resume() {
+      const saved = await readState();
+      if (!saved || saved.status !== 'running') return { status: 404, body: { error: 'Нет прерванной рассылки' } };
+      return {
+        status: 409,
+        body: { ok: false, error: 'Продолжение прерванной рассылки отключено, чтобы не отправить сообщения повторно' }
+      };
     },
     get(id) {
       sweep(now());
