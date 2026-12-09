@@ -1492,6 +1492,7 @@ test('обе музыкальные композиции доставлены д
         assert.equal(text.startsWith(BOTH_SENT), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
         assert.equal(text.includes('Мои работы'), false);
+        assert.equal(docs.sends.some(item => String(item.keyboard || '').includes('/api/works/')), false);
     });
 });
 
@@ -1514,6 +1515,10 @@ test('отказ первой композиции не мешает второ�
         assert.equal(text.includes('Кнопка «Кабинет»'), false);
         assert.equal(text.includes('не принял'), false);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
+        const links = keyboardFacts(docs.sends.at(-1).keyboard).links;
+        assert.equal(links.some(item => item.label === 'Композиция 1' && item.link.includes('/api/works/11/file?ft=')), true);
+        assert.equal(links.some(item => item.label === 'Композиция 2'), false);
+        assert.equal(logs.some(line => line.includes('ft=')), false);
         assert.equal(logs.some(line => line.includes('go=hist') || line.includes('#tk=')), false);
         assert.equal(logs.some(line => line.includes('композиция 1') && line.includes('этап postFile') && line.includes('HTTP 400')), true);
     });
@@ -1602,6 +1607,63 @@ test('неопределённый messages.send не повторяется и 
         assert.equal(text.includes('\u201eМои работы\u201c'), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
     });
+});
+
+test('при отказе загрузки у сохранённых композиций есть отдельные ссылки', async () => {
+    await withDocs({ uploads: [400, 400] }, async (docs) => {
+        await vk.deliverAudioTracks('music-links', 42, musicPair({ saved: [11, 12] }), '230706467');
+        const text = summary(docs.sends);
+        assert.equal(text.includes('ft='), false);
+        assert.equal(text.includes('api/works'), false);
+        const links = keyboardFacts(docs.sends.at(-1).keyboard).links;
+        const first = links.find(item => item.label === 'Композиция 1');
+        const second = links.find(item => item.label === 'Композиция 2');
+        assert.equal(Boolean(first && second), true);
+        assert.equal(first.link.includes('/api/works/11/file?ft='), true);
+        assert.equal(second.link.includes('/api/works/12/file?ft='), true);
+        assert.equal(first.link.includes('&dl=1'), true);
+        assert.equal(first.link.length <= 400, true);
+        assert.equal(first.link.includes('vk_group_id'), false);
+        assertWorksCabinet(docs.sends.at(-1).keyboard);
+        assert.equal(vk.workFileUrl(-42, null), '');
+        assert.equal(vk.workFileUrl(null, 11), '');
+    });
+});
+
+test('озвучка получает ссылку на сохранённый файл, успешное видео её не подменяет', async () => {
+    const gen = require('./generate');
+    const saved = { prepare: gen.prepare, run: gen.run, isBusy: gen.isBusy };
+    gen.isBusy = () => false;
+    try {
+        await withDocs({ uploads: [400] }, async (docs) => {
+            gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
+            gen.run = async () => ({ type: 'audio', buffer: audioSample('tone-id3.mp3'), cost: 100, balance: 5, workId: 6 });
+            await vk.runJob('voice-link', 84, -84, { modelKey: 'qwen3-tts', prompt: 'текст', groupId: '214554778' });
+            const file = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+            assert.equal(file.link.includes('/api/works/6/file?ft='), true);
+            assert.equal(summary(docs.sends).includes('ft='), false);
+            assertWorksCabinet(docs.sends.at(-1).keyboard);
+        });
+        await withDocs({ uploads: ['ok'] }, async (docs) => {
+            gen.prepare = async () => ({ model: { kind: 'video', name: 'Видео', image: 'no', key: 'kling' }, plugin: {} });
+            gen.run = async () => ({ type: 'video', buffer: Buffer.from('clip'), cost: 40, balance: 10, workId: 21 });
+            await vk.runJob('video-ok', 86, -86, { modelKey: 'kling', prompt: 'ролик', groupId: '214554778' });
+            assert.equal(docs.sends.some(item => String(item.keyboard || '').includes('/api/works/')), false);
+            assert.equal(docs.sends.some(item => item.attachment), true);
+        });
+        await withDocs({ uploads: ['ok'], sends: ['ok', 'reset'] }, async (docs) => {
+            gen.prepare = async () => ({ model: { kind: 'video', name: 'Видео', image: 'no', key: 'kling' }, plugin: {} });
+            gen.run = async () => ({ type: 'video', buffer: Buffer.from('clip'), cost: 40, balance: 10, workId: 21 });
+            await vk.runJob('video-miss', 87, -87, { modelKey: 'kling', prompt: 'ролик', groupId: '214554778' });
+            const file = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+            assert.equal(file.link.includes('/api/works/21/file?ft='), true);
+            assert.equal(docs.stats().upload, 0);
+        });
+    } finally {
+        gen.prepare = saved.prepare;
+        gen.run = saved.run;
+        gen.isBusy = saved.isBusy;
+    }
 });
 
 test('подтверждено сохранение только одной композиции', async () => {
@@ -1761,6 +1823,7 @@ test('одиночные фото, видео и озвучка остаются
             const savedLink = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Мои работы').link;
             assert.equal(savedLink.includes('vk_group_id=214554778'), true);
             assert.equal(savedLink.includes('/vk.html?'), true);
+            assert.equal(text.includes('ft='), false);
         });
         await withDocs({ uploads: [400] }, async (docs) => {
             const logs = [];
@@ -1786,7 +1849,9 @@ test('одиночные фото, видео и озвучка остаются
             assert.equal(support.includes('goal=help'), true);
             const joined = logs.join('\n');
             assert.equal(joined.includes('tk='), false);
+            assert.equal(joined.includes('ft='), false);
             assert.equal(joined.includes('goal=hist'), false);
+            assert.equal(String(docs.sends.at(-1).keyboard).includes('/api/works/'), false);
         });
     } finally {
         gen.prepare = saved.prepare;

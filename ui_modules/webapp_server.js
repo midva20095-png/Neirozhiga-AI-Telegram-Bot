@@ -1428,7 +1428,7 @@ function startWebApp(options) {
         try {
             const id = String(req.params.id || '');
             const ft = auth.signFileToken(req.userId, id);
-            if (!ft) return res.status(403).json({ error: 'Ссылка доступна только в Telegram' });
+            if (!ft) return res.status(403).json({ error: 'Не удалось подготовить ссылку' });
             const row = await loadWorkBytes(req.userId, id, () => db.getWork(req.userId, id));
             if (!row || !row.bytes) return res.status(404).json({ error: 'Файл не найден' });
             res.json({ ok: true, path: `/api/works/${id}/file?ft=${encodeURIComponent(ft)}` });

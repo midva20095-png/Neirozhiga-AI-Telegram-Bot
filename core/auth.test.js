@@ -67,9 +67,18 @@ test('ссылка на файл работы: свой пользователь
     assert.equal(auth.verifyUserToken(token), null);
 });
 
-test('ссылка на файл работы не выдаётся пользователям ВК и по неверным данным', () => {
+test('ссылка на файл работы открывает только свою работу, в том числе для ВК', () => {
+    process.env.BOT_TOKEN = 'file-token-secret';
     const auth = require('./auth');
-    assert.equal(auth.signFileToken('-77', '5'), '');
+    const now = 1_800_000_000;
+    const token = auth.signFileToken('-77', '5', now);
+    assert.match(token, /^-77\.5\.\d+\.[A-Za-z0-9_-]{32}$/);
+    assert.equal(auth.verifyFileToken(token, '5', now + 60), '-77');
+    assert.equal(auth.verifyFileToken(token, '6', now + 60), null);
+    const forged = token.replace(/^-77\./, '-78.');
+    assert.equal(auth.verifyFileToken(forged, '5', now + 60), null);
     assert.equal(auth.signFileToken('501', 'abc'), '');
     assert.equal(auth.signFileToken('', '5'), '');
+    assert.equal(auth.signFileToken('0', '5'), '');
+    assert.equal(auth.signFileToken('-0', '5'), '');
 });
