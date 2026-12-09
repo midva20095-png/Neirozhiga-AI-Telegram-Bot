@@ -196,7 +196,7 @@ test('вход и журнал в коде не пишут пароль и по�
     assert.match(route, /auth\.loginResult\(req\)/);
 });
 
-test('postgres: журнал хранит 5000 строк или 90 дней и фильтруется', { skip: require('./test-db-guard').liveSkip() }, () => {
+test('postgres: журнал хранит 200 строк или 90 дней и фильтруется', { skip: require('./test-db-guard').liveSkip() }, () => {
     const result = spawnSync(process.execPath, ['core/journal-login.live.js'], {
         cwd: path.join(__dirname, '..'),
         env: require('./test-db-guard').liveChildEnv(),
