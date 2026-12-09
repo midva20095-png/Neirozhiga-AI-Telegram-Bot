@@ -1715,7 +1715,8 @@ function startWebApp(options) {
                 keepModel,
                 strict,
                 audience,
-                groupId: askedGroup
+                groupId: askedGroup,
+                tune: body.tune && typeof body.tune === 'object' && !Array.isArray(body.tune) ? body.tune : null
             };
             if (body.audio) {
                 const audio = decodeAudio(body.audio);
@@ -1781,7 +1782,8 @@ function startWebApp(options) {
                             workLabel: fields.workLabel,
                             templateId: fields.templateId,
                             groupId: fields.groupId,
-                            exactPrompt: fields.exactPrompt
+                            exactPrompt: fields.exactPrompt,
+                            tune: fields.tune
                         });
                         return slimGeneration(out, fields.workLabel || fields.prompt || '');
                     }, {

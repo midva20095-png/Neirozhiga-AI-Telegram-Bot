@@ -5793,6 +5793,7 @@ function viewGenForm(){
   }
   const note = m && m.audio
     ? '<div class="hint">Цена считается по длине голосового. Прикрепите фото и запись голоса.</div>' : '';
+  const extra = tuneFields(m);
   const lack = shortOf(price);
   const waitingVoice = m && m.audio && !(genPhoto && genVoiceSeconds);
   const go = waitingVoice
@@ -5803,7 +5804,55 @@ function viewGenForm(){
   const hello = inVkApp() ? '<div class="kicker">Чат</div><p class="now">Напишите, что сделать: картинка, текст или видео.</p>' : '';
   return '<div class="card">'+hello+info+opts+
     '<textarea id="prompt" placeholder="Опишите, что сгенерировать">'+esc(draft || (last&&last._prompt) || '')+'</textarea>'+
-    photo+go+note+res+'</div>';
+    extra+photo+go+note+res+'</div>';
+}
+function tuneValue(name){
+  return esc((window.__tune && window.__tune[name]) || '');
+}
+function tuneFields(m){
+  if (!m) return '';
+  const keep = ' oninput="keepTune()"';
+  if (m.key === 'suno') {
+    return '<details class="hint"><summary>Дополнительно</summary>'+
+      '<input data-tune="style" placeholder="Стиль" value="'+tuneValue('style')+'"'+keep+'>'+
+      '<input data-tune="title" placeholder="Название" value="'+tuneValue('title')+'"'+keep+'>'+
+      '<input data-tune="lyrics" placeholder="Свой текст песни" value="'+tuneValue('lyrics')+'"'+keep+'>'+
+      '<input data-tune="duration" inputmode="numeric" placeholder="Длина, секунды" value="'+tuneValue('duration')+'"'+keep+'>'+
+      '<input data-tune="model" placeholder="Версия: V6, V6_MINI или V6_WILD" value="'+tuneValue('model')+'"'+keep+'>'+
+      '<input data-tune="vocal" placeholder="Голос: m или f" value="'+tuneValue('vocal')+'"'+keep+'>'+
+      '<input data-tune="styleWeight" placeholder="Вес стиля 0–1" value="'+tuneValue('styleWeight')+'"'+keep+'>'+
+      '<input data-tune="weirdness" placeholder="Необычность 0–1" value="'+tuneValue('weirdness')+'"'+keep+'>'+
+      '<input data-tune="audioWeight" placeholder="Вес звука 0–1" value="'+tuneValue('audioWeight')+'"'+keep+'>'+
+      '<input data-tune="tempo" inputmode="numeric" placeholder="Темп звуков" value="'+tuneValue('tempo')+'"'+keep+'>'+
+      '<input data-tune="key" placeholder="Тональность, например Am" value="'+tuneValue('key')+'"'+keep+'>'+
+      '<input data-tune="loop" placeholder="Зациклить звук: true или false" value="'+tuneValue('loop')+'"'+keep+'>'+
+      '</details>';
+  }
+  if (m.key === 'qwen3-tts') {
+    return '<details class="hint"><summary>Дополнительно</summary>'+
+      '<input data-tune="voice" placeholder="Голос: Vivian, Serena, Uncle_Fu…" value="'+tuneValue('voice')+'"'+keep+'>'+
+      '<input data-tune="language" placeholder="Язык: Russian, English, auto…" value="'+tuneValue('language')+'"'+keep+'>'+
+      '<input data-tune="styleNote" placeholder="Как говорить" value="'+tuneValue('styleNote')+'"'+keep+'>'+
+      '<input data-tune="voiceDescription" placeholder="Описать новый голос" value="'+tuneValue('voiceDescription')+'"'+keep+'>'+
+      '</details>';
+  }
+  if (m.key === 'qwen3-tts-flash') {
+    return '<details class="hint"><summary>Дополнительно</summary>'+
+      '<input data-tune="voice" placeholder="Голос: Cherry, Ethan, Katerina…" value="'+tuneValue('voice')+'"'+keep+'>'+
+      '<input data-tune="language" placeholder="Язык: Russian, Auto, English…" value="'+tuneValue('language')+'"'+keep+'>'+
+      '</details>';
+  }
+  return '';
+}
+function keepTune(){
+  const box = {};
+  document.querySelectorAll('[data-tune]').forEach(function(node){ box[node.getAttribute('data-tune')] = node.value; });
+  window.__tune = box;
+}
+function currentTune(){
+  if (!document.querySelector('[data-tune]')) return null;
+  keepTune();
+  return window.__tune || null;
 }
 function loadChatRecent(){
   if (chatRecentLoaded || !window.nyChat) return chatRecent;
@@ -8046,6 +8095,7 @@ async function generateForm(){
       audio: (m && m.audio) ? genVoice : null,
       audioSeconds: (m && m.audio) ? genVoiceSeconds : 0,
       quality: pickedQuality, duration: pickedDuration, format: pickedAspect,
+      tune: currentTune(),
       group: vkGroupId(), sync: !genAsyncOn()
     })});
     status = r.status;
@@ -8121,6 +8171,7 @@ async function generateChat(){
       audio: (m && m.audio) ? pack.voice : null,
       audioSeconds: (m && m.audio) ? pack.voiceSeconds : 0,
       quality: pack.quality, duration: pack.duration, format: pack.aspect,
+      tune: currentTune(),
       group: vkGroupId(), sync: !genAsyncOn()
     })});
     status = r.status;
