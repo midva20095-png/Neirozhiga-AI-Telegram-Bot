@@ -2676,3 +2676,18 @@ test('наблюдатель держит один таймер и остана�
         harness.restore();
     }
 });
+
+test('неизвестный исход не переключает сообщество, нулевой random_id не выдаётся', () => {
+    assert.equal(vk.maySwitchSender({ stage: 'messages.send', code: 901 }, ''), false);
+    assert.equal(vk.maySwitchSender({ stage: 'messages.send', code: 902 }, ''), false);
+    assert.equal(vk.maySwitchSender({ stage: 'messages.send', code: 911 }, ''), false);
+    assert.equal(vk.maySwitchSender({ stage: 'messages.send', code: 912 }, ''), true);
+    assert.equal(vk.maySwitchSender({ stage: 'messages.send', code: 912 }, '214554778'), false);
+    assert.equal(vk.sendUncertain({ stage: 'messages.send' }), true);
+    assert.equal(vk.sendUncertain({ stage: 'messages.send', code: 901 }), false);
+    assert.equal(vk.sendUncertain({ stage: 'postFile', code: 504 }), false);
+    for (let i = 0; i < 20; i += 1) {
+        const id = Number(vk.deliveryRandomId());
+        assert.equal(id >= 1 && id <= 2147483646, true);
+    }
+});

@@ -1,4 +1,5 @@
 const { AsyncLocalStorage } = require('async_hooks');
+const crypto = require('crypto');
 const axios = require('axios');
 const FormData = require('form-data');
 const sharp = require('sharp');
@@ -610,8 +611,32 @@ function knownVkCode(error) {
     return 0;
 }
 
+// Документированный отказ messages.send: сообщение не сохранено.
+// Другой числовой код этого не доказывает.
+const CONFIRMED_SEND_REFUSAL = new Set([901, 902, 911, 912]);
+
+function confirmedSendRefusal(error) {
+    return CONFIRMED_SEND_REFUSAL.has(knownVkCode(error));
+}
+
+function deliveryRandomId() {
+    return String(crypto.randomInt(1, 2147483647));
+}
+
+function sendUncertain(error) {
+    return !!(error && error.stage === 'messages.send' && !error.notStarted && !confirmedSendRefusal(error));
+}
+
+function maySwitchSender(error, home) {
+    if (home) return false;
+    if (sendUncertain(error)) return false;
+    const code = knownVkCode(error);
+    if (code === 901 || code === 902 || code === 911) return false;
+    return true;
+}
+
 async function sendPlain(token, params, timeoutMs) {
-    const plain = { ...params, random_id: String(Math.floor(Math.random() * 2e9)) };
+    const plain = { ...params, random_id: deliveryRandomId() };
     delete plain.keyboard;
     return call(token, 'messages.send', plain, timeoutMs);
 }
@@ -633,7 +658,7 @@ async function sendMessage(token, params, deadline) {
         return await call(token, 'messages.send', params, deadline ? left : 0);
     } catch (error) {
         const code = knownVkCode(error);
-        if (!code) throw error;
+        if (!confirmedSendRefusal(error)) throw error;
         const againLeft = callBudget(deadline);
         if (deadline && againLeft <= 0) throw error;
         if (params.keyboard && (code === 912 || code === 911)) {
@@ -643,11 +668,11 @@ async function sendMessage(token, params, deadline) {
                 try {
                     return await call(token, 'messages.send', {
                         ...params,
-                        random_id: String(Math.floor(Math.random() * 2e9)),
+                        random_id: deliveryRandomId(),
                         keyboard: next
                     }, deadline ? callBudget(deadline) : 0);
                 } catch (again) {
-                    if (!knownVkCode(again)) throw again;
+                    if (!confirmedSendRefusal(again)) throw again;
                     const againCode = knownVkCode(again);
                     if (againCode !== 912 && againCode !== 911 && !params.attachment) throw again;
                     if (deadline && callBudget(deadline) <= 0) throw again;
@@ -663,7 +688,7 @@ async function sendMessage(token, params, deadline) {
 async function sendText(token, peerId, message, keyboard) {
     return sendMessage(token, {
         peer_id: String(peerId),
-        random_id: String(Math.floor(Math.random() * 2e9)),
+        random_id: deliveryRandomId(),
         message: String(message || '').slice(0, 3500),
         keyboard: keyboard || mainMenu(peerId)
     });
@@ -1374,7 +1399,7 @@ async function postFile(url, field, file, timeoutMs) {
     }
 }
 
-async function deliverFile(token, peerId, caption, attachment, deadline) {
+async function deliverFile(token, peerId, caption, attachment, deadline, randomId) {
     if (deadline && deadline - Date.now() <= 0) {
         const error = new Error('vk upload');
         error.deadlineSpent = true;
@@ -1383,7 +1408,7 @@ async function deliverFile(token, peerId, caption, attachment, deadline) {
     }
     const params = {
         peer_id: String(peerId),
-        random_id: String(Math.floor(Math.random() * 2e9)),
+        random_id: randomId || deliveryRandomId(),
         attachment,
         keyboard: mainMenu(peerId)
     };
@@ -1668,13 +1693,15 @@ async function sendPhoto(token, peerId, file, caption) {
         shrunk = true;
     }
     let lastError = null;
+    const randomId = deliveryRandomId();
     for (let attempt = 1; attempt <= 3; attempt++) {
         try {
             const attachment = await uploadMessagePhoto(token, peerId, blob);
-            await deliverFile(token, peerId, caption, attachment);
+            await deliverFile(token, peerId, caption, attachment, undefined, randomId);
             return;
         } catch (error) {
             lastError = error;
+            if (sendUncertain(error)) throw error;
             const message = String(error && error.message || '');
             if (!shrunk && (blob.buffer.length > 800 * 1024 || /photo empty|photo mismatch|upload HTTP [45]/.test(message))) {
                 blob = await messagePhoto(blob, 1280);
@@ -1717,6 +1744,7 @@ function stopForDeadline(error) {
 
 async function sendDoc(token, peerId, file, caption, title, deadline) {
     const limit = deadline || (Date.now() + FILE_SEND_MS);
+    const randomId = deliveryRandomId();
     let step = 'docs.getMessagesUploadServer';
     try {
         const wait = String(file && file.type || '').startsWith('video/') ? 180000 : 60000;
@@ -1767,7 +1795,7 @@ async function sendDoc(token, peerId, file, caption, title, deadline) {
         if (!doc || doc.id == null || doc.owner_id == null) throw new Error('vk doc');
         if (limit - Date.now() <= 0) throw stopForDeadline(null);
         step = 'messages.send';
-        await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`, limit);
+        await deliverFile(token, peerId, caption, `doc${doc.owner_id}_${doc.id}`, limit, randomId);
     } catch (error) {
         if (error && typeof error === 'object' && !error.stage) error.stage = step;
         noteFileMiss(token, peerId, step, error);
@@ -1790,12 +1818,13 @@ async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
     if (kind === 'video' && !videoSaveBlocked.has(token)) {
         try {
             const attachment = await uploadMessageVideo(token, file, limit);
-            await deliverFile(token, peerId, caption, attachment);
+            const randomId = deliveryRandomId();
+            await deliverFile(token, peerId, caption, attachment, undefined, randomId);
             console.log('ВК: в чат ушло видео этой генерации.');
             return;
         } catch (error) {
             const onSend = error && error.stage === 'messages.send';
-            const uncertainSend = onSend && !error.notStarted && !knownVkCode(error);
+            const uncertainSend = sendUncertain(error);
             if (!onSend && communityByToken(token) && videoSaveDenied(error)) videoSaveBlocked.add(token);
             if (!onSend && videoSaveDenied(error)) noteVideoRefuse(token, peerId, error);
             if (error && (error.uploadsExhausted || error.deadlineSpent || Date.now() >= limit)) {
@@ -1831,6 +1860,7 @@ async function sendImage(token, peerId, buffer, caption) {
         console.log('ВК: в чат ушло фото этой генерации.');
     } catch (error) {
         const mismatch = /photo mismatch/.test(String(error && error.message || ''));
+        if (sendUncertain(error)) throw error;
         console.error(mismatch
             ? 'ВК сохранил другую картинку. Отправляю файл с изображением этой генерации.'
             : `ВК не вставил фото (${error.message || ''}). Отправляю файлом.`);
@@ -4076,10 +4106,7 @@ async function sendToUser(accountIdValue, buffer, mime, caption, groupId, budget
             const code = e && e.code != null && e.code !== '' ? e.code : '';
             const message = e && e.message ? e.message : '';
             if (!(e && e.logged)) console.error(`ВК ${item.id}: файл в чат не ушёл: [${code}] ${message}`);
-            if (home) {
-                if (e && e.stage === 'messages.send' && !e.notStarted && !knownVkCode(e)) return 'unknown';
-                return false;
-            }
+            if (!maySwitchSender(e, home)) return sendUncertain(e) ? 'unknown' : false;
         }
     }
     return false;
@@ -4354,5 +4381,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };
