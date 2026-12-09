@@ -2,32 +2,26 @@
 
 const crypto = require('crypto');
 
-const HOLD_MS = 24 * 60 * 60 * 1000;
-const attempts = new Map();
-
 function cleanAttempt(value) {
     const text = String(value || '').trim();
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(text) ? text : '';
 }
 
-function sweep(now) {
-    const at = Number(now) || Date.now();
-    for (const [key, row] of attempts) {
-        if (at - row.at > HOLD_MS) attempts.delete(key);
-    }
+// Ключ вычисляется из идентификатора попытки и не хранится в памяти.
+// Перезапуск процесса, повтор и одновременные вызовы дают тот же ключ.
+// Пустой или чужой идентификатор каждый раз новый и ни к кому не привязан.
+function stableKey(id) {
+    const bytes = Buffer.from(crypto.createHash('sha256').update('yookassa-attempt-v1:' + id).digest().subarray(0, 16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = bytes.toString('hex');
+    return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
 }
 
-// Один и тот же attemptId — один ключ ЮKassa. Новый attemptId — новая покупка.
-// Пустой идентификатор не привязывается к пользователю и пакету.
-function keyFor(attemptId, now) {
-    sweep(now);
+function keyFor(attemptId) {
     const id = cleanAttempt(attemptId);
     if (!id) return crypto.randomUUID();
-    const found = attempts.get(id);
-    if (found) return found.key;
-    const key = crypto.randomUUID();
-    attempts.set(id, { key, at: Number(now) || Date.now() });
-    return key;
+    return stableKey(id);
 }
 
-module.exports = { cleanAttempt, keyFor, HOLD_MS };
+module.exports = { cleanAttempt, keyFor, stableKey };

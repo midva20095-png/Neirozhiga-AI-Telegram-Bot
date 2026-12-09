@@ -1505,11 +1505,13 @@ async function startBot(app) {
                     promoId = deal.id;
                 }
                 await ctx.reply(`⏳ Генерирую ссылку на оплату для ${text}...`);
+                let attemptId = picked.attemptId;
+                if (picked.attemptFor && picked.attemptFor !== text) attemptId = crypto.randomUUID();
                 const paymentUrl = await createYookassaPayment(amount, `Покупка ${pkg.title}`, text, {
                     userId: String(userId),
                     credits: String(pkg.credits),
                     promo: promoId ? String(promoId) : ''
-                }, picked.attemptId);
+                }, attemptId);
                 if (paymentUrl) {
                     const sum = amount === pkg.price ? `${pkg.price} ₽` : `${amount} ₽ вместо ${pkg.price} ₽`;
                     return ctx.reply(
@@ -1518,7 +1520,7 @@ async function startBot(app) {
                     );
                 }
                 if (promoId) await promo.giveBack(promoId, userId);
-                userAwaitingEmail.set(userId, { pkgId: pkg.id, code: picked.code || '', pay: amount, attemptId: picked.attemptId });
+                userAwaitingEmail.set(userId, { pkgId: pkg.id, code: picked.code || '', pay: amount, attemptId, attemptFor: text });
                 return ctx.reply('⚠️ Не удалось сформировать ссылку. Попробуйте позже.');
             }
             userAwaitingEmail.delete(userId);

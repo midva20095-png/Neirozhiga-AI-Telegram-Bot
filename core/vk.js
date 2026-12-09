@@ -3079,6 +3079,7 @@ function shopKeyboard(items) {
 }
 
 async function sealPreviousMonth(groupId) {
+    if (isBananaCommunity(groupId)) return null;
     const range = activity.previousMonth(new Date());
     const rows = await attachFaces((await monthActivity(groupId, range, 200)).rows);
     return shop.closeMonth(groupId, range, rows);
@@ -3939,6 +3940,7 @@ async function templateCoverFile(image) {
 
 async function publishPrize(groupId, range, winners) {
     const id = String(groupId || '').replace(/\D/g, '');
+    if (isBananaCommunity(id)) return false;
     const item = communityList().find(entry => entry.id === id);
     const list = (Array.isArray(winners) ? winners : []).filter(row => row && row.name).slice(0, 3);
     if (!item || !item.token || !list.length || !range || !(range.start instanceof Date)) return false;
@@ -4482,7 +4484,7 @@ async function startVk() {
         ensureLessonPin(item.token, item.id).catch(() => {
             console.error(`ВК ${item.id}: закреп уроков не подготовлен.`);
         });
-        ensureCommunityWidget(item.id).catch(() => {});
+        if (!isBananaCommunity(item.id)) ensureCommunityWidget(item.id).catch(() => {});
     }
 }
 
@@ -4492,7 +4494,7 @@ function widgetSettingKey(groupId) {
 
 async function ensureCommunityWidget(groupId) {
     const id = String(groupId || '').replace(/\D/g, '');
-    if (!id) return;
+    if (!id || isBananaCommunity(id)) return;
     try {
         const widget = require('./vk-widget');
         const saved = await db.getSettings([widgetSettingKey(id)]);

@@ -2283,9 +2283,16 @@ function startWebApp(options) {
         }
     });
 
+    function refuseBananaAdmin(res, group) {
+        if (!vk.isBananaCommunity(group)) return false;
+        res.status(404).json({ ok: false, error: 'В бананаПапе нет рейтинга, магазина и доната.' });
+        return true;
+    }
+
     app.get('/api/admin/vk/donut', requireAdmin, async (req, res) => {
         try {
             const groupId = vk.communityId(req.query.group);
+            if (refuseBananaAdmin(res, groupId)) return;
             const report = await vk.communityDonut(groupId);
             const rows = await db.listDonutLog(report.id, 200);
             const faces = await vk.attachFaces(rows.map(row => ({ user_id: String(-Number(row.user_id)) })));
@@ -2312,6 +2319,7 @@ function startWebApp(options) {
             const now = new Date();
             const range = req.query.period === 'previous' ? activity.previousMonth(now) : activity.monthRange(now);
             const group = vk.communityId(req.query.group);
+            if (refuseBananaAdmin(res, group)) return;
             const pack = await vk.monthActivity(group, range, 200, { sync: req.query.period !== 'previous' });
             const rows = await vk.attachFaces(pack.rows);
             const hidden = await vk.attachFaces((pack.hidden || []).map(id => ({ user_id: id })));
@@ -2337,6 +2345,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = vk.communityId(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             const ids = await vk.setRatingHidden(group, body.userId, !!body.hide);
             res.json({ ok: true, hidden: ids });
         } catch (e) {
@@ -2349,6 +2358,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = vk.communityId(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             const now = new Date();
             const range = body.period === 'current' ? activity.monthRange(now) : activity.previousMonth(now);
             const period = range.start.toISOString().slice(0, 10);
@@ -2398,6 +2408,7 @@ function startWebApp(options) {
         try {
             const group = vk.communityId(req.query.group);
             if (!group) return res.status(400).json({ error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             const items = await shop.listItems(group, false);
             const orders = await shop.listOrders(group);
             const faces = await vk.attachFaces(orders.map(row => ({ user_id: row.userId })));
@@ -2423,6 +2434,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = vk.communityId(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             const saved = await shop.saveItem(group, body);
             res.json(saved);
         } catch (e) {
@@ -2436,6 +2448,7 @@ function startWebApp(options) {
             const group = vk.communityId(body.group);
             const action = String(body.action || '');
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             if (action === 'cancel') return res.json(await shop.cancelOrder(group, body.id));
             if (action === 'done') {
                 const result = await shop.finishOrder(group, body.id);
@@ -2463,6 +2476,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = vk.communityId(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             if (body.action === 'off') return res.json(await promo.closeAdmin(group, body.id));
             res.json(await promo.addAdmin(group, body));
         } catch (e) {

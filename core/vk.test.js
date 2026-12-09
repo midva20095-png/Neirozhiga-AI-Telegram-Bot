@@ -190,7 +190,7 @@ test('из события ВК берётся только входящий те
     assert.equal(vk.isGreeting('нарисуй кота'), false);
 });
 
-test('бананаПапа не показывает рейтинг, два других сообщества показывают', () => {
+test('бананаПапа не показывает рейтинг, два других сообщества показывают', async () => {
     const banana = JSON.parse(vk.mainMenu(10, '233239057')).buttons.flat().map(button => button.action.label);
     assert.equal(banana.includes('Рейтинг'), false);
     assert.equal(banana.includes('Баланс'), true);
@@ -198,6 +198,7 @@ test('бананаПапа не показывает рейтинг, два др
     const lines = JSON.parse(vk.mainMenu(10, '230706467')).buttons.flat().map(button => button.action.label);
     assert.equal(lines.includes('Рейтинг'), true);
     assert.equal(vk.isBananaCommunity('233239057'), true);
+    assert.equal(await vk.publishPrize('233239057', { start: new Date('2026-01-01T00:00:00Z') }, [{ name: 'А' }]), false);
     assert.equal(vk.isBananaCommunity('230706467'), false);
     assert.equal(vk.isBananaCommunity('214554778'), false);
 });

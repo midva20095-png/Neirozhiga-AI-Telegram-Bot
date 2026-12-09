@@ -247,7 +247,9 @@ async function collectSiteFiles(urls, limit, pauseMs, download) {
         } catch (error) {
             if (!files.length) throw error;
             console.error('Братуха: следующий файл не скачался');
-            break;
+            const failed = new Error('Не получены обе композиции');
+            failed.code = 'partial';
+            throw failed;
         }
     }
     return files;

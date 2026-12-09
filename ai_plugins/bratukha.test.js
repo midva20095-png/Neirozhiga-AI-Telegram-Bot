@@ -27,18 +27,20 @@ test('готовый ролик mp4 и webm принимается как фай
     assert.equal(isMedia(Buffer.from('не файл'.padEnd(40, '.')), 'text/html'), false);
 });
 
-test('если второй файл не скачался, первый остаётся и ссылка не пишется', async () => {
+test('если второй файл не скачался, частичный файл не возвращается и ссылка не пишется', async () => {
     const logs = [];
     const original = console.error;
     console.error = (line) => { logs.push(String(line)); };
     try {
         const first = Buffer.from('one');
-        const files = await collectSiteFiles(['https://files.example/a', 'https://files.example/secret'], 2, 0, async (url) => {
+        await assert.rejects(() => collectSiteFiles(['https://files.example/a', 'https://files.example/secret'], 2, 0, async (url) => {
             if (String(url).endsWith('secret')) throw new Error('https://files.example/secret?sig=1');
             return first;
+        }), (error) => {
+            assert.equal(error.code, 'partial');
+            assert.equal(String(error.message).includes('http'), false);
+            return true;
         });
-        assert.equal(files.length, 1);
-        assert.equal(files[0], first);
         assert.equal(logs.some((line) => line.includes('следующий файл не скачался')), true);
         assert.equal(logs.some((line) => line.includes('http')), false);
         await assert.rejects(() => collectSiteFiles(['https://files.example/a'], 1, 0, async () => {
