@@ -227,23 +227,39 @@ async function vkUserForAppToken(access, fetchImpl) {
     }
 }
 
+function passwordSecret() {
+    return passwordGate() === 'off' ? '' : configuredPassword();
+}
+
+function adminTokenKey(subject) {
+    if (String(subject) === 'password') {
+        const secret = passwordSecret();
+        return secret ? `admin-password:${secret}` : '';
+    }
+    return `admin:${secretBase()}`;
+}
+
 function issueAdminToken(subject) {
+    const key = adminTokenKey(subject);
+    if (!key) return '';
     const ttl = String(subject) === 'password' ? PASSWORD_TOKEN_TTL_SEC : ADMIN_TOKEN_TTL_SEC;
     const exp = Math.floor(Date.now() / 1000) + ttl;
     const body = Buffer.from(JSON.stringify({ sub: String(subject), exp })).toString('base64url');
-    const sig = hmac(`admin:${secretBase()}`, body).toString('base64url');
+    const sig = hmac(key, body).toString('base64url');
     return `${body}.${sig}`;
 }
 
 function verifyAdminToken(token, nowSec) {
     const [body, sig] = String(token || '').split('.');
     if (!body || !sig) return null;
-    const expected = hmac(`admin:${secretBase()}`, body).toString('base64url');
-    if (!safeEqual(expected, sig)) return null;
     try {
         const data = JSON.parse(Buffer.from(body, 'base64url').toString());
         const now = Number.isFinite(nowSec) ? nowSec : Date.now() / 1000;
-        if (!data.exp || data.exp < now) return null;
+        if (!data || !data.exp || data.exp < now) return null;
+        const key = adminTokenKey(data.sub);
+        if (!key) return null;
+        const expected = hmac(key, body).toString('base64url');
+        if (!safeEqual(expected, sig)) return null;
         if (data.sub !== 'password' && !isAdminId(data.sub)) return null;
         return data;
     } catch (e) {

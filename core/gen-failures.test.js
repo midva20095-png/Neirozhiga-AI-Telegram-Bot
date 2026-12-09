@@ -104,6 +104,8 @@ test('маршрут сбоев требует админа и не отдаёт
     const card = adminHtml.slice(adminHtml.indexOf('function genFailureCard'), adminHtml.indexOf('async function paintGenFailures'));
     ['Вернуть', 'Начислить', 'Списать'].forEach(label => assert.equal(card.includes(label), false));
     const { startWebApp } = require('../ui_modules/webapp_server');
+    const previousPassword = process.env.ADMIN_PASSWORD;
+    process.env.ADMIN_PASSWORD = 'long-enough-password';
     const token = auth.issueAdminToken('password');
     const app = startWebApp({ listen: false });
     const server = await listen(app);
@@ -134,6 +136,8 @@ test('маршрут сбоев требует админа и не отдаёт
         assert.equal(refused.reason, 'bad_platform');
         assert.equal(refused.rows.length, 0);
     } finally {
+        if (previousPassword == null) delete process.env.ADMIN_PASSWORD;
+        else process.env.ADMIN_PASSWORD = previousPassword;
         await new Promise(resolve => server.close(resolve));
     }
 });
