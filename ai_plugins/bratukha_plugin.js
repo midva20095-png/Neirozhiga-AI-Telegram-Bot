@@ -2,6 +2,27 @@ require('dotenv').config();
 const axios = require('axios');
 const { buildSiteInput, siteModes, collectResultUrls, mediaName, mediaType, assertVoiceText } = require('../core/bratukha_input');
 
+function providerFact(data) {
+    if (data == null || data === '') return 'тело пусто';
+    if (typeof data === 'string') return 'текст ' + Buffer.byteLength(data);
+    if (typeof data !== 'object') return 'вид иной';
+    const nested = data.error && typeof data.error === 'object' ? data.error : data;
+    const raw = nested.code != null ? nested.code : nested.error_code;
+    let code = '';
+    if (typeof raw === 'number' && Number.isFinite(raw)) code = String(raw);
+    else if (typeof raw === 'string' && /^[a-z0-9_]{1,40}$/i.test(raw)) code = raw;
+    let size = 0;
+    try { size = Buffer.byteLength(JSON.stringify(data)); } catch (error) { size = 0; }
+    return 'json ' + size + (code ? ', код ' + code : '');
+}
+
+function safeApiMessage(data, status) {
+    const nested = data && data.error && typeof data.error === 'object' ? data.error : data;
+    const message = nested && typeof nested.message === 'string' ? nested.message : '';
+    if (message && message.length <= 180 && !/https?:\/\//i.test(message)) return message;
+    return 'Ошибка API: статус ' + status + ', ' + providerFact(data);
+}
+
 // Берем URL из переменных Railway или ставим рабочий дефолт
 const BRATUKHA_API_URL = process.env.BRATUKHA_API_URL || 'https://bratuha.ru/api/v1';
 
@@ -65,7 +86,7 @@ async function uploadBuffer(apiKey, buf, mimeType = 'image/jpeg', filename = 'in
         );
 
         if (!res.data?.url) {
-            throw new Error(`В ответе /uploads нет url: ${JSON.stringify(res.data)}`);
+            throw new Error('В ответе /uploads нет url: ' + providerFact(res.data));
         }
         return res.data.url;
     }
@@ -89,7 +110,7 @@ async function uploadBuffer(apiKey, buf, mimeType = 'image/jpeg', filename = 'in
 
     const { url, fields, publicUrl } = presignRes.data || {};
     if (!url || !fields || !publicUrl) {
-        throw new Error(`Неполный ответ /uploads/presign: ${JSON.stringify(presignRes.data)}`);
+        throw new Error('Неполный ответ /uploads/presign: ' + providerFact(presignRes.data));
     }
 
     const form = new FormData();
@@ -107,8 +128,7 @@ async function uploadBuffer(apiKey, buf, mimeType = 'image/jpeg', filename = 'in
     });
 
     if (!uploadRes.ok) {
-        const errText = await uploadRes.text();
-        throw new Error(`Ошибка загрузки на presigned URL: ${uploadRes.status} ${errText}`);
+        throw new Error('Ошибка загрузки на presigned URL: ' + uploadRes.status);
     }
 
     return publicUrl;
@@ -141,8 +161,8 @@ async function postOperation(apiKey, tool, input) {
     } catch (err) {
         if (err.response) {
             const errData = err.response.data || {};
-            console.error(`🚨 [Bratukha API Error] Status: ${err.response.status}`, JSON.stringify(errData));
-            const error = new Error(errData.error?.message || errData.message || `Ошибка API: статус ${err.response.status}`);
+            console.error(`🚨 [Bratukha API Error] Status: ${err.response.status}`, providerFact(errData));
+            const error = new Error(safeApiMessage(errData, err.response.status));
             error.response = err.response;
             throw error;
         }
@@ -409,8 +429,8 @@ async function processRequest(context) {
     } catch (err) {
         if (err.response) {
             const errData = err.response.data;
-            console.error(`🚨 [Bratukha API Error] Status: ${err.response.status}`, JSON.stringify(errData));
-            throw new Error(errData.error?.message || errData.message || `Ошибка API: статус ${err.response.status}`);
+            console.error(`🚨 [Bratukha API Error] Status: ${err.response.status}`, providerFact(errData));
+            throw new Error(safeApiMessage(errData, err.response.status));
         }
         throw err;
     }
