@@ -78,6 +78,10 @@ function textHash(text) {
   return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
 }
 
+function audienceHash(ids) {
+  return crypto.createHash('sha256').update(sortIds(ids).join('\n'), 'utf8').digest('hex');
+}
+
 function preview(text) {
   return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
@@ -165,7 +169,10 @@ function createBroadcast(deps) {
       Promise.resolve(lease.renew(owner, now())).then((ok) => {
         if (closed || ok !== false) return;
         if (slot && slot.job && slot.job.status === 'running') slot.job.stop = true;
-      }).catch(() => {});
+      }).catch(() => {
+        if (closed) return;
+        if (slot && slot.job && slot.job.status === 'running') slot.job.stop = true;
+      });
     }, renewEvery) : null;
     if (timer && timer.unref) timer.unref();
     return async () => {
@@ -236,6 +243,7 @@ function createBroadcast(deps) {
       failed: job.failed,
       offset: job.offset,
       textHash: job.textHash,
+      audienceHash: job.audienceHash || '',
       text: job.text,
       preview: preview(job.text),
       who: job.who,
@@ -305,6 +313,7 @@ function createBroadcast(deps) {
       subscribers: !!spec.subscribers,
       text: spec.text,
       textHash: spec.textHash,
+      audienceHash: spec.audienceHash || '',
       who: spec.who,
       ids: spec.ids,
       total: spec.total,
@@ -435,6 +444,7 @@ function createBroadcast(deps) {
         subscribers,
         text,
         textHash: textHash(text),
+        audienceHash: audienceHash(ids),
         who: input.who || 'пароль',
         ids,
         total: ids.length,
@@ -465,12 +475,17 @@ function createBroadcast(deps) {
         if (!saved || saved.status !== 'running') return { status: 404, body: { error: 'Нет прерванной рассылки' } };
         const ids = sortIds(await deps.listIds(saved.platform, saved.subscribers));
         if (token.stop) return cancelled(token);
+        const listed = audienceHash(ids);
+        if (!saved.audienceHash || saved.audienceHash !== listed) {
+          return { status: 409, body: { ok: false, error: 'Список получателей не подтверждён' } };
+        }
         const offset = Math.max(0, Number(saved.offset) || 0);
         return begin({
           platform: saved.platform,
           subscribers: saved.subscribers,
           text: String(saved.text || ''),
           textHash: saved.textHash || textHash(saved.text || ''),
+          audienceHash: listed,
           who: (input && input.who) || saved.who || 'пароль',
           ids: ids.slice(offset),
           total: Number(saved.total) || ids.length,
@@ -576,6 +591,6 @@ function attachBroadcast(app, deps) {
 }
 
 module.exports = {
-  sortIds, textHash, deliveryPlan, createBroadcast, attachBroadcast, pgLease, memoryLease,
+  sortIds, textHash, audienceHash, deliveryPlan, createBroadcast, attachBroadcast, pgLease, memoryLease,
   FLUSH_EVERY, REPEAT_MS, STATE_KEY, LEASE_KEY, LEASE_MS, RENEW_MS, KEEP_MS
 };
