@@ -1,6 +1,12 @@
 const { GoogleGenAI } = require('@google/genai');
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+function geminiClient() {
+    const httpOptions = {
+        fetch: (url, init) => fetch(url, Object.assign({}, init, { redirect: 'manual' }))
+    };
+    if (process.env.GEMINI_API_BASE) httpOptions.baseUrl = process.env.GEMINI_API_BASE;
+    return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '', httpOptions });
+}
 
 const MODEL_MAPPING = {
     'flash': 'gemini-3.8-flash',
@@ -52,7 +58,7 @@ async function processRequest({ prompt, fileBuffer, fileBuffers, mimeType, mimeT
 
         if (imageConfig) generatePayload.config = imageConfig;
 
-        const response = await ai.models.generateContent(generatePayload);
+        const response = await geminiClient().models.generateContent(generatePayload);
 
         let textOutput = '';
         let imageBuffer = null;

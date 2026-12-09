@@ -3,8 +3,8 @@ const https = require('https');
 const crypto = require('crypto');
 
 const agent = new https.Agent({ rejectUnauthorized: false });
-const AUTH_URL = 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth';
-const API_URL = 'https://api.giga.chat/v1/chat/completions';
+const AUTH_URL = process.env.GIGACHAT_AUTH_URL || 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth';
+const API_URL = process.env.GIGACHAT_API_URL || 'https://api.giga.chat/v1/chat/completions';
 
 const MODELS = {
   'giga-lite': 'GigaChat-2',
@@ -29,7 +29,8 @@ async function getToken() {
       Authorization: key.startsWith('Basic ') ? key : `Basic ${key}`
     },
     httpsAgent: agent,
-    timeout: 20000
+    timeout: 20000,
+    maxRedirects: 0
   });
   token = res.data.access_token;
   tokenUntil = Date.now() + 25 * 60 * 1000;
@@ -50,7 +51,8 @@ async function processRequest({ prompt, modelKey = 'giga-lite' }) {
       Authorization: `Bearer ${access}`
     },
     httpsAgent: agent,
-    timeout: 60000
+    timeout: 60000,
+    maxRedirects: 0
   });
   const text = res.data?.choices?.[0]?.message?.content || 'Пустой ответ';
   return { type: 'text', text };

@@ -1,7 +1,7 @@
 const kie = require('../core/kie');
 const db = require('../core/db');
 
-const API = 'https://api.kie.ai';
+const API = process.env.KIE_API_URL || 'https://api.kie.ai';
 const FILE_API = 'https://kieai.redpandaai.co';
 const POLL_MS = 2500;
 const POLL_TRIES = 48;
