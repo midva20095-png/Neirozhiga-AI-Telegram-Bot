@@ -2345,9 +2345,9 @@ async function runJob(token, peerId, account, job) {
         });
         const video = videoWait.isVideo(prepared.model);
         const audio = prepared.model.kind === 'audio';
-        const suno = audio && (prepared.model.key === 'suno' || job.modelKey === 'suno');
         const pace = require('./gen-jobs');
-        const progressSpec = (video || suno) ? {
+        const long = pace.isLongModel(prepared.model) || pace.isLongModel({ key: job.modelKey, kind: prepared.model.kind });
+        const progressSpec = long ? {
             kind: video ? 'video' : 'audio',
             modelName: prepared.model.name,
             expectedMs: pace.expectedMs(video ? 'video' : 'audio', [])

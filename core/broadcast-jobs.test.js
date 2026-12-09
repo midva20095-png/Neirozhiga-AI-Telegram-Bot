@@ -161,7 +161,7 @@ test('состояние пишется каждые 50 отправок и в �
   assert.match(box.notes[1], /итог/);
 });
 
-test('после перезапуска состояние читается из settings и продолжение идёт со смещения', async () => {
+test('после перезапуска прерванная рассылка не продолжается', async () => {
   const saved = {
     jobId: 'old',
     status: 'running',
@@ -188,15 +188,17 @@ test('после перезапуска состояние читается из
   assert.equal(view.sent, 2);
   assert.equal(view.total, 5);
   const resumed = await box.book.resume({ who: '7' });
-  assert.equal(resumed.status, 200);
-  await box.book.wait(resumed.body.jobId);
-  assert.deepEqual(sent, ['3', '4', '5']);
-  const job = box.book.get(resumed.body.jobId);
-  assert.equal(job.status, 'done');
-  assert.equal(job.sent, 5);
-  assert.equal(job.offset, 5);
-  assert.equal(box.notes.length, 1);
-  assert.match(box.notes[0], /итог/);
+  assert.equal(resumed.status, 409);
+  assert.equal(resumed.body.error, 'Продолжение прерванной рассылки отключено, чтобы не отправить сообщения повторно');
+  assert.deepEqual(sent, []);
+  assert.equal(box.book.get(resumed.body && resumed.body.jobId), null);
+  assert.equal(box.notes.length, 0);
+  const again = await box.book.active();
+  assert.equal(again.status, 'interrupted');
+  box.store.value = null;
+  const missing = await box.book.resume();
+  assert.equal(missing.status, 404);
+  assert.deepEqual(sent, []);
 });
 
 test('тот же текст и платформа в течение 10 минут просят подтверждение', async () => {
@@ -364,10 +366,11 @@ test('одновременные start и resume не шлют дважды', as
     book.start({ text: 'новая', platform: 'tg', who: '7' }),
     book.resume({ who: '7' })
   ]);
-  const codes = [started.status, resumed.status].sort();
-  assert.deepEqual(codes, [200, 409]);
+  assert.equal(resumed.status, 409);
+  assert.equal(resumed.body.error, 'Продолжение прерванной рассылки отключено, чтобы не отправить сообщения повторно');
+  assert.equal(started.status, 200);
   release();
-  await book.wait();
+  await book.wait(started.body.jobId);
   assert.deepEqual(counter.per(), { '1': 1, '2': 1 });
 });
 

@@ -61,6 +61,11 @@ test('у пользователя одна активная задача, чуж
     assert.equal(jobs.isLongModel({ kind: 'audio', key: 'qwen3-tts-flash' }), false);
     assert.equal(jobs.isLongModel({ kind: 'text', key: 'flash' }), false);
     assert.equal(jobs.isLongModel({ kind: 'image', key: 'nano-banana' }), false);
+    const catalog = require('./catalog');
+    catalog.BASE_MODELS.forEach(model => {
+        const long = model.kind === 'video' || model.key === 'suno';
+        assert.equal(jobs.isLongModel(model), long, model.key);
+    });
 });
 
 test('готовые и ошибочные задачи стираются через 30 минут, живая остаётся', () => {
