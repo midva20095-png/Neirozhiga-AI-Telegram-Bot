@@ -79,7 +79,9 @@ test('реальные пути моделей не повторяют плат�
         kieKey: process.env.KIE_API_KEY,
         gigaUrl: process.env.GIGACHAT_API_URL,
         gigaAuth: process.env.GIGACHAT_AUTH_URL,
-        gigaKey: process.env.GIGACHAT_AUTH_KEY
+        gigaKey: process.env.GIGACHAT_AUTH_KEY,
+        geminiKey: process.env.GEMINI_API_KEY,
+        geminiBase: process.env.GEMINI_API_BASE
     };
     process.env.BRATUKHA_API_URL = gate.base;
     process.env.BRATUKHA_API_KEY = 'paid-redirect-test';
@@ -109,6 +111,27 @@ test('реальные пути моделей не повторяют плат�
             assert.equal(added.filter(line => line === 'POST /operations').length, 4);
             assert.equal(added.filter(line => line === 'POST /openai/v1/responses').length, 1);
         }
+        const beforeUpload = gate.hits.length;
+        await rejectOnce(() => bratukha.processRequest({
+            prompt: 'картинка',
+            modelKey: 'qwen-image',
+            pauseMs: 0,
+            fileBuffer: Buffer.from('png')
+        }));
+        const uploadHits = gate.hits.slice(beforeUpload);
+        assert.deepEqual(uploadHits, ['POST /uploads']);
+        process.env.GEMINI_API_KEY = 'paid-redirect-test';
+        process.env.GEMINI_API_BASE = gate.base;
+        const gemini = fresh('./google_gemini_plugin');
+        for (const code of [307, 308]) {
+            gate.setCode(code);
+            const mark = gate.hits.length;
+            await rejectOnce(() => gemini.processRequest({ prompt: 'привет', modelKey: 'flash' }));
+            const added = gate.hits.slice(mark);
+            assert.equal(added.includes('POST /replay'), false);
+            assert.equal(added.length, 1);
+            assert.equal(added[0].startsWith('POST '), true);
+        }
         const beforeAuth = gate.hits.length;
         process.env.GIGACHAT_AUTH_URL = gate.base + '/oauth-redirect';
         const again = fresh('./gigachat_plugin');
@@ -133,7 +156,9 @@ test('реальные пути моделей не повторяют плат�
             KIE_API_KEY: prev.kieKey,
             GIGACHAT_API_URL: prev.gigaUrl,
             GIGACHAT_AUTH_URL: prev.gigaAuth,
-            GIGACHAT_AUTH_KEY: prev.gigaKey
+            GIGACHAT_AUTH_KEY: prev.gigaKey,
+            GEMINI_API_KEY: prev.geminiKey,
+            GEMINI_API_BASE: prev.geminiBase
         })) {
             if (value == null) delete process.env[key];
             else process.env[key] = value;

@@ -60,6 +60,7 @@ async function uploadBuffer(apiKey, buf, mimeType = 'image/jpeg', filename = 'in
                     'Content-Type': 'application/json',
                 },
                 timeout: 60_000,
+                maxRedirects: 0
             }
         );
 
@@ -82,6 +83,7 @@ async function uploadBuffer(apiKey, buf, mimeType = 'image/jpeg', filename = 'in
                 'Content-Type': 'application/json',
             },
             timeout: 30_000,
+            maxRedirects: 0
         }
     );
 
