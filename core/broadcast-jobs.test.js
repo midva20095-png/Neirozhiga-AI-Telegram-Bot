@@ -1,3 +1,4 @@
+require('./test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -615,11 +616,11 @@ test('два процесса: живая аренда даёт 409, после 
   await other.wait(yours.body.jobId);
 });
 
-test('postgres: аренда рассылки берётся условным обновлением', { skip: process.env.BROADCAST_DATABASE_URL ? false : 'нет BROADCAST_DATABASE_URL' }, () => {
+test('postgres: аренда рассылки берётся условным обновлением', { skip: require('./test-db-guard').liveSkip() }, () => {
   const { spawnSync } = require('node:child_process');
   const result = spawnSync(process.execPath, ['core/broadcast-lease.live.js'], {
     cwd: path.join(__dirname, '..'),
-    env: Object.assign({}, process.env, { DATABASE_URL: process.env.BROADCAST_DATABASE_URL }),
+    env: require('./test-db-guard').liveChildEnv(),
     encoding: 'utf8'
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);

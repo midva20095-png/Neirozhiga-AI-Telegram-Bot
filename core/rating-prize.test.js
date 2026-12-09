@@ -1,8 +1,10 @@
+require('./test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { liveSkip, liveChildEnv } = require('./test-db-guard');
 
 test('отметка месяца ставится только после начисления', () => {
     const src = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
@@ -16,10 +18,10 @@ test('отметка месяца ставится только после на�
     assert.match(block, /already: !body\.again/);
 });
 
-test('postgres: приз рейтинга одному победителю один раз', { skip: process.env.RATING_DATABASE_URL ? false : 'нет RATING_DATABASE_URL' }, () => {
+test('postgres: приз рейтинга одному победителю один раз', { skip: liveSkip() }, () => {
     const result = spawnSync(process.execPath, ['core/rating-prize.live.js'], {
         cwd: path.join(__dirname, '..'),
-        env: { ...process.env, DATABASE_URL: process.env.RATING_DATABASE_URL },
+        env: liveChildEnv(),
         encoding: 'utf8'
     });
     assert.equal(result.status, 0, result.stderr || result.stdout);

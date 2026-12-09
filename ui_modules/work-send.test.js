@@ -1,3 +1,4 @@
+require('../core/test-secrets');
 const db = require('../core/db');
 const vk = require('../core/vk');
 const test = require('node:test');

@@ -1,3 +1,4 @@
+require('../core/test-secrets');
 // Потерянный ответ POST не доказывает, что операция не создана.
 // Неизвестный исход по-прежнему доходит до settleProviderFailure: финансовый возврат этим PR не меняется.
 const test = require('node:test');

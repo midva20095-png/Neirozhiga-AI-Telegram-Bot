@@ -1,25 +1,13 @@
+require('./test-secrets');
 const assert = require('node:assert/strict');
+const { adoptTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
 
-function localChargeUrl(value) {
-    try {
-        const parsed = new URL(String(value || ''));
-        const protocol = parsed.protocol;
-        const host = parsed.hostname;
-        const name = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
-        return (protocol === 'postgres:' || protocol === 'postgresql:')
-            && (host === 'localhost' || host === '127.0.0.1')
-            && name === 'gen_charge_test';
-    } catch (error) {
-        return false;
-    }
-}
-
-const url = process.env.GEN_CHARGE_DATABASE_URL || '';
-if (!localChargeUrl(url)) {
-    console.error('Нужен локальный GEN_CHARGE_DATABASE_URL на базу gen_charge_test. Боевой адрес не принимается.');
+try {
+    adoptTestUrl(process.env.GEN_CHARGE_DATABASE_URL || '');
+} catch (error) {
+    console.error(error.message);
     process.exit(1);
 }
-process.env.DATABASE_URL = url;
 
 const db = require('./db');
 
@@ -188,27 +176,13 @@ async function assertPoolIdle() {
 }
 
 async function main() {
-    const probe = await db.pool.connect();
-    let addr = '';
-    let name = '';
     try {
-        const seen = await probe.query('SELECT inet_server_addr()::text AS addr, current_database() AS name');
-        addr = String(seen.rows[0] && seen.rows[0].addr || '').split('/')[0];
-        name = String(seen.rows[0] && seen.rows[0].name || '');
-    } finally {
-        probe.release();
-    }
-    if (addr !== '127.0.0.1' && addr !== '::1') {
-        console.error('Отказ: сервер базы не локальный', addr || 'пусто');
+        await assertConnectedTestDatabase(db.pool);
+    } catch (error) {
+        console.error(error.message);
         await db.pool.end();
         process.exit(1);
     }
-    if (name !== 'gen_charge_test') {
-        console.error('Отказ: база не gen_charge_test', name || 'пусто');
-        await db.pool.end();
-        process.exit(1);
-    }
-    console.log('ok адрес базы локальный', addr, name);
     await db.initDB();
     await db.pool.query('DELETE FROM gen_charge');
     await db.pool.query('DELETE FROM history WHERE user_id >= 910000 AND user_id < 910100');

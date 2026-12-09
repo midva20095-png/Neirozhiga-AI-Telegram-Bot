@@ -1,7 +1,10 @@
+require('./test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { localTestUrl, adoptTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
 
-if (process.env.DATABASE_URL_TEST) process.env.DATABASE_URL = process.env.DATABASE_URL_TEST;
+const liveUrl = process.env.GEN_CHARGE_DATABASE_URL || '';
+if (localTestUrl(liveUrl)) adoptTestUrl(liveUrl);
 const db = require('./db');
 
 let turn = Promise.resolve();
@@ -326,7 +329,7 @@ test('debitBalance атомарен и не списывает без history', 
   });
 });
 
-const live = process.env.DATABASE_URL_TEST;
+const live = localTestUrl(liveUrl);
 
 async function liveReset() {
   await db.pool.query('DROP TRIGGER IF EXISTS fail_update ON users');
@@ -337,8 +340,12 @@ async function liveReset() {
   await db.pool.query('INSERT INTO users (user_id, balance) VALUES (42, 0)');
 }
 
-test('postgres: схемы шага 1a и конкурентный вебхук', { skip: live ? false : 'нет DATABASE_URL_TEST' }, async () => {
-  await serial(async () => { try {
+test('postgres: схемы шага 1a и конкурентный вебхук', { skip: live ? false : 'нет локального GEN_CHARGE_DATABASE_URL на gen_charge_test' }, async () => {
+  await serial(async () => {
+  let opened = false;
+  try {
+  await assertConnectedTestDatabase(db.pool);
+  opened = true;
   await db.pool.query('DROP TABLE IF EXISTS history, yookassa_payment, users CASCADE');
   await db.pool.query('DROP SEQUENCE IF EXISTS fail_update_seq, fail_history_seq');
   await db.pool.query(`
@@ -487,6 +494,7 @@ test('postgres: схемы шага 1a и конкурентный вебхук'
   const spent = await db.debitBalance('42', 4, 'Генерация · тест');
   assert.deepEqual(spent, { ok: true, balance: 6 });
   } finally {
+    if (opened) await db.pool.query('DROP TABLE IF EXISTS history, yookassa_payment, users CASCADE');
     await db.pool.end();
   }
   });

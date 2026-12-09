@@ -1,9 +1,19 @@
+require('./test-secrets');
 const assert = require('node:assert/strict');
+const { adoptTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
+try {
+    adoptTestUrl(process.env.GEN_CHARGE_DATABASE_URL || '');
+} catch (error) {
+    console.error(error.message);
+    process.exit(1);
+}
 const db = require('./db');
 const jobs = require('./broadcast-jobs');
 
 async function main() {
     const pool = db.pool;
+    await assertConnectedTestDatabase(pool);
+    try {
     await pool.query('DROP TABLE IF EXISTS settings');
     await pool.query(`
         CREATE TABLE settings (
@@ -63,7 +73,10 @@ async function main() {
     release();
     await right.wait(retry.body.jobId);
 
-    await pool.end();
+    } finally {
+        await pool.query('DROP TABLE IF EXISTS settings');
+        await pool.end();
+    }
 }
 
 main().catch(async (error) => {
