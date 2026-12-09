@@ -489,7 +489,7 @@ test('фоновая Suno отправляет обе сохранённые к�
         { userId: '-230706467', workId: '32', group: '214554778', kind: 'audio', budgetMs: 300000 }
     ]);
     assert.equal(jobs.viewJob(opened.job).status, 'done');
-    assert.equal(jobs.isLongModel({ key: 'qwen3-tts', kind: 'audio' }), false);
+    assert.equal(jobs.isLongModel({ key: 'qwen3-tts', kind: 'audio' }), true);
     assert.equal(jobs.isLongModel({ key: 'suno', kind: 'audio' }), true);
     jobs.resetJobs();
 });
