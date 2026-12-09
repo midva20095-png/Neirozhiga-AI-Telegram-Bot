@@ -148,6 +148,14 @@ function verifyVkLaunchString(search) {
 }
 
 // Подпись параметров запуска мини-приложения ВК. Секрет — защищённый ключ приложения.
+function communityClaim(signedGroup, claimed) {
+    const signed = String(signedGroup || '').replace(/\D/g, '');
+    const asked = String(claimed == null ? '' : claimed).replace(/\D/g, '');
+    if (!signed || signed === '0') return '';
+    if (asked && asked !== signed) return '';
+    return signed;
+}
+
 function verifyVkLaunch(input) {
     if (typeof input === 'string') return verifyVkLaunchString(input);
     if (!input || typeof input !== 'object') return null;
@@ -374,6 +382,7 @@ module.exports = {
     signFileToken,
     verifyFileToken,
     FILE_TOKEN_TTL_SEC,
+    communityClaim,
     verifyVkLaunch,
     vkUserForAppToken,
     issueAdminToken,

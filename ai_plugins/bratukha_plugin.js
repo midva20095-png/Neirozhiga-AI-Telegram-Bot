@@ -1,6 +1,6 @@
 require('dotenv').config();
 const axios = require('axios');
-const { buildSiteInput, siteModes, collectResultUrls, mediaName, mediaType, assertVoiceText } = require('../core/bratukha_input');
+const { buildSiteInput, siteModes, collectResultUrls, mediaName, mediaType, assertVoiceText, voiceInput } = require('../core/bratukha_input');
 
 function providerFact(data) {
     if (data == null || data === '') return 'тело пусто';
@@ -328,6 +328,7 @@ async function runSite(context) {
                 aspect: context.aspectRatio,
                 duration: context.duration,
                 quality: context.quality,
+                tune: context.tune,
                 mode
             });
             const modelName = built.input && built.input.model ? ' ' + built.input.model : '';
@@ -378,7 +379,10 @@ async function processRequest(context) {
     const voice = toolSlug === 'qwen3-tts' || toolSlug === 'qwen3-tts-flash';
     if (voice) assertVoiceText(prompt, toolSlug);
     const inputData = {};
-    if (prompt) {
+    if (voice) {
+        Object.assign(inputData, voiceInput(toolSlug, prompt, context.tune));
+        inputData.prompt = inputData.text;
+    } else if (prompt) {
         inputData.prompt = prompt;
         inputData.text = prompt;
     }

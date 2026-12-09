@@ -145,6 +145,44 @@ test('неудачная генерация возвращает исходну�
     }
 });
 
+test('одна пригодная композиция сохраняется и 30 кредитов списываются один раз', async () => {
+    const state = book(100);
+    let saved = 0;
+    const restore = install(state, {
+        saveWork: async () => {
+            saved += 1;
+            return saved;
+        }
+    });
+    try {
+        const out = await gen.run({
+            userId: '42',
+            prompt: 'тихая песня про дождь',
+            model: { key: 'suno', name: 'Suno', provider: 'bratukha', cost: 30 },
+            plugin: {
+                processRequest: async () => ({ type: 'audio', buffer: Buffer.from('one'), extra: [Buffer.from('two')], text: '' })
+            },
+            charge: 30,
+            keepModel: true
+        });
+        assert.equal(saved, 2);
+        assert.equal(out.workId, 1);
+        assert.deepEqual(out.saved, [1, 2]);
+        assert.equal(state.balance, 70);
+        assert.deepEqual(state.history.map(row => row.delta), [-30]);
+        const id = [...state.charges.keys()][0];
+        assert.equal(state.charges.get(id).status, 'succeeded');
+        const again = await db.refundGenCharge(id);
+        assert.equal(again.ok, false);
+        const marked = await db.markGenRefundDue(id);
+        assert.equal(marked.status, 'succeeded');
+        assert.equal(state.balance, 70);
+        assert.equal(state.history.filter(row => row.delta === 30).length, 0);
+    } finally {
+        restore();
+    }
+});
+
 test('повторный возврат не начисляет второй раз', async () => {
     const state = book(100);
     const restore = install(state);

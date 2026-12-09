@@ -106,19 +106,7 @@ function buildSiteInput(spec, opts) {
     if (kind === 'audio' && tool === 'suno') {
         const mode = sunoMode(o.quality);
         const text = assertSunoText(o.prompt, mode);
-        if (mode === 'sounds') {
-            return { tool, input: { suno_generation_type: 'sounds', sounds_model: 'V6', sounds_prompt: text } };
-        }
-        return {
-            tool,
-            input: {
-                suno_generation_type: 'create_track',
-                customMode: 'false',
-                suno_model: 'V6',
-                instrumental: mode === 'instrumental' ? 'true' : 'false',
-                prompt_simple: text
-            }
-        };
+        return sunoBody(tool, mode, text, o.tune);
     }
 
     if (spec.audio) {
@@ -383,4 +371,152 @@ function assertSunoText(prompt, quality) {
     return raw;
 }
 
-module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoMode, sunoTextLength, sunoTextLimit, assertSunoText, voiceTextLimit, assertVoiceText };
+const SUNO_MODELS = ['V6', 'V6_MINI', 'V6_WILD'];
+const SUNO_KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'Cm', 'C#m', 'Dm', 'D#m', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'A#m', 'Bm'];
+const QWEN_VOICES = ['Vivian', 'Serena', 'Ono_Anna', 'Sohee', 'Uncle_Fu', 'Dylan', 'Eric', 'Ryan', 'Aiden'];
+const QWEN_LANGS = ['Russian', 'auto', 'English', 'Chinese', 'German', 'French', 'Spanish', 'Italian', 'Portuguese', 'Japanese', 'Korean'];
+const FLASH_VOICES = ['Cherry', 'Ethan', 'Nofish', 'Jennifer', 'Ryan', 'Katerina', 'Elias', 'Jada', 'Dylan', 'Sunny', 'li', 'Marcus', 'Roy', 'Peter', 'Rocky', 'Kiki', 'Eric'];
+const FLASH_LANGS = ['Russian', 'Auto', 'English', 'Chinese', 'German', 'French', 'Spanish', 'Italian', 'Portuguese', 'Japanese', 'Korean', 'Thai'];
+const TUNE_NAMES = ['lyrics', 'style', 'title', 'duration', 'model', 'vocal', 'styleWeight', 'weirdness', 'audioWeight', 'tempo', 'key', 'loop', 'voice', 'language', 'styleNote', 'voiceDescription'];
+
+function userTuneError(text) {
+    const error = new Error(text);
+    error.code = 'user';
+    throw error;
+}
+
+function readTune(raw) {
+    if (raw && (raw.clone || raw.audio || raw.reference || raw.voice_consent)) userTuneError('Клонирование голоса не включено.');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    TUNE_NAMES.forEach(name => {
+        if (raw[name] == null) return;
+        const text = String(raw[name]).trim();
+        if (text) out[name] = text;
+    });
+    return out;
+}
+
+function unitRange(value, label) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > 1) userTuneError(label + ' задаётся от 0 до 1.');
+    return Math.round(n * 100) / 100;
+}
+
+function assertSunoTune(quality, tune, prompt) {
+    const mode = sunoMode(quality);
+    const t = readTune(tune);
+    if (mode === 'sounds') {
+        if (t.lyrics || t.style || t.title || t.vocal || t.styleWeight || t.weirdness || t.audioWeight || t.voiceDescription) {
+            userTuneError('Для звуков доступны темп, тональность и зацикливание.');
+        }
+        if (t.model && !SUNO_MODELS.includes(t.model)) userTuneError('Такой версии Suno нет.');
+        if (t.tempo && (!/^\d+$/.test(t.tempo) || Number(t.tempo) < 1 || Number(t.tempo) > 300)) userTuneError('Темп задаётся от 1 до 300.');
+        if (t.key && !SUNO_KEYS.includes(t.key)) userTuneError('Такой тональности нет.');
+        if (t.loop && t.loop !== 'true' && t.loop !== 'false') userTuneError('Зацикливание указывается как да или нет.');
+        return t;
+    }
+    const advanced = !!(t.lyrics || t.style || t.title || t.duration || t.model || t.vocal || t.styleWeight || t.weirdness || t.audioWeight);
+    if (!advanced) return t;
+    if (t.model && !SUNO_MODELS.includes(t.model)) userTuneError('Такой версии Suno нет.');
+    if (sunoTextLength(t.style || '') < 2 || sunoTextLength(t.style || '') > 1000) userTuneError('В расширенном режиме нужен стиль от 2 до 1000 символов.');
+    if (sunoTextLength(t.title || '') < 1 || sunoTextLength(t.title || '') > 80) userTuneError('В расширенном режиме нужно название от 1 до 80 символов.');
+    if (!/^\d+$/.test(String(t.duration || '')) || Number(t.duration) < 10 || Number(t.duration) > 360) userTuneError('Длина в расширенном режиме — от 10 до 360 секунд.');
+    if (mode === 'instrumental' && (t.lyrics || t.vocal)) userTuneError('У инструментала нет текста и выбора голоса.');
+    const lyrics = t.lyrics || (mode === 'song' ? String(prompt || '').trim() : '');
+    if (mode === 'song' && (sunoTextLength(lyrics) < 3 || sunoTextLength(lyrics) > 5000)) userTuneError('В расширенном режиме нужен текст песни от 3 до 5000 символов.');
+    if (t.vocal && t.vocal !== 'm' && t.vocal !== 'f') userTuneError('Голос указывается как мужской или женский.');
+    if (t.styleWeight) unitRange(t.styleWeight, 'Вес стиля');
+    if (t.weirdness) unitRange(t.weirdness, 'Необычность');
+    if (t.audioWeight) unitRange(t.audioWeight, 'Вес звука');
+    t.lyrics = lyrics;
+    return t;
+}
+
+function assertQwenTune(key, tune) {
+    const t = readTune(tune);
+    const flash = key === 'qwen3-tts-flash';
+    if (flash && (t.styleNote || t.voiceDescription || t.lyrics)) userTuneError('У короткой озвучки есть только голос и язык.');
+    const voices = flash ? FLASH_VOICES : QWEN_VOICES;
+    const langs = flash ? FLASH_LANGS : QWEN_LANGS;
+    if (t.voice && !voices.includes(t.voice)) userTuneError('Такого голоса нет.');
+    if (t.language && !langs.includes(t.language)) userTuneError('Такого языка нет.');
+    if (!flash && t.styleNote && t.voiceDescription) userTuneError('Стиль готового голоса и описание нового голоса не сочетаются.');
+    if (t.styleNote && sunoTextLength(t.styleNote) > 500) userTuneError('Инструкция стиля длиннее 500 символов.');
+    if (t.voiceDescription && (sunoTextLength(t.voiceDescription) < 1 || sunoTextLength(t.voiceDescription) > 1000)) userTuneError('Описание голоса — до 1000 символов.');
+    if (t.voiceDescription && t.voice) userTuneError('Готовый голос и описание нового голоса не сочетаются.');
+    return t;
+}
+
+function assertTune(modelKey, quality, tune, prompt) {
+    if (modelKey === 'suno') return assertSunoTune(quality, tune, prompt);
+    if (modelKey === 'qwen3-tts' || modelKey === 'qwen3-tts-flash') return assertQwenTune(modelKey, tune);
+    if (Object.keys(readTune(tune)).length) userTuneError('У этой модели нет дополнительных параметров.');
+    return {};
+}
+
+function sunoBody(tool, mode, text, tune) {
+    const t = assertSunoTune(mode, tune, text);
+    if (mode === 'sounds') {
+        const input = { suno_generation_type: 'sounds', sounds_model: t.model || 'V6', sounds_prompt: text };
+        if (t.tempo) input.sounds_tempo = Number(t.tempo);
+        if (t.key) input.sounds_key = t.key;
+        if (t.loop === 'true') input.sounds_loop = true;
+        if (t.loop === 'false') input.sounds_loop = false;
+        return { tool, input };
+    }
+    const advanced = !!(t.style || t.title || t.duration || t.model || t.vocal || t.styleWeight || t.weirdness || t.audioWeight || (t.lyrics && t.lyrics !== text));
+    if (!advanced) {
+        return {
+            tool,
+            input: {
+                suno_generation_type: 'create_track',
+                customMode: 'false',
+                suno_model: 'V6',
+                instrumental: mode === 'instrumental' ? 'true' : 'false',
+                prompt_simple: text
+            }
+        };
+    }
+    const input = {
+        suno_generation_type: 'create_track',
+        customMode: 'true',
+        suno_model: t.model || 'V6',
+        instrumental: mode === 'instrumental' ? 'true' : 'false',
+        style: t.style,
+        title: t.title,
+        duration: Number(t.duration)
+    };
+    if (mode !== 'instrumental') input.prompt_lyrics = t.lyrics;
+    if (t.vocal || t.styleWeight || t.weirdness || t.audioWeight) {
+        input.use_advanced = 'true';
+        if (t.vocal) input.vocalGender = t.vocal;
+        if (t.styleWeight) input.styleWeight = unitRange(t.styleWeight, 'Вес стиля');
+        if (t.weirdness) input.weirdnessConstraint = unitRange(t.weirdness, 'Необычность');
+        if (t.audioWeight) input.audioWeight = unitRange(t.audioWeight, 'Вес звука');
+    }
+    return { tool, input };
+}
+
+function voiceInput(key, text, tune) {
+    const t = assertQwenTune(key, tune);
+    if (key === 'qwen3-tts-flash') {
+        const input = { text: text };
+        if (t.voice) input.voice = t.voice;
+        if (t.language) input.language_type = t.language;
+        return input;
+    }
+    if (t.voiceDescription) {
+        const input = { text: text, generation_type: 'design', voice_description: t.voiceDescription };
+        if (t.language) input.language = t.language;
+        return input;
+    }
+    if (!t.voice && !t.language && !t.styleNote) return { text: text };
+    const input = { text: text, generation_type: 'preset' };
+    if (t.voice) input.voice = t.voice;
+    if (t.language) input.language = t.language;
+    if (t.styleNote) input.style_instruction = t.styleNote;
+    return input;
+}
+
+module.exports = { buildSiteInput, siteModes, videoPrompt, imagePrompt, mediaName, mediaType, collectResultUrls, sunoMode, sunoTextLength, sunoTextLimit, assertSunoText, voiceTextLimit, assertVoiceText, readTune, assertTune, voiceInput, SUNO_MODELS, QWEN_VOICES, FLASH_VOICES };

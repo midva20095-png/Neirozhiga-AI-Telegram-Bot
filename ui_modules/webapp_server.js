@@ -546,7 +546,7 @@ function startWebApp(options) {
     const publicPath = path.join(__dirname, '../public');
     app.use(express.static(publicPath, {
         setHeaders(res, filePath) {
-            if (filePath.endsWith('.html') || filePath.endsWith(`${path.sep}admin-core.js`) || filePath.endsWith(`${path.sep}trades.js`)) res.setHeader('Cache-Control', 'no-cache');
+            if (filePath.endsWith('.html') || filePath.endsWith(`${path.sep}admin-core.js`) || filePath.endsWith(`${path.sep}admin-desk.js`) || filePath.endsWith(`${path.sep}admin-desk.css`) || filePath.endsWith(`${path.sep}trades.js`)) res.setHeader('Cache-Control', 'no-cache');
         }
     }));
     app.get('/', (req, res) => {
@@ -580,6 +580,25 @@ function startWebApp(options) {
         if (!match) return '';
         try { return decodeURIComponent(match[1]).replace(/\D/g, ''); }
         catch (e) { return String(match[1]).replace(/\D/g, ''); }
+    }
+
+    function communityGroup(req, account) {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const query = req.query && typeof req.query === 'object' ? req.query : {};
+        const sources = [];
+        if (body.sign) sources.push(body);
+        if (body.launch && typeof body.launch === 'object') sources.push(body.launch);
+        if (typeof body.launch === 'string') sources.push(body.launch);
+        if (query.sign) sources.push(query);
+        const claimed = String(body.group || query.group || '').replace(/\D/g, '');
+        for (const source of sources) {
+            const who = auth.verifyVkLaunch(source);
+            if (!who) continue;
+            if (account && String(who) !== String(account)) return '';
+            const signed = launchGroup(typeof source === 'string' ? { launch: source } : source);
+            return auth.communityClaim(signed, claimed);
+        }
+        return '';
     }
 
     async function sendVkSession(res, source) {
@@ -642,10 +661,11 @@ function startWebApp(options) {
             const ids = (req.body && req.body.ids) || {};
             const groupId = String((req.body && req.body.group_id) || '').replace(/\D/g, '');
             if (!groupId) return res.status(400).json({ error: 'Откройте кабинет из сообщества.' });
-            const code = widget.coverWidgetCode(groupId, ids);
+            const checked = await vk.checkCommunityToken(token, groupId);
+            const code = widget.coverWidgetCode(checked.id, ids);
             await widget.publishCover(token, code);
-            if (vk.communityList().some(item => item.id === groupId)) {
-                await db.setSetting(`vk_widget_${groupId}`, { token });
+            if (vk.communityList().some(item => item.id === checked.id) && !vk.isBananaCommunity(checked.id)) {
+                await db.setSetting(`vk_widget_${checked.id}`, { token });
             }
             res.json({ ok: true });
         } catch (e) {
@@ -684,7 +704,7 @@ function startWebApp(options) {
                 return res.status(400).json({ error: 'Выберите пакет и укажите почту для чека.' });
             }
             await db.ensureUser(account, `vk:${String(account).replace(/^-/, '')}`);
-            const groupId = String((req.body && req.body.group) || '').replace(/\D/g, '');
+            const groupId = communityGroup(req, account);
             if (groupId) {
                 try { await db.rememberCommunity(account, groupId); } catch (e) {}
             }
@@ -724,7 +744,7 @@ function startWebApp(options) {
             if (await refuseUpdate(res)) return;
             const account = vkAccount(req);
             if (!account) return res.status(401).json({ error: 'Откройте кабинет кнопкой из чата ВК.' });
-            const url = await vk.askTopup(account, req.body && req.body.group);
+            const url = await vk.askTopup(account, communityGroup(req, account));
             if (!url) return res.status(502).json({ error: 'Чат не открылся. Нажмите «Пополнить» в диалоге ВК.' });
             res.json({ url });
         } catch (e) {
@@ -1187,7 +1207,7 @@ function startWebApp(options) {
             const text = on
                 ? 'Вы подписались на рассылку сообщества. Новые сообщения придут в этот чат.'
                 : 'Вы отписались от рассылки сообщества.';
-            try { await vk.notify(req.userId, text, req.body && req.body.group); } catch (e) {}
+            try { await vk.notify(req.userId, text, communityGroup(req, req.userId)); } catch (e) {}
             res.json({ ok: true, mail: on });
         } catch (e) {
             res.status(500).json({ error: 'Не удалось сохранить подписку.' });
@@ -1221,7 +1241,7 @@ function startWebApp(options) {
             if (bot) {
                 try { await bot.telegram.sendMessage(to, `Из ВК перенесли ${amount} кр. Они уже на балансе Telegram.`); } catch (e) {}
             }
-            try { await vk.notify(account, `Перенесли ${amount} кр. в Telegram. Здесь осталось ${moved.balance} кр.`, req.body && req.body.group); } catch (e) {}
+            try { await vk.notify(account, `Перенесли ${amount} кр. в Telegram. Здесь осталось ${moved.balance} кр.`, communityGroup(req, account)); } catch (e) {}
             res.json({ ok: true, balance: moved.balance });
         } catch (e) {
             res.status(500).json({ error: 'Перенос не выполнился. Кредиты остались на месте.' });
@@ -1259,10 +1279,10 @@ function startWebApp(options) {
         try {
             const userId = resolveUserId(req);
             const asked = String(req.query.group || '').replace(/\D/g, '');
-            const known = asked && vk.communityList().some(item => item.id === asked) ? asked : '';
-            const group = known || vk.communityId('');
-            if (!userId && !group) return res.status(401).json({ error: 'auth_required' });
+            if (vk.isBananaCommunity(asked)) return res.status(404).json({ error: 'В бананаПапе нет рейтинга.' });
+            const group = communityGroup(req, userId);
             if (vk.isBananaCommunity(group)) return res.status(404).json({ error: 'В бананаПапе нет рейтинга.' });
+            if (!group) return res.json({ vk: false, guest: !userId, rows: [], mine: null });
             const range = activity.monthRange(new Date());
             if (userId && Number(userId) >= 0) return res.json({ vk: false, week: range.label, rows: [], mine: null });
             const pack = await vk.monthActivity(group, range, 50, { sync: true });
@@ -1281,13 +1301,6 @@ function startWebApp(options) {
         }
     });
 
-    function knownGroup(value) {
-        const asked = String(value || '').replace(/\D/g, '');
-        if (asked && vk.communityList().some(item => item.id === asked)) return asked;
-        const fallback = vk.communityId('');
-        return vk.communityList().some(item => item.id === fallback) ? fallback : '';
-    }
-
     function refuseBanana(res, group) {
         if (!vk.isBananaCommunity(group)) return false;
         res.status(404).json({ ok: false, error: 'В бананаПапе нет магазина и рейтинга.' });
@@ -1297,7 +1310,7 @@ function startWebApp(options) {
     app.get('/api/shop', requireUser, async (req, res) => {
         try {
             if (Number(req.userId) >= 0) return res.json({ vk: false, bonuses: 0, items: [], honor: [] });
-            const group = knownGroup(req.query.group);
+            const group = communityGroup(req, req.userId);
             if (!group) return res.status(400).json({ error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             const current = activity.monthRange(new Date());
@@ -1317,7 +1330,7 @@ function startWebApp(options) {
         try {
             if (Number(req.userId) >= 0) return res.status(400).json({ ok: false, error: 'Магазин открыт во ВКонтакте.' });
             const body = req.body || {};
-            const group = knownGroup(body.group);
+            const group = communityGroup(req, req.userId);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             res.json(await shop.buyItem(req.userId, group, body.itemId));
@@ -1330,7 +1343,7 @@ function startWebApp(options) {
         try {
             if (Number(req.userId) >= 0) return res.status(400).json({ ok: false, error: 'Магазин открыт во ВКонтакте.' });
             const body = req.body || {};
-            const group = knownGroup(body.group);
+            const group = communityGroup(req, req.userId);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             res.json(await shop.askCredits(req.userId, group, body.bonuses));
@@ -1343,7 +1356,7 @@ function startWebApp(options) {
         try {
             if (Number(req.userId) >= 0) return res.status(400).json({ ok: false, error: 'Магазин открыт во ВКонтакте.' });
             const body = req.body || {};
-            const group = knownGroup(body.group);
+            const group = communityGroup(req, req.userId);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             res.json(await promo.buyPersonal(req.userId, group, body.packageId));
@@ -1356,7 +1369,7 @@ function startWebApp(options) {
         try {
             if (Number(req.userId) >= 0) return res.status(400).json({ ok: false, error: 'Магазин открыт во ВКонтакте.' });
             const body = req.body || {};
-            const group = knownGroup(body.group);
+            const group = communityGroup(req, req.userId);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             res.json(await promo.buyListed(req.userId, group, body.id));
@@ -1426,6 +1439,7 @@ function startWebApp(options) {
 
     app.post('/api/works/:id/send', requireUser, async (req, res) => {
         try {
+            if (req.body && typeof req.body === 'object') req.body.group = communityGroup(req, req.userId);
             const outcome = await takeWorkSend(
                 req.userId,
                 req.params.id,
@@ -1694,7 +1708,7 @@ function startWebApp(options) {
             const incoming = photos.length ? photos : (body.image ? [body.image] : []);
             const files = allowPhoto ? incoming.slice(0, templateFields.MAX_PHOTOS).filter(Boolean).map(decodeImage) : [];
             const file = files[0] || null;
-            const askedGroup = String((body && body.group) || '').replace(/\D/g, '');
+            const askedGroup = communityGroup(req, req.userId);
             if (askedGroup && String(req.userId).startsWith('-')) {
                 try { await db.rememberCommunity(req.userId, askedGroup); } catch (e) {}
             }
@@ -1715,7 +1729,8 @@ function startWebApp(options) {
                 keepModel,
                 strict,
                 audience,
-                groupId: askedGroup
+                groupId: askedGroup,
+                tune: body.tune && typeof body.tune === 'object' && !Array.isArray(body.tune) ? body.tune : null
             };
             if (body.audio) {
                 const audio = decodeAudio(body.audio);
@@ -1781,7 +1796,8 @@ function startWebApp(options) {
                             workLabel: fields.workLabel,
                             templateId: fields.templateId,
                             groupId: fields.groupId,
-                            exactPrompt: fields.exactPrompt
+                            exactPrompt: fields.exactPrompt,
+                            tune: fields.tune
                         });
                         return slimGeneration(out, fields.workLabel || fields.prompt || '');
                     }, {
@@ -2281,9 +2297,16 @@ function startWebApp(options) {
         }
     });
 
+    function refuseBananaAdmin(res, group) {
+        if (!vk.isBananaCommunity(group)) return false;
+        res.status(404).json({ ok: false, error: 'В бананаПапе нет рейтинга, магазина и доната.' });
+        return true;
+    }
+
     app.get('/api/admin/vk/donut', requireAdmin, async (req, res) => {
         try {
             const groupId = vk.communityId(req.query.group);
+            if (refuseBananaAdmin(res, groupId)) return;
             const report = await vk.communityDonut(groupId);
             const rows = await db.listDonutLog(report.id, 200);
             const faces = await vk.attachFaces(rows.map(row => ({ user_id: String(-Number(row.user_id)) })));
@@ -2310,6 +2333,7 @@ function startWebApp(options) {
             const now = new Date();
             const range = req.query.period === 'previous' ? activity.previousMonth(now) : activity.monthRange(now);
             const group = vk.communityId(req.query.group);
+            if (refuseBananaAdmin(res, group)) return;
             const pack = await vk.monthActivity(group, range, 200, { sync: req.query.period !== 'previous' });
             const rows = await vk.attachFaces(pack.rows);
             const hidden = await vk.attachFaces((pack.hidden || []).map(id => ({ user_id: id })));
@@ -2335,6 +2359,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = vk.communityId(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             const ids = await vk.setRatingHidden(group, body.userId, !!body.hide);
             res.json({ ok: true, hidden: ids });
         } catch (e) {
@@ -2347,6 +2372,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = vk.communityId(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             const now = new Date();
             const range = body.period === 'current' ? activity.monthRange(now) : activity.previousMonth(now);
             const period = range.start.toISOString().slice(0, 10);
@@ -2396,6 +2422,7 @@ function startWebApp(options) {
         try {
             const group = vk.communityId(req.query.group);
             if (!group) return res.status(400).json({ error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             const items = await shop.listItems(group, false);
             const orders = await shop.listOrders(group);
             const faces = await vk.attachFaces(orders.map(row => ({ user_id: row.userId })));
@@ -2421,6 +2448,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = vk.communityId(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             const saved = await shop.saveItem(group, body);
             res.json(saved);
         } catch (e) {
@@ -2434,6 +2462,7 @@ function startWebApp(options) {
             const group = vk.communityId(body.group);
             const action = String(body.action || '');
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             if (action === 'cancel') return res.json(await shop.cancelOrder(group, body.id));
             if (action === 'done') {
                 const result = await shop.finishOrder(group, body.id);
@@ -2461,6 +2490,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = vk.communityId(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBananaAdmin(res, group)) return;
             if (body.action === 'off') return res.json(await promo.closeAdmin(group, body.id));
             res.json(await promo.addAdmin(group, body));
         } catch (e) {
