@@ -367,7 +367,9 @@ test('второе сообщество считается отдельно и �
     process.env.VK_GROUP_TOKEN_2 = 'token-two';
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467']);
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467']);
-    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга']);
+    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'БананаПопа']);
+    assert.equal(vk.adminHomes()[2].id, '233239057');
+    assert.equal(vk.adminHomes()[2].club, false);
     const club = JSON.parse(vk.mainMenu(10, '214554778'));
     assert.equal(club.buttons.flat().some(button => button.action.label === 'Клуб'), false);
     process.env.VK_GROUP_ID_2 = '214554778';
@@ -388,7 +390,10 @@ test('второе сообщество считается отдельно и �
     delete process.env.VK_GROUP_TOKEN_3;
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467', '214554778']);
     delete process.env.VK_GROUP_ID_3;
-    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга']);
+    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'БананаПопа']);
+    assert.equal(vk.adminHomes()[2].id, '233239057');
+    assert.equal(vk.adminHomes()[2].club, false);
+    assert.equal(vk.adminHomes()[2].audit, false);
     for (const key of Object.keys(saved)) {
         if (saved[key] == null) delete process.env[key];
         else process.env[key] = saved[key];

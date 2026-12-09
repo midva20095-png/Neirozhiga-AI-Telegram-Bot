@@ -313,6 +313,34 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   body.tickets-on #work{flex:1;min-height:0;overflow:hidden}
   body.tickets-on #section-tickets{flex:1;min-height:0;overflow:hidden}
 }
+body:has(#panel[style*="block"]){background:#f4f1ea;color:#1c1714}
+body:has(#panel[style*="block"])::before{background:#16131c;border-color:#16131c}
+body:has(#panel[style*="block"]) > h1,body:has(#panel[style*="block"]) .side-meta,body:has(#panel[style*="block"]) #tabs{color:#f4efe8}
+body:has(#panel[style*="block"]) #tabs button{color:#cbb6e2}
+body:has(#panel[style*="block"]) #tabs button:not(.off){background:#2a2433;color:#fff;box-shadow:none}
+body:has(#panel[style*="block"]) .side-meta .note,body:has(#panel[style*="block"]) #placeNote{color:#cbb6e2}
+.pswitch{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.pswitch button{width:100%;text-align:left;padding:7px 10px;border-radius:10px;background:transparent;border:0;box-shadow:none;color:#cbb6e2;font-weight:700}
+.pswitch button.on{background:#2a2433;color:#fff}
+body:has(#panel[style*="block"]) #work .topbar,body:has(#panel[style*="block"]) #work .card,body:has(#panel[style*="block"]) [id^="section-"] .card,body:has(#panel[style*="block"]) #work .stat,body:has(#panel[style*="block"]) #work .acard{background:#fff;color:#1c1714;border-color:rgba(28,23,20,.08);box-shadow:0 1px 2px rgba(28,23,20,.04)}
+body:has(#panel[style*="block"]) #work .stat{background:#fff}
+body:has(#panel[style*="block"]) #work h2,body:has(#panel[style*="block"]) #work h3,body:has(#panel[style*="block"]) #work .mname,body:has(#panel[style*="block"]) #work .stat .n{color:#1c1714}
+body:has(#panel[style*="block"]) #work .note,body:has(#panel[style*="block"]) #work th,body:has(#panel[style*="block"]) #work .stat .l,body:has(#panel[style*="block"]) #work label{color:#5c564e}
+body:has(#panel[style*="block"]) #work input,body:has(#panel[style*="block"]) #work select,body:has(#panel[style*="block"]) #work textarea{background:#fff;color:#1c1714;border-color:rgba(28,23,20,.16)}
+body:has(#panel[style*="block"]) #work .ghost,body:has(#panel[style*="block"]) #work a.ghost{color:#1c1714;background:#fff;border-color:rgba(28,23,20,.16)}
+body:has(#panel[style*="block"]) #work .periods button{color:#5c564e}
+body:has(#panel[style*="block"]) #work .periods button.on{color:#fff}
+body:has(#panel[style*="block"]) #work .bpreview,body:has(#panel[style*="block"]) #work .bpreview .btext,body:has(#panel[style*="block"]) #work .drop{background:#f7f4ee;color:#1c1714;border-color:rgba(28,23,20,.12)}
+body:has(#panel[style*="block"]) #work .tlog .bubble.them,body:has(#panel[style*="block"]) #work .tclip,body:has(#panel[style*="block"]) #work .treplies button{color:#f4efe8}
+body:has(#panel[style*="block"]) tbody tr:hover td{background:rgba(157,78,221,.08)}
+body:has(#panel[style*="block"]) #gate.card,body:has(#panel[style*="block"]) #gateNote{background:#16131c;color:#f4efe8}
+@media(max-width:767px){
+  body:has(#panel[style*="block"]){background:#f4f1ea;color:#1c1714}
+  body:has(#panel[style*="block"]) .side-meta,body:has(#panel[style*="block"]) #tabs,body:has(#panel[style*="block"]) #gate.card{background:#16131c;color:#f4efe8;border-color:#16131c}
+  body:has(#panel[style*="block"]) #gateNote{color:#f4efe8}
+  body:has(#panel[style*="block"]) .pswitch{flex-direction:row;flex-wrap:wrap}
+  body:has(#panel[style*="block"]) .pswitch button{width:auto}
+}
 </style>
 </head>
 <body>
@@ -364,6 +392,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   <div class="side-meta">
     <div class="place" id="placeTitle">Telegram</div>
     <p class="note" id="placeNote"></p>
+    <div class="pswitch" id="projectSwitch"></div>
   </div>
   <div class="tabs" id="tabs"></div>
   <div id="work">
@@ -541,6 +570,44 @@ function logout(keep){
 function inCommunity(){ return place==='vk' && /^\d+$/.test(vkHome); }
 function groupQuery(){ return inCommunity() ? '&group='+encodeURIComponent(vkHome) : ''; }
 function homeNow(){ return homes.find(item => item.id === vkHome) || null; }
+function tabHome(){
+  const home = homeNow();
+  if (home && home.title === 'БананаПопа') return '233239057';
+  return vkHome;
+}
+function projectKey(){
+  if (place==='tg') return 'tg';
+  if (vkHome==='shared') return 'shared';
+  return String(vkHome || '');
+}
+function paintProjects(){
+  const box = document.getElementById('projectSwitch');
+  if (!box) return;
+  const items = [{ id:'tg', label:'Telegram' }, { id:'shared', label:'Общее ВК' }];
+  homes.forEach(function(home){ items.push({ id: String(home.id), label: home.title }); });
+  const current = projectKey();
+  box.innerHTML = items.map(function(item){
+    return '<button type="button" class="'+(item.id===current?'on':'')+'" data-act="project" data-project="'+adminCore.esc(item.id)+'">'+adminCore.esc(item.label)+'</button>';
+  }).join('');
+}
+function switchProject(id){
+  const next = String(id || '');
+  if (!next || next === projectKey()) return;
+  if (!allowLeave()) return;
+  acceptDirtyLeave();
+  if (next === 'tg') {
+    place = 'tg';
+    vkHome = '';
+    sessionStorage.setItem('ny_admin_place', 'tg');
+    sessionStorage.removeItem('ny_admin_home');
+    openCabinet('stats');
+    return;
+  }
+  place = 'vk';
+  sessionStorage.setItem('ny_admin_place', 'vk');
+  if (next === 'shared') { enterShared(); return; }
+  enterCommunity(next);
+}
 function placeName(){
   if (place!=='vk') return 'Telegram';
   if (vkHome==='shared') return 'Общее ВК';
@@ -690,15 +757,26 @@ function openCabinet(tab){
   document.getElementById('panel').style.display='block';
   document.getElementById('placeTitle').textContent = placeName();
   const home = homeNow();
+  const banana = home && home.title === 'БананаПопа';
   document.getElementById('placeNote').textContent = place!=='vk'
     ? 'Клиенты, баланс, модели и шаблоны только Telegram.'
     : (vkHome==='shared'
-      ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ. Рейтинг и донат — внутри сообщества.'
-      : (home && home.online ? 'Кабинет только этого сообщества.' : 'Кабинет этого сообщества. Сейчас нет связи с ключом.'));
+      ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ. Рейтинг, магазин, донат и кафедра — у Точек и Линий и НейроЯги.'
+      : (banana
+        ? (home.online ? 'Клиенты и поддержка этого сообщества. Модели и рассылка общие.' : 'Клиенты и поддержка этого сообщества. Сейчас нет связи с ключом. Модели и рассылка общие.')
+        : (home && home.online ? 'Кабинет только этого сообщества.' : 'Кабинет этого сообщества. Сейчас нет связи с ключом.')));
   const back = document.getElementById('backPlace');
   if (back) back.textContent = place==='vk' ? 'К сообществам' : 'Другой вход';
   renderTabs();
-  go(tab);
+  paintProjects();
+  if (!homes.length && token) {
+    api('/api/admin/vk/communities').then(function(pack){
+      homes = pack.communities || [];
+      paintProjects();
+    }).catch(function(){});
+  }
+  const allowed = adminCore.tabsFor(place, tabHome());
+  go(allowed.indexOf(tab) >= 0 ? tab : (allowed[0] || 'stats'));
   if (inCommunity()) armAssistWatch();
   armTicketWatch();
 }
@@ -718,7 +796,7 @@ function rateFace(row){
   return '<span class="ava">'+esc((row.name||'?').trim().charAt(0))+'</span>';
 }
 function renderTabs(){
-  document.getElementById('tabs').innerHTML = adminCore.groupsFor(place, vkHome).map(([title, keys]) => {
+  document.getElementById('tabs').innerHTML = adminCore.groupsFor(place, tabHome()).map(([title, keys]) => {
     return '<span class="tabhead">'+adminCore.esc(title)+'</span>'+keys.map(key => tabButton(key, adminCore.tabLabel(key))).join('');
   }).join('');
 }
@@ -954,6 +1032,13 @@ async function loadHome(){
   const el = document.getElementById('section-home');
   const home = homeNow();
   if (!home) { el.innerHTML = '<div class="card">Сообщество не выбрано.</div>'; return; }
+  if (home.title === 'БананаПопа') {
+    el.innerHTML = '<div class="card"><h3>'+esc(home.title)+'</h3>'+
+      '<p>'+esc(home.name)+' · '+esc(home.id)+' · '+(home.online?'<span class="ok">на связи</span>':'<span class="bad">нет связи</span>')+'</p>'+
+      (home.hint?'<p class="note">'+esc(home.hint)+'</p>':'')+
+      '<p class="note">В чате: кабинет, модели.</p></div>';
+    return;
+  }
   el.innerHTML = '<div class="card">Смотрю сообщество…</div>';
   let report = {};
   try {
@@ -2840,6 +2925,23 @@ async function tplChannel(id){
   } catch (e) { alert(e.message); }
 }
 /* ---- Модели ---- */
+function modelBucket(m){
+  if (String(m.key || '').indexOf('qwen3-tts') === 0) return 'Озвучка';
+  return groupsData[m.group] || m.group || 'Другое';
+}
+function modelRows(list){
+  const buckets = [];
+  list.forEach(function(m){
+    const label = modelBucket(m);
+    let bucket = null;
+    for (let i = 0; i < buckets.length; i++) if (buckets[i].label === label) bucket = buckets[i];
+    if (!bucket) { bucket = { label: label, rows: [] }; buckets.push(bucket); }
+    bucket.rows.push(m);
+  });
+  return buckets.map(function(bucket){
+    return '<div class="note" style="margin:10px 0 0">'+esc(bucket.label)+'</div>'+bucket.rows.map(modelRow).join('');
+  }).join('');
+}
 function modelRow(m){
   const on = place==='vk' ? m.vkEnabled!==false : !!m.enabled;
   return '<div class="mrow" data-key="'+m.key+'" data-provider="'+esc(m.provider||'')+'">'+
@@ -2867,7 +2969,7 @@ async function loadModels(){
     return '<div class="note" style="margin:16px 0 6px"><b>'+esc(title)+'</b> · включено '+on+' из '+list.length+'</div>'+
       '<div class="row" style="margin-bottom:6px"><button type="button" class="ghost" data-act="service" data-provider="'+esc(id)+'" data-on="0">Выключить</button>'+
       '<button type="button" class="ghost" data-act="service" data-provider="'+esc(id)+'" data-on="1">Включить</button></div>'+
-      list.map(modelRow).join('');
+      modelRows(list);
   }
   order.forEach(id=>{
     const list = modelsData.filter(m=>m.provider===id);
@@ -3656,9 +3758,9 @@ function paintBroadcastJob(job){
   const offset = Number(job.offset) || 0;
   box.hidden = false;
   if (job.status === 'interrupted') {
-    if (text) text.textContent = 'Рассылка прервана перезапуском, отправлено '+sent+' из '+total;
+    if (text) text.textContent = 'Рассылка прервана. Продолжение отключено, чтобы не отправить сообщения повторно. Отправлено '+sent+' из '+total+'.';
     if (bar) bar.style.width = (total ? Math.min(100, Math.round(offset / total * 100)) : 0)+'%';
-    if (actions) actions.innerHTML = '<button type="button" data-act="broadcast-resume">Продолжить с '+(offset + 1)+'-го</button>';
+    if (actions) actions.innerHTML = '';
     buttons.forEach(function(button){ button.disabled = false; });
     return;
   }
@@ -3771,17 +3873,8 @@ async function stopBroadcast(){
   watchBroadcast();
 }
 async function resumeBroadcast(){
-  if (!confirm('Список клиентов мог измениться, возможны единичные повторы')) return;
-  document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = true; });
-  const d = await api('/api/admin/broadcast/resume', { method:'POST', body:'{}' });
   const msg = document.getElementById('bmsg');
-  if (!d || !d.ok) {
-    document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = false; });
-    if (msg) msg.textContent = (d && d.error) || 'Не получилось продолжить';
-    return;
-  }
-  if (msg) msg.textContent = 'Отправка…';
-  watchBroadcast();
+  if (msg) msg.textContent = 'Продолжение прерванной рассылки отключено, чтобы не отправить сообщения повторно';
 }
 
 /* ---- Настройки ---- */
@@ -3899,6 +3992,7 @@ document.addEventListener('click', function(event){
     setService(provider, node.getAttribute('data-on') === '1');
     return;
   }
+  if (act === 'project') { switchProject(node.getAttribute('data-project')); return; }
   if (act === 'broadcast-send') { if (node.disabled) return; sendBroadcast(node.getAttribute('data-subscribers') === '1'); return; }
   if (act === 'broadcast-stop') { stopBroadcast(); return; }
   if (act === 'broadcast-resume') { resumeBroadcast(); return; }
