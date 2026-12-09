@@ -172,6 +172,7 @@ test('после перезапуска состояние читается из
     failed: 0,
     offset: 2,
     textHash: jobs.textHash('ещё'),
+    audienceHash: jobs.audienceHash(['4', '1', '5', '2', '3']),
     text: 'ещё',
     who: '7',
     startedAt: 10,
@@ -188,15 +189,13 @@ test('после перезапуска состояние читается из
   assert.equal(view.sent, 2);
   assert.equal(view.total, 5);
   const resumed = await box.book.resume({ who: '7' });
-  assert.equal(resumed.status, 200);
-  await box.book.wait(resumed.body.jobId);
-  assert.deepEqual(sent, ['3', '4', '5']);
-  const job = box.book.get(resumed.body.jobId);
-  assert.equal(job.status, 'done');
-  assert.equal(job.sent, 5);
-  assert.equal(job.offset, 5);
-  assert.equal(box.notes.length, 1);
-  assert.match(box.notes[0], /итог/);
+  assert.equal(resumed.status, 409);
+  assert.equal(resumed.body.error, 'Продолжение прерванной рассылки отключено, чтобы не отправить сообщения повторно');
+  assert.deepEqual(sent, []);
+  assert.equal(box.book.get(resumed.body && resumed.body.jobId), null);
+  assert.equal(box.notes.length, 0);
+  const again = await box.book.active();
+  assert.equal(again.status, 'interrupted');
 });
 
 test('тот же текст и платформа в течение 10 минут просят подтверждение', async () => {
@@ -349,7 +348,7 @@ test('одновременные start и resume не шлют дважды', as
   const saved = {
     jobId: 'old', status: 'running', platform: 'tg', subscribers: false,
     total: 2, sent: 0, failed: 0, offset: 0, text: 'ещё',
-    textHash: jobs.textHash('ещё'), who: '7', startedAt: 10, finishedAt: null
+    textHash: jobs.textHash('ещё'), audienceHash: jobs.audienceHash(['1', '2']), who: '7', startedAt: 10, finishedAt: null
   };
   const book = jobs.createBroadcast({
     readState: async () => { await delay(30); return saved; },
@@ -614,6 +613,40 @@ test('два процесса: живая аренда даёт 409, после 
   const yours = await other.start({ text: 'твоя', platform: 'tg', who: '2' });
   assert.equal(yours.status, 200);
   await other.wait(yours.body.jobId);
+});
+
+test('сбой или отказ продления аренды останавливает рассылку', async () => {
+  async function run(renew) {
+    const sent = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const book = jobs.createBroadcast({
+      lease: {
+        async capture() { return true; },
+        renew,
+        async release() {}
+      },
+      listIds: async () => ['1', '2', '3'],
+      writeState: async () => {},
+      note: () => {},
+      send: async (id) => {
+        sent.push(String(id));
+        if (sent.length === 1) await gate;
+        return true;
+      },
+      sleep: async () => {},
+      gapMs: 0,
+      renewMs: 20
+    });
+    const started = await book.start({ text: 'аренда', platform: 'tg', who: '7' });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    release();
+    await book.wait(started.body.jobId);
+    assert.deepEqual(sent, ['1']);
+    assert.equal(book.get(started.body.jobId).status, 'stopped');
+  }
+  await run(async () => { throw new Error('lease'); });
+  await run(async () => false);
 });
 
 test('postgres: аренда рассылки берётся условным обновлением', { skip: require('./test-db-guard').liveSkip() }, () => {
