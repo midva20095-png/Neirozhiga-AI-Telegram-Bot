@@ -704,7 +704,7 @@ function startWebApp(options) {
                 amount,
                 `Покупка ${pkg.title}`,
                 email,
-                { userId: String(account), credits: String(pkg.credits), vkGroup: groupId, promo: promoId ? String(promoId) : '' },
+                { userId: String(account), credits: String(pkg.credits), vkGroup: groupId, promo: promoId ? String(promoId) : '', attemptId: String(req.body && req.body.attempt || '') },
                 back
             );
             if (!url) {
@@ -1262,6 +1262,7 @@ function startWebApp(options) {
             const known = asked && vk.communityList().some(item => item.id === asked) ? asked : '';
             const group = known || vk.communityId('');
             if (!userId && !group) return res.status(401).json({ error: 'auth_required' });
+            if (vk.isBananaCommunity(group)) return res.status(404).json({ error: 'В бананаПапе нет рейтинга.' });
             const range = activity.monthRange(new Date());
             if (userId && Number(userId) >= 0) return res.json({ vk: false, week: range.label, rows: [], mine: null });
             const pack = await vk.monthActivity(group, range, 50, { sync: true });
@@ -1287,11 +1288,18 @@ function startWebApp(options) {
         return vk.communityList().some(item => item.id === fallback) ? fallback : '';
     }
 
+    function refuseBanana(res, group) {
+        if (!vk.isBananaCommunity(group)) return false;
+        res.status(404).json({ ok: false, error: 'В бананаПапе нет магазина и рейтинга.' });
+        return true;
+    }
+
     app.get('/api/shop', requireUser, async (req, res) => {
         try {
             if (Number(req.userId) >= 0) return res.json({ vk: false, bonuses: 0, items: [], honor: [] });
             const group = knownGroup(req.query.group);
             if (!group) return res.status(400).json({ error: 'Нет сообщества' });
+            if (refuseBanana(res, group)) return;
             const current = activity.monthRange(new Date());
             const [bonuses, items, honor, promos] = await Promise.all([
                 shop.bonusBalance(req.userId, group, current.start),
@@ -1311,6 +1319,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = knownGroup(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBanana(res, group)) return;
             res.json(await shop.buyItem(req.userId, group, body.itemId));
         } catch (e) {
             res.status(500).json({ ok: false, error: 'Заказ не оформился.' });
@@ -1323,6 +1332,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = knownGroup(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBanana(res, group)) return;
             res.json(await shop.askCredits(req.userId, group, body.bonuses));
         } catch (e) {
             res.status(500).json({ ok: false, error: 'Заявка не оформилась.' });
@@ -1335,6 +1345,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = knownGroup(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBanana(res, group)) return;
             res.json(await promo.buyPersonal(req.userId, group, body.packageId));
         } catch (e) {
             res.status(500).json({ ok: false, error: 'Промокод не оформился.' });
@@ -1347,6 +1358,7 @@ function startWebApp(options) {
             const body = req.body || {};
             const group = knownGroup(body.group);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
+            if (refuseBanana(res, group)) return;
             res.json(await promo.buyListed(req.userId, group, body.id));
         } catch (e) {
             res.status(500).json({ ok: false, error: 'Промокод не оформился.' });
@@ -1947,9 +1959,17 @@ function startWebApp(options) {
         return data.response;
     }
 
-    async function deliverVk(userId, text) {
+    async function deliverVk(userId, text, group) {
         const id = Number(userId);
         if (!Number.isInteger(id) || id >= 0) throw new Error('не тот номер');
+        const asked = String(group || '').replace(/\D/g, '');
+        if (asked) {
+            const item = vk.communityList().find(entry => entry.id === asked);
+            if (!item || !item.token) throw new Error('сообщество не подключено');
+            const peer = String(-id);
+            await vkBroadcast(item.token, peer, text, vk.mainMenu(peer, item.id));
+            return true;
+        }
         let home = '';
         try { home = await db.communityOf(String(id)); } catch (e) { home = ''; }
         const targets = vk.communitiesForNotice(vk.communityList(), home);
@@ -1989,8 +2009,8 @@ function startWebApp(options) {
         }
     }
 
-    function deliverBroadcast(userId, text, platform) {
-        if (platform === 'vk' || Number(userId) < 0) return deliverVk(userId, text);
+    function deliverBroadcast(userId, text, platform, group) {
+        if (platform === 'vk' || Number(userId) < 0) return deliverVk(userId, text, group);
         return deliverTg(userId, text);
     }
 
@@ -2690,9 +2710,10 @@ function startWebApp(options) {
     app.get('/api/admin/broadcast/audience', requireAdmin, async (req, res) => {
         try {
             const platform = adminPlatform(req.query.platform) || 'tg';
-            const total = await db.listUserIds(platform, {});
-            const subscribers = platform === 'vk' ? await db.listUserIds(platform, { mail: true }) : total;
-            res.json({ ok: true, total: total.length, subscribers: subscribers.length });
+            const group = platform === 'vk' ? String(req.query.group || '').replace(/\D/g, '') : '';
+            const total = await db.listUserIds(platform, { group });
+            const subscribers = platform === 'vk' ? await db.listUserIds(platform, { mail: true, group }) : total;
+            res.json({ ok: true, total: total.length, subscribers: subscribers.length, group });
         } catch (e) {
             res.status(500).json({ ok: false, error: e.message });
         }
@@ -2700,8 +2721,8 @@ function startWebApp(options) {
 
     broadcastJobs.attachBroadcast(app, {
         requireAdmin,
-        listIds: (platform, subscribers) => db.listUserIds(platform, { mail: !!subscribers }),
-        send: (id, text, platform) => deliverBroadcast(id, text, platform),
+        listIds: (platform, subscribers, group) => db.listUserIds(platform, { mail: !!subscribers, group }),
+        send: (id, text, platform, group) => deliverBroadcast(id, text, platform, group),
         note: (line) => db.note('admin', line),
         line: adminCore.adminLine,
         readState: async () => {

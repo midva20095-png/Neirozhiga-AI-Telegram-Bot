@@ -459,6 +459,8 @@ body.vkapp #tabs button[data-t="tpl"],
 body.vkapp #tabrate,
 body.vkapp #tabshop,
 body.vkapp #tabcab{display:flex}
+body.vkapp.banana #tabrate,
+body.vkapp.banana #tabshop{display:none}
 body.vkapp .tabbar button{min-height:52px;border-radius:14px;background:#1c1233;margin:0 2px;font-size:12px;font-weight:800}
 body.vkapp .tabbar button.on{background:linear-gradient(135deg,#b366ff,#ff2d95);color:#fff;box-shadow:inset 0 3px 0 #fff}
 .podium{display:flex;align-items:flex-end;gap:8px;margin:4px 0 16px}
@@ -967,9 +969,13 @@ async function adoptVkUser(){
 function inVkApp(){
   return !!(window.__nyApi || new URLSearchParams(location.search).get('vk_app_id') || new URLSearchParams(location.search).get('vk_user_id') || String(token || userId || '').startsWith('-'));
 }
+function bananaApp(){
+  return (inVkApp() || isVk()) && vkGroupId() === '233239057';
+}
 function markVkChrome(){
   const vk = inVkApp();
   document.body.classList.toggle('vkapp', vk);
+  document.body.classList.toggle('banana', bananaApp());
   const gen = document.querySelector('#tabs button[data-t="gen"]');
   if (gen) gen.innerHTML = '<span class="ic">'+(vk ? '💬' : '✨')+'</span>'+(vk ? 'Чат' : 'Генерация');
   const bots = document.querySelector('.bots');
@@ -995,7 +1001,7 @@ async function load(){
   if (!userId && window.__nyApi) await adoptVkUser();
   if (!live()) return;
   paintVkBot();
-  if (!userId && window.__vkGoal === 'rate') {
+  if (!userId && window.__vkGoal === 'rate' && !bananaApp()) {
     tab = 'rate';
     draw();
     return;
@@ -1043,9 +1049,10 @@ async function load(){
   if (bal) bal.textContent = (me.balance||0)+' кр';
   markVkChrome();
   if (!isVk() && (tab==='rate' || tab==='shop' || tab==='menu' || tab==='cab' || tab==='assist' || tab==='mine')) tab = 'gen';
+  if (bananaApp() && (tab==='rate' || tab==='shop')) tab = 'gen';
   if (isVk() && tab === 'menu' && !window.__vkGoal) tab = 'gen';
-  if (window.__vkGoal === 'rate') tab = 'rate';
-  if (window.__vkGoal === 'shop') tab = 'shop';
+  if (window.__vkGoal === 'rate' && !bananaApp()) tab = 'rate';
+  if (window.__vkGoal === 'shop' && !bananaApp()) tab = 'shop';
   if (window.__vkGoal === 'help') tab = 'help';
   if (pendingPkg) tab = 'top';
   draw();
@@ -7979,15 +7986,26 @@ function openPay(url){
   if (window.top === window) location.href = url;
   else alert('Разрешите всплывающие окна и нажмите оплату ещё раз.');
 }
+function payAttemptOf(pkgId, email, code){
+  const sig = [pkgId, email, code].join('|');
+  if (!window.__payAttempt || window.__paySig !== sig) {
+    window.__payAttempt = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('pay' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+    window.__paySig = sig;
+  }
+  return window.__payAttempt;
+}
 function buy(pkgId){
   if (isVk()) {
     const email = ((document.getElementById('paymail')||{}).value||'').trim();
     if (!email) { alert('Укажите почту для чека'); return; }
     const code = ((document.getElementById('paycode')||{}).value||'').trim();
-    fetch('/api/vk/pay', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({tk: token, packageId: pkgId, email, code, group: vkGroupId()})})
+    const attempt = payAttemptOf(pkgId, email, code);
+    fetch('/api/vk/pay', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({tk: token, packageId: pkgId, email, code, group: vkGroupId(), attempt: attempt})})
       .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
       .then(function(x){
         if (!x.ok || !x.d.url) { alert((x.d && x.d.error) || 'Оплата не открылась'); return; }
+        window.__payAttempt = '';
+        window.__paySig = '';
         openPay(x.d.url);
       })
       .catch(function(){ alert('Оплата не открылась'); });

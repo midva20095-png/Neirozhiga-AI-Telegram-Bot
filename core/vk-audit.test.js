@@ -97,7 +97,7 @@ test('кнопка аудита есть только во втором сооб
     const shown = JSON.stringify(vk.communityStatus());
     assert.equal(shown.includes('secret'), false);
     assert.deepEqual(vk.communityStatus().map(item => item.id), ['230706467', '555']);
-    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'БананаПопа']);
+    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'бананаПапа']);
     assert.deepEqual(vk.adminHomes().map(item => item.id), ['230706467', '555', '233239057']);
     assert.equal(vk.adminHomes()[2].club, false);
     assert.equal(vk.adminHomes()[2].audit, false);

@@ -57,13 +57,13 @@ test('у пользователя одна активная задача, чуж
     assert.equal(image.sync, true);
     assert.equal(jobs.isLongModel({ kind: 'video', key: 'wan' }), true);
     assert.equal(jobs.isLongModel({ kind: 'audio', key: 'suno' }), true);
-    assert.equal(jobs.isLongModel({ kind: 'audio', key: 'qwen3-tts' }), false);
+    assert.equal(jobs.isLongModel({ kind: 'audio', key: 'qwen3-tts' }), true);
     assert.equal(jobs.isLongModel({ kind: 'audio', key: 'qwen3-tts-flash' }), false);
     assert.equal(jobs.isLongModel({ kind: 'text', key: 'flash' }), false);
     assert.equal(jobs.isLongModel({ kind: 'image', key: 'nano-banana' }), false);
     const catalog = require('./catalog');
     catalog.BASE_MODELS.forEach(model => {
-        const long = model.kind === 'video' || model.key === 'suno';
+        const long = model.kind === 'video' || model.key === 'suno' || model.key === 'qwen3-tts';
         assert.equal(jobs.isLongModel(model), long, model.key);
     });
 });
@@ -331,11 +331,13 @@ test('/api/generate отвечает 202 видео и Suno и синхронн�
     assert.equal(suno.body.modelName, 'Suno');
     assert.equal(image.sync, true);
     assert.equal(image.http, 200);
-    assert.equal(qwen.sync, true);
+    assert.equal(qwen.http, 202);
+    assert.equal(qwen.sync, undefined);
     assert.equal(flash.sync, true);
     assert.equal(jobs.isLongModel({ kind: 'video', key: 'wan' }), true);
     assert.equal(jobs.isLongModel({ kind: 'audio', key: 'suno' }), true);
-    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'qwen3-tts' }, 61), 'аудио qwen3-tts заняло 61 с');
+    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'qwen3-tts' }, 61), '');
+    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'other-audio' }, 61), 'аудио other-audio заняло 61 с');
     assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'qwen3-tts-flash' }, 60), '');
     assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'suno' }, 90), '');
     assert.equal(jobs.slowAudioNote({ kind: 'video', key: 'wan' }, 90), '');
