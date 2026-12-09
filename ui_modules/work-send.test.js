@@ -45,17 +45,12 @@ test('повторная доставка сохранённой компози�
         assert.equal(seen.length, 0);
         const failed = await works.takeWorkSend('-12', 9, loader, runner);
         assert.equal(failed.status, 502);
-        assert.equal(failed.body.code, 'vk_file_rejected');
+        assert.equal(failed.body.code, 'vk_audio_in_app');
+        assert.equal(failed.body.ok, false);
         const sent = await works.takeWorkSend('-12', 9, loader, runner);
-        assert.equal(sent.status, 200);
-        assert.equal(sent.body.ok, true);
-        const again = await works.takeWorkSend('-12', 9, loader, runner);
-        assert.equal(again.status, 200);
-        assert.equal(again.body.already, true);
-        assert.equal(seen.length, 2);
-        assert.equal(seen[0].bytes, bytes);
-        assert.equal(seen[1].bytes, bytes);
-        assert.equal(seen[0].mime, 'audio/mpeg');
+        assert.equal(sent.status, 502);
+        assert.equal(sent.body.code, 'vk_audio_in_app');
+        assert.equal(seen.length, 0);
         assert.equal(provider, 0);
         assert.equal(charges, 0);
         assert.equal(refunds, 0);
@@ -499,7 +494,7 @@ test('фоновая Suno отправляет обе сохранённые к�
     jobs.resetJobs();
 });
 
-test('автоотправка при отказе даёт отдельные ссылки и не грузит файл второй раз', async () => {
+test('автоотправка аудио не обращается к загрузке ВК', async () => {
     works.clearWorkSendJobs();
     const realGet = db.getWork;
     const realSend = vk.sendToUser;
@@ -521,32 +516,22 @@ test('автоотправка при отказе даёт отдельные �
             type: 'audio'
         }, { group: '214554778' });
         await new Promise((resolve) => setTimeout(resolve, 30));
-        assert.equal(sends.length, 2);
-        assert.deepEqual(sends.map(item => item.bytes.toString()), ['track-31', 'track-32']);
-        assert.deepEqual(links, [
-            { userId: '-42', id: 31, mime: 'audio/mpeg', group: '214554778' },
-            { userId: '-42', id: 32, mime: 'audio/mpeg', group: '214554778' }
-        ]);
-        sends.length = 0;
-        links.length = 0;
-        vk.sendToUser = async () => {
-            sends.push('unknown');
-            return 'unknown';
-        };
-        const unknown = await works.sendWorkToChatOnce('-42', '41', { kind: 'audio', group: '214554778' });
-        assert.equal(unknown.code, 'vk_send_unknown');
-        assert.deepEqual(sends, ['unknown']);
-        assert.equal(links.length, 1);
-        sends.length = 0;
-        links.length = 0;
-        vk.sendToUser = async () => {
-            sends.push('ok');
-            return true;
-        };
-        const done = await works.sendWorkToChatOnce('-42', '42', { kind: 'audio', group: '214554778' });
-        assert.equal(done.ok, true);
-        assert.deepEqual(sends, ['ok']);
+        assert.equal(sends.length, 0);
         assert.equal(links.length, 0);
+        const asked = await works.deliverSavedWork({ userId: '-42', body: { group: '214554778' } }, {
+            id: 31,
+            bytes: Buffer.from('track-31'),
+            mime: 'audio/mpeg'
+        }, null);
+        assert.equal(asked.ok, false);
+        assert.equal(asked.code, 'vk_audio_in_app');
+        assert.equal(asked.error.includes('Мои работы'), true);
+        assert.equal(sends.length, 0);
+        assert.equal(links.length, 0);
+        const taken = await works.takeWorkSend('-42', 31, async () => ({ bytes: Buffer.from('track-31'), mime: 'audio/mpeg' }), async (row) => works.deliverSavedWork({ userId: '-42', body: { group: '214554778' } }, row, null));
+        assert.equal(taken.status, 502);
+        assert.equal(taken.body.ok, false);
+        assert.equal(taken.body.code, 'vk_audio_in_app');
     } finally {
         db.getWork = realGet;
         vk.sendToUser = realSend;

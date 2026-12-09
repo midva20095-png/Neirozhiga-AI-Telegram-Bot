@@ -351,6 +351,8 @@ function communityTitle(groupId) {
     const id = String(groupId || '').replace(/\D/g, '');
     if (id === '230706467') return 'Точки и Линии';
     if (id === '214554778') return 'НейроЯга';
+    const banana = String(process.env.VK_GROUP_ID_3 || '').replace(/\D/g, '');
+    if (id === '233239057' || (banana && id === banana)) return 'БананаПопа';
     if (id && id === clubGroupId()) return 'НейроЯга';
     return 'НейроЯга';
 }
@@ -2091,43 +2093,63 @@ async function completePhotos(token, incoming) {
     return urls.slice(0, 6);
 }
 
-function watchVideo(token, peerId, messageId, keyboard) {
+function watchVideo(token, peerId, messageId, keyboard, spec) {
     const id = Number(messageId);
-    if (!id) return () => {};
+    const stop = () => {};
+    if (!id) return stop;
     const started = Date.now();
-    let shown = videoWait.line(0);
+    const pace = spec ? require('./gen-jobs') : null;
+    function line(elapsed) {
+        if (!pace) return videoWait.line(elapsed);
+        return pace.chatProgressLine({
+            kind: spec.kind,
+            modelName: spec.modelName,
+            expectedMs: spec.expectedMs,
+            elapsedMs: elapsed
+        });
+    }
+    let shown = line(0);
     let cmid = 0;
     let stopped = false;
-    const timer = setInterval(async () => {
-        if (stopped) return;
-        const next = videoWait.line(Date.now() - started);
-        if (next === shown) return;
-        shown = next;
+    async function edit(message) {
         try {
             if (!cmid) {
                 const found = await call(token, 'messages.getById', { message_ids: String(id) });
                 const item = found && Array.isArray(found.items) ? found.items[0] : null;
                 cmid = Number(item && (item.conversation_message_id || item.cmid)) || 0;
             }
-            if (!cmid || stopped) return;
+            if (!cmid || !message) return;
             await call(token, 'messages.edit', {
                 peer_id: String(peerId),
                 cmid: String(cmid),
-                message: next,
+                message,
                 keyboard
             });
         } catch (error) {}
+    }
+    const timer = setInterval(async () => {
+        if (stopped) return;
+        const next = line(Date.now() - started);
+        if (next === shown) return;
+        shown = next;
+        await edit(next);
     }, 8000);
-    return () => {
+    const finish = async (message) => {
         stopped = true;
         clearInterval(timer);
+        if (message) await edit(message);
     };
+    finish.finish = finish;
+    return finish;
 }
 
 const WORKS_PLACE = '\u201e\u041c\u043e\u0438 \u0440\u0430\u0431\u043e\u0442\u044b\u201c';
 const BOTH_TRACKS_SENT = 'Готово! Обе композиции отправлены.';
 const READY_BOTH = '🎵 Ваши композиции готовы!\n\nПрослушать и скачать их можно в разделе ' + WORKS_PLACE + '.';
 const READY_ONE = '🎵 Ваше аудио готово! Его можно прослушать и скачать в разделе ' + WORKS_PLACE + '.';
+const MUSIC_BOTH = '🎵 Ваши композиции готовы! Прослушать и скачать их можно в разделе ' + WORKS_PLACE + '.';
+const MUSIC_ONE = '🎵 Ваша композиция готова! Прослушать и скачать её можно в разделе ' + WORKS_PLACE + '.';
+const VOICE_READY = '🎙️ Ваша озвучка готова! Прослушать и скачать её можно в разделе ' + WORKS_PLACE + '.';
 const READY_LEFT = 'Оставшиеся композиции можно прослушать и скачать в разделе ' + WORKS_PLACE + '.';
 const READY_VIDEO = '🎬 Ваше видео готово! Его можно посмотреть и скачать в разделе ' + WORKS_PLACE + '.';
 const READY_IMAGE = '🖼 Ваше изображение готово! Его можно посмотреть и скачать в разделе ' + WORKS_PLACE + '.';
@@ -2232,6 +2254,18 @@ function musicDeliveryText(result, sent, ids) {
     return NOWHERE + charge;
 }
 
+function voiceModel(modelKey) {
+    return modelKey === 'qwen3-tts' || modelKey === 'qwen3-tts-flash';
+}
+
+function audioCabinetText(result, modelKey) {
+    const ids = Array.isArray(result && result.saved) ? result.saved : [result && result.workId];
+    if (!keptCount(ids)) return NOWHERE;
+    if (voiceModel(modelKey)) return VOICE_READY;
+    if (keptCount(ids) >= 2) return MUSIC_BOTH;
+    return MUSIC_ONE;
+}
+
 function readyLine(type, count) {
     if (type === 'video') return READY_VIDEO;
     if (type === 'image') return READY_IMAGE;
@@ -2275,40 +2309,17 @@ function trackState(error) {
     return false;
 }
 
-async function deliverAudioTracks(token, peerId, result, groupId) {
-    const pieces = pieceList(result);
-    const deadline = trackDeadline(result);
-    const sent = [];
-    for (let i = 0; i < pieces.length; i += 1) {
-        if (sent[i] === true) continue;
-        try {
-            await sendMedia(token, peerId, pieces[i].buffer, 'audio', '', deadline);
-            sent[i] = true;
-        } catch (error) {
-            if (error && typeof error === 'object' && !error.stage) error.stage = 'отправка';
-            sent[i] = trackState(error);
-            noteTrack(i, error);
-        }
-    }
-    const ids = pieces.map(piece => piece.id);
-    const text = musicDeliveryText(result, sent, ids);
-    if (text && pieces.length > 1) {
-        const failed = sent.some(flag => flag !== true);
-        const owner = accountId(peerId);
-        const group = groupId || currentGroup();
-        const tracks = pieces.map((piece, index) => ({
-            id: sent[index] === true ? null : piece.id,
-            label: pieces.length > 1 ? ('Композиция ' + (index + 1)) : 'Скачать файл'
-        }));
-        const keyboard = !failed
-            ? ''
-            : keptCount(ids) > 0
-                ? fileFallbackKeyboard(owner, peerId, group, tracks)
-                : supportLockKeyboard(owner, group);
-        try { await sendText(token, peerId, text, keyboard || undefined); }
-        catch (error) { noteTrack(0, error); }
-    }
-    return sent;
+async function deliverAudioTracks(token, peerId, result, groupId, modelKey) {
+    const ids = Array.isArray(result && result.saved) ? result.saved : [result && result.workId];
+    const kept = keptCount(ids);
+    const text = (kept ? audioCabinetText(result, modelKey) : NOWHERE) + chargeSuffix(result);
+    const owner = accountId(peerId);
+    const group = groupId || currentGroup();
+    const keyboard = kept
+        ? worksOpenKeyboard(owner, peerId, group)
+        : supportLockKeyboard(owner, group);
+    await sendText(token, peerId, text, keyboard);
+    return [];
 }
 
 async function runJob(token, peerId, account, job) {
@@ -2333,13 +2344,21 @@ async function runJob(token, peerId, account, job) {
             audioSeconds: job.audioSeconds || 0
         });
         const video = videoWait.isVideo(prepared.model);
-        const waiting = video
-            ? videoWait.line(0)
-            : prepared.model.kind === 'audio'
-                ? 'Собираю аудио. Готовый файл придёт в этот чат.'
+        const audio = prepared.model.kind === 'audio';
+        const suno = audio && (prepared.model.key === 'suno' || job.modelKey === 'suno');
+        const pace = require('./gen-jobs');
+        const progressSpec = (video || suno) ? {
+            kind: video ? 'video' : 'audio',
+            modelName: prepared.model.name,
+            expectedMs: pace.expectedMs(video ? 'video' : 'audio', [])
+        } : null;
+        const waiting = progressSpec
+            ? pace.chatProgressLine(Object.assign({ elapsedMs: 0 }, progressSpec))
+            : audio
+                ? 'Собираю озвучку.'
                 : 'Делаю ответ…';
         const messageId = await sendText(token, peerId, waiting, payLockKeyboard());
-        if (video) stopVideo = watchVideo(token, peerId, messageId, payLockKeyboard());
+        if (progressSpec) stopVideo = watchVideo(token, peerId, messageId, payLockKeyboard(), progressSpec);
         const result = await gen.run({
             userId: account,
             prompt: job.prompt,
@@ -2371,18 +2390,29 @@ async function runJob(token, peerId, account, job) {
                     }
                 }
                 if (!sent) throw lastError || new Error('vk photo');
-            } else if (result.buffer && result.type === 'audio' && pieceList(result).length > 1) {
-                await deliverAudioTracks(token, peerId, result, job.groupId);
-            } else if (result.buffer && (result.type === 'video' || result.type === 'audio')) {
+            } else if (result.type === 'audio') {
+                await deliverAudioTracks(token, peerId, result, job.groupId, job.modelKey);
+            } else if (result.buffer && result.type === 'video') {
                 const files = [result.buffer].concat(result.extra || []).filter(Boolean);
                 for (let i = 0; i < files.length; i++) {
-                    await sendMedia(token, peerId, files[i], result.type, i === 0 ? done : '');
+                    await sendMedia(token, peerId, files[i], 'video', i === 0 ? done : '');
                 }
             } else {
                 const answer = String(result.text || 'Готово').slice(0, 3200);
                 await sendText(token, peerId, `${answer}\n\n${done}`);
             }
+            if (typeof stopVideo.finish === 'function') await stopVideo.finish('Готово.');
         } catch (sendError) {
+            stopVideo();
+            if (result && result.type === 'audio') {
+                const savedAudio = confirmedSaves(result);
+                const whereAudio = savedAudio ? audioCabinetText(result, job.modelKey) : NOWHERE;
+                const audioKeys = savedAudio
+                    ? worksOpenKeyboard(account, peerId, job.groupId)
+                    : supportLockKeyboard(account, job.groupId);
+                await sendText(token, peerId, whereAudio + chargeSuffix(result), audioKeys);
+                return;
+            }
             const saved = confirmedSaves(result);
             const unknown = sendError && sendError.stage === 'messages.send' && !sendError.notStarted && !knownVkCode(sendError);
             const where = saved
@@ -4125,7 +4155,8 @@ async function sendSavedLink(accountIdValue, workId, mime, groupId) {
     const id = Number(accountIdValue);
     const kind = String(mime || '');
     if (!Number.isInteger(id) || id >= 0 || !workSaved(workId)) return false;
-    if (!kind.startsWith('audio/') && !kind.startsWith('video/')) return false;
+    if (kind.startsWith('audio/')) return false;
+    if (!kind.startsWith('video/')) return false;
     const peerId = -id;
     const home = await noticeGroup(id, groupId);
     const targets = communitiesForNotice(communityList(), home);
@@ -4147,6 +4178,7 @@ async function sendSavedLink(accountIdValue, workId, mime, groupId) {
 async function sendToUser(accountIdValue, buffer, mime, caption, groupId, budgetMs) {
     const id = Number(accountIdValue);
     if (!Number.isInteger(id) || id >= 0 || !buffer) return false;
+    if (String(mime || '').startsWith('audio/')) return false;
     const peerId = -id;
     const home = await noticeGroup(id, groupId);
     const targets = communitiesForNotice(communityList(), home);
@@ -4330,6 +4362,7 @@ function communitiesFromEnv() {
     }
     add(process.env.VK_GROUP_ID, process.env.VK_GROUP_TOKEN);
     add(process.env.VK_GROUP_ID_2, process.env.VK_GROUP_TOKEN_2);
+    add(process.env.VK_GROUP_ID_3, process.env.VK_GROUP_TOKEN_3);
     return out;
 }
 
@@ -4350,6 +4383,7 @@ async function communityFromToken(token, fallbackId) {
 function adminHomes() {
     const configuredHome = String(process.env.VK_GROUP_ID || '').replace(/\D/g, '');
     const configuredClub = String(process.env.VK_GROUP_ID_2 || '').replace(/\D/g, '');
+    const bananaId = String(process.env.VK_GROUP_ID_3 || '').replace(/\D/g, '');
     const linesId = configuredHome && configuredHome !== '214554778' ? configuredHome : '230706467';
     let clubId = configuredClub && configuredClub !== linesId ? configuredClub : '214554778';
     if (clubId === linesId) clubId = '214554778';
@@ -4358,6 +4392,7 @@ function adminHomes() {
         { id: linesId, title: 'Точки и Линии' },
         { id: clubId, title: 'НейроЯга' }
     ];
+    if (bananaId && bananaId !== linesId && bananaId !== clubId) homes.push({ id: bananaId, title: 'БананаПопа' });
     const seen = new Set();
     return homes.filter(home => {
         if (!home.id || seen.has(home.id)) return false;
@@ -4443,5 +4478,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };
