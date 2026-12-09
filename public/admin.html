@@ -572,7 +572,7 @@ function groupQuery(){ return inCommunity() ? '&group='+encodeURIComponent(vkHom
 function homeNow(){ return homes.find(item => item.id === vkHome) || null; }
 function tabHome(){
   const home = homeNow();
-  if (home && home.title === 'БананаПопа') return '233239057';
+  if (home && String(home.id) === '233239057') return '233239057';
   return vkHome;
 }
 function projectKey(){
@@ -757,7 +757,7 @@ function openCabinet(tab){
   document.getElementById('panel').style.display='block';
   document.getElementById('placeTitle').textContent = placeName();
   const home = homeNow();
-  const banana = home && home.title === 'БананаПопа';
+  const banana = home && String(home.id) === '233239057';
   document.getElementById('placeNote').textContent = place!=='vk'
     ? 'Клиенты, баланс, модели и шаблоны только Telegram.'
     : (vkHome==='shared'
@@ -1032,7 +1032,7 @@ async function loadHome(){
   const el = document.getElementById('section-home');
   const home = homeNow();
   if (!home) { el.innerHTML = '<div class="card">Сообщество не выбрано.</div>'; return; }
-  if (home.title === 'БананаПопа') {
+  if (String(home.id) === '233239057') {
     el.innerHTML = '<div class="card"><h3>'+esc(home.title)+'</h3>'+
       '<p>'+esc(home.name)+' · '+esc(home.id)+' · '+(home.online?'<span class="ok">на связи</span>':'<span class="bad">нет связи</span>')+'</p>'+
       (home.hint?'<p class="note">'+esc(home.hint)+'</p>':'')+
@@ -2394,7 +2394,7 @@ function communityName(id){
   if (home) return home.title;
   if (key === '230706467') return 'Точки и Линии';
   if (key === '214554778') return 'НейроЯга';
-  if (key === '233239057') return 'БананаПопа';
+  if (key === '233239057') return 'бананаПапа';
   return key ? ('Сообщество ' + key) : '';
 }
 function clientWho(u){

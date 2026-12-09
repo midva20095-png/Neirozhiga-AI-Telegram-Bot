@@ -619,6 +619,40 @@ test('два процесса: живая аренда даёт 409, после 
   await other.wait(yours.body.jobId);
 });
 
+test('сбой или отказ продления аренды останавливает рассылку', async () => {
+  async function run(renew) {
+    const sent = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const book = jobs.createBroadcast({
+      lease: {
+        async capture() { return true; },
+        renew,
+        async release() {}
+      },
+      listIds: async () => ['1', '2', '3'],
+      writeState: async () => {},
+      note: () => {},
+      send: async (id) => {
+        sent.push(String(id));
+        if (sent.length === 1) await gate;
+        return true;
+      },
+      sleep: async () => {},
+      gapMs: 0,
+      renewMs: 20
+    });
+    const started = await book.start({ text: 'аренда', platform: 'tg', who: '7' });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    release();
+    await book.wait(started.body.jobId);
+    assert.deepEqual(sent, ['1']);
+    assert.equal(book.get(started.body.jobId).status, 'stopped');
+  }
+  await run(async () => { throw new Error('lease'); });
+  await run(async () => false);
+});
+
 test('postgres: аренда рассылки берётся условным обновлением', { skip: require('./test-db-guard').liveSkip() }, () => {
   const { spawnSync } = require('node:child_process');
   const result = spawnSync(process.execPath, ['core/broadcast-lease.live.js'], {

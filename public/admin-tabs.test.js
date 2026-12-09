@@ -73,7 +73,7 @@ test('донат оставляет свои карточки, общие ост
     assert.equal(html.includes('data-act="broadcast-resume"'), false);
     assert.equal(html.includes('Продолжение отключено, чтобы не отправить сообщения повторно'), true);
     assert.equal(html.includes('background:#f4f1ea'), true);
-    const bananaHome = home.slice(home.indexOf("title === 'БананаПопа'"), home.indexOf('Смотрю сообщество'));
+    const bananaHome = home.slice(home.indexOf("home.id === '233239057'"), home.indexOf('Смотрю сообщество'));
     ['Участники', 'Доны', 'рейтинг', 'аудит', 'клуб'].forEach(label => {
         assert.equal(bananaHome.includes(label), false, label);
     });

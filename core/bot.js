@@ -14,6 +14,7 @@ const bridge = require('./bridge');
 const maintenance = require('./maintenance');
 const promo = require('./promo');
 const pay = require('./pay');
+const payAttempt = require('./pay-attempt');
 const videoWait = require('./video-wait');
 const works = require('./works');
 const { crumb, hereLine, menuText } = require('./nav');
@@ -538,7 +539,7 @@ function packagesKeyboard() {
     return Markup.inlineKeyboard(rows);
 }
 
-async function createYookassaPayment(amount, description, email, metadata) {
+async function createYookassaPayment(amount, description, email, metadata, attemptId) {
     try {
         const shopId = process.env.YOOKASSA_SHOP_ID;
         const secretKey = process.env.YOOKASSA_SECRET_KEY;
@@ -560,7 +561,7 @@ async function createYookassaPayment(amount, description, email, metadata) {
             }
         }, {
             auth: { username: shopId, password: secretKey },
-            headers: { 'Idempotence-Key': `${Date.now()}-${Math.random()}` }
+            headers: { 'Idempotence-Key': payAttempt.keyFor(attemptId) }
         });
         return response.data.confirmation.confirmation_url;
     } catch (error) {
@@ -1171,7 +1172,7 @@ async function startBot(app) {
         const pkg = catalog.getPackage(ctx.match[1]);
         if (!pkg) return ctx.answerCbQuery('⚠️ Пакет не найден');
         await ctx.answerCbQuery();
-        userAwaitingEmail.set(ctx.from.id, { pkgId: pkg.id });
+        userAwaitingEmail.set(ctx.from.id, { pkgId: pkg.id, attemptId: crypto.randomUUID() });
         await ctx.reply(
             withHere(crumb('🏠 Меню', '➕ Пополнить'),
                 `✉ Вы выбрали: *${pkg.title}* (${pkg.price} ₽).\n\nЕсли есть промокод, напишите его. Если нет — сразу почту для чека.`),
@@ -1483,7 +1484,7 @@ async function startBot(app) {
                 if (code && code === String(text || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')) {
                     const shown = await promo.canUse(code, String(userId), pkgId);
                     if (!shown.ok) return ctx.reply(shown.error);
-                    userAwaitingEmail.set(userId, { pkgId, code, pay: shown.pay });
+                    userAwaitingEmail.set(userId, { pkgId, code, pay: shown.pay, attemptId: crypto.randomUUID() });
                     return ctx.reply(withHere(crumb('🏠 Меню', '➕ Пополнить'), `Промокод принят. К оплате ${shown.pay} ₽ вместо ${shown.full} ₽. Напишите почту для чека.`));
                 }
             }
@@ -1497,7 +1498,7 @@ async function startBot(app) {
                 if (picked.code) {
                     const deal = await promo.take(picked.code, userId, pkg.id);
                     if (!deal.ok) {
-                        userAwaitingEmail.set(userId, { pkgId: pkg.id });
+                        userAwaitingEmail.set(userId, { pkgId: pkg.id, attemptId: picked.attemptId });
                         return ctx.reply(deal.error);
                     }
                     amount = deal.pay;
@@ -1508,7 +1509,7 @@ async function startBot(app) {
                     userId: String(userId),
                     credits: String(pkg.credits),
                     promo: promoId ? String(promoId) : ''
-                });
+                }, picked.attemptId);
                 if (paymentUrl) {
                     const sum = amount === pkg.price ? `${pkg.price} ₽` : `${amount} ₽ вместо ${pkg.price} ₽`;
                     return ctx.reply(
@@ -1517,7 +1518,7 @@ async function startBot(app) {
                     );
                 }
                 if (promoId) await promo.giveBack(promoId, userId);
-                userAwaitingEmail.set(userId, { pkgId: pkg.id, code: picked.code || '', pay: amount });
+                userAwaitingEmail.set(userId, { pkgId: pkg.id, code: picked.code || '', pay: amount, attemptId: picked.attemptId });
                 return ctx.reply('⚠️ Не удалось сформировать ссылку. Попробуйте позже.');
             }
             userAwaitingEmail.delete(userId);

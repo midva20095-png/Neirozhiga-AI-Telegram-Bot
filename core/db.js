@@ -1379,6 +1379,16 @@ async function setMail(userId, on) {
 async function listUserIds(platform, opts) {
   const gate = platform === 'vk' ? 'AND user_id < 0' : platform === 'tg' ? 'AND user_id > 0' : '';
   const mail = opts && opts.mail ? 'AND mail_ok = true' : '';
+  const group = String(opts && opts.group || '').replace(/\D/g, '');
+  if (platform === 'vk' && group) {
+    const res = await pool.query(
+      `SELECT user_id FROM users
+       WHERE blocked = false ${gate} ${mail}
+         AND user_id IN (SELECT user_id FROM vk_member WHERE group_id = $1)`,
+      [group]
+    );
+    return res.rows.map(r => r.user_id);
+  }
   const res = await pool.query(`SELECT user_id FROM users WHERE blocked = false ${gate} ${mail}`);
   return res.rows.map(r => r.user_id);
 }

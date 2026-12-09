@@ -190,6 +190,18 @@ test('из события ВК берётся только входящий те
     assert.equal(vk.isGreeting('нарисуй кота'), false);
 });
 
+test('бананаПапа не показывает рейтинг, два других сообщества показывают', () => {
+    const banana = JSON.parse(vk.mainMenu(10, '233239057')).buttons.flat().map(button => button.action.label);
+    assert.equal(banana.includes('Рейтинг'), false);
+    assert.equal(banana.includes('Баланс'), true);
+    assert.equal(banana.includes('Модели'), true);
+    const lines = JSON.parse(vk.mainMenu(10, '230706467')).buttons.flat().map(button => button.action.label);
+    assert.equal(lines.includes('Рейтинг'), true);
+    assert.equal(vk.isBananaCommunity('233239057'), true);
+    assert.equal(vk.isBananaCommunity('230706467'), false);
+    assert.equal(vk.isBananaCommunity('214554778'), false);
+});
+
 test('полный пересчёт стены идёт раз в 12 часов', () => {
     assert.equal(vk.WALL_RECOUNT_MS, 12 * 60 * 60 * 1000);
 });
@@ -367,7 +379,7 @@ test('второе сообщество считается отдельно и �
     process.env.VK_GROUP_TOKEN_2 = 'token-two';
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467']);
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467']);
-    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'БананаПопа']);
+    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'бананаПапа']);
     assert.equal(vk.adminHomes()[2].id, '233239057');
     assert.equal(vk.adminHomes()[2].club, false);
     const club = JSON.parse(vk.mainMenu(10, '214554778'));
@@ -380,17 +392,17 @@ test('второе сообщество считается отдельно и �
     process.env.VK_GROUP_TOKEN_3 = 'token-three';
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467', '214554778', '777']);
     const bananaHomes = vk.adminHomes();
-    assert.deepEqual(bananaHomes.map(item => item.title), ['Точки и Линии', 'НейроЯга', 'БананаПопа']);
+    assert.deepEqual(bananaHomes.map(item => item.title), ['Точки и Линии', 'НейроЯга', 'бананаПапа']);
     assert.equal(bananaHomes[2].id, '777');
     assert.equal(bananaHomes[2].club, false);
     assert.equal(bananaHomes[2].audit, false);
-    assert.equal(vk.communityTitle('777'), 'БананаПопа');
-    assert.equal(vk.communityTitle('233239057'), 'БананаПопа');
+    assert.equal(vk.communityTitle('777'), 'бананаПапа');
+    assert.equal(vk.communityTitle('233239057'), 'бананаПапа');
     assert.equal(JSON.parse(vk.mainMenu(10, '777')).buttons.flat().some(button => button.action.label === 'Клуб'), false);
     delete process.env.VK_GROUP_TOKEN_3;
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467', '214554778']);
     delete process.env.VK_GROUP_ID_3;
-    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'БананаПопа']);
+    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'бананаПапа']);
     assert.equal(vk.adminHomes()[2].id, '233239057');
     assert.equal(vk.adminHomes()[2].club, false);
     assert.equal(vk.adminHomes()[2].audit, false);
@@ -1842,8 +1854,9 @@ test('одиночные фото, видео и озвучка остаются
             assert.equal(docs.sends.some(item => item.attachment), false);
             assert.equal(docs.stats().upload, 0);
             assert.equal(text.includes('🎙️ Ваша озвучка готова!'), true);
-            assert.equal(docs.sends.some(item => item.message.includes('Собираю озвучку.')), true);
-            assert.equal(docs.sends.some(item => item.message.includes('Около')), false);
+            assert.equal(docs.sends.some(item => item.message.includes('Озвучиваю текст')), true);
+            assert.equal(docs.sends.some(item => /Около \d+%/.test(item.message)), true);
+            assert.equal(docs.sends.some(item => item.message.includes('100%')), false);
             assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
             assert.equal(text.includes('композиции'), false);
         });
