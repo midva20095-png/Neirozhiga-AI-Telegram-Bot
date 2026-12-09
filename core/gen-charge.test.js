@@ -511,18 +511,18 @@ test('ошибка статистики бесплатной генерации 
 test('ошибка доставки не говорит, что кредиты не списаны', () => {
     const { deliveryMissedText } = require('./bot');
     const paid = deliveryMissedText({ cost: 30, balance: 70, workId: null });
-    assert.equal(paid, 'Генерация выполнена, но отправить результат не удалось. Кредиты списаны.');
+    assert.equal(paid, 'Генерация выполнена, но отправить результат не удалось. Кредиты списаны. Результат сейчас недоступен. Напишите в поддержку.');
     assert.equal(paid.includes('не списаны'), false);
     const saved = deliveryMissedText({ cost: 30, workId: 9 });
-    assert.equal(saved.includes('Откройте результат в кабинете.'), true);
+    assert.equal(saved.includes('„Мои работы“'), true);
     const freeSaved = deliveryMissedText({ cost: 0, workId: 4 });
     assert.equal(freeSaved.includes('списаны'), false);
-    assert.equal(freeSaved.includes('кабинете'), true);
+    assert.equal(freeSaved.includes('„Мои работы“'), true);
     const freeLost = deliveryMissedText({ cost: 0, workId: null });
-    assert.equal(freeLost, 'Генерация выполнена, но отправить результат не удалось.');
+    assert.equal(freeLost, 'Генерация выполнена, но отправить результат не удалось. Результат сейчас недоступен. Напишите в поддержку.');
     const { deliveryMissedExtra, confirmedSaves } = require('./bot');
     assert.equal(confirmedSaves({ saved: [null, 8] }), true);
-    assert.equal(deliveryMissedText({ cost: 30, saved: [null, 8], workId: null }).includes('кабинете.'), true);
+    assert.equal(deliveryMissedText({ cost: 30, saved: [null, 8], workId: null }).includes('„Мои работы“'), true);
     assert.equal(confirmedSaves({ saved: [], workId: 9 }), false);
     assert.equal(deliveryMissedText({ cost: 30, saved: [], workId: 9 }).includes('кабинете.'), false);
     const extra = deliveryMissedExtra(15, { saved: [null, '8'] });
@@ -733,10 +733,10 @@ test('музыкальные файлы сохраняются по отдель
         assert.equal(image.cost, 0);
         const { deliveryMissedText } = require('./bot');
         assert.equal(deliveryMissedText(both).includes('Кредиты списаны.'), true);
-        assert.equal(deliveryMissedText(both).includes('кабинете.'), true);
+        assert.equal(deliveryMissedText(both).includes('„Мои работы“'), true);
         assert.equal(deliveryMissedText(image).includes('Кредиты списаны.'), false);
-        assert.equal(deliveryMissedText(image).includes('кабинете.'), true);
-        assert.equal(deliveryMissedText(none).includes('кабинете.'), false);
+        assert.equal(deliveryMissedText(image).includes('„Мои работы“'), true);
+        assert.equal(deliveryMissedText(none).includes('„Мои работы“'), false);
     } finally {
         restore();
     }

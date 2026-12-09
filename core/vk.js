@@ -1897,9 +1897,12 @@ function watchVideo(token, peerId, messageId, keyboard) {
 
 const WORKS_PLACE = '\u201e\u041c\u043e\u0438 \u0440\u0430\u0431\u043e\u0442\u044b\u201c';
 const BOTH_TRACKS_SENT = 'Готово! Обе композиции отправлены.';
-const ONE_TRACK_KEPT = 'Готово! В чат отправлена 1 из 2 композиций. Обе доступны в разделе ' + WORKS_PLACE + '.';
-const NO_TRACK_KEPT = 'Музыка готова, но ВК не принял файлы. Обе композиции доступны в разделе ' + WORKS_PLACE + '.';
-const CABINET_FIND = ' Кнопка «Кабинет» открывает мини-приложение. Композиции в разделе ' + WORKS_PLACE + ' на вкладке «История».';
+const READY_BOTH = '🎵 Ваши композиции готовы!\n\nПрослушать и скачать их можно в разделе ' + WORKS_PLACE + '.';
+const READY_ONE = '🎵 Ваше аудио готово! Его можно прослушать и скачать в разделе ' + WORKS_PLACE + '.';
+const READY_LEFT = 'Оставшиеся композиции можно прослушать и скачать в разделе ' + WORKS_PLACE + '.';
+const READY_VIDEO = '🎬 Ваше видео готово! Его можно посмотреть и скачать в разделе ' + WORKS_PLACE + '.';
+const READY_IMAGE = '🖼 Ваше изображение готово! Его можно посмотреть и скачать в разделе ' + WORKS_PLACE + '.';
+const NOWHERE = 'Результат сейчас недоступен. Напишите в поддержку.';
 
 function chargeSuffix(result) {
     const cost = Number(result && result.cost);
@@ -1909,7 +1912,7 @@ function chargeSuffix(result) {
     return ' Списано ' + cost + ' кр. Осталось ' + balance + '.';
 }
 
-const UNCERTAIN_SEND = 'Отправку файла в чат подтвердить не удалось.';
+const UNCERTAIN_SEND = 'Отправку в чат подтвердить не удалось.';
 
 function workSaved(id) {
     if (typeof id === 'number') return Number.isInteger(id) && id > 0;
@@ -1945,6 +1948,30 @@ function pieceList(result) {
     return pieces;
 }
 
+function saveAlignment(sent, ids) {
+    const flags = Array.isArray(sent) ? sent : [];
+    const list = Array.isArray(ids) ? ids : [];
+    const seen = new Set();
+    let saved = 0;
+    let savedUndelivered = 0;
+    const total = Math.max(flags.length, list.length);
+    for (let i = 0; i < total; i += 1) {
+        if (!workSaved(list[i])) continue;
+        const key = String(Number(list[i]));
+        if (seen.has(key)) continue;
+        seen.add(key);
+        saved += 1;
+        if (flags[i] !== true) savedUndelivered += 1;
+    }
+    return { saved, savedUndelivered };
+}
+
+function savedPlace(savedUndelivered) {
+    if (savedUndelivered >= 2) return READY_BOTH;
+    if (savedUndelivered === 1) return READY_ONE;
+    return '';
+}
+
 function musicDeliveryText(result, sent, ids) {
     const flags = Array.isArray(sent) ? sent : [];
     const total = flags.length;
@@ -1952,41 +1979,35 @@ function musicDeliveryText(result, sent, ids) {
     const delivered = flags.filter(flag => flag === true).length;
     const unknown = flags.filter(flag => flag === 'unknown').length;
     const skipped = flags.filter(flag => flag === 'skipped').length;
-    const kept = keptCount(ids);
+    const align = saveAlignment(flags, ids);
+    const kept = align.saved;
     const charge = chargeSuffix(result);
-    if (total === 2 && unknown === 0 && skipped === 0) {
-        if (delivered === 2) return BOTH_TRACKS_SENT + charge;
-        if (delivered === 1 && kept === 2) return ONE_TRACK_KEPT + charge + CABINET_FIND;
-        if (delivered === 0 && kept === 2) return NO_TRACK_KEPT + charge + CABINET_FIND;
-        const one = kept === 1
-            ? ' В кабинете подтверждена 1 композиция. Откройте «Кабинет»: вкладка «История», раздел ' + WORKS_PLACE + '.'
-            : '';
-        if (delivered === 1) return 'Готово! В чат отправлена 1 из 2 композиций.' + one + charge;
-        return 'Музыка готова, но ВК не принял файлы.' + one + charge;
+    if (delivered === total && unknown === 0 && skipped === 0) {
+        if (total === 2) return BOTH_TRACKS_SENT + charge;
+        let text = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
+        if (kept > 0) text += ' Сохранено ' + kept + ' из ' + total + '.';
+        return text + charge;
     }
-    const refused = total - delivered - skipped - unknown;
-    let head = 'Музыка готова, но ВК не принял файлы.';
-    if (skipped > 0 && unknown === 0 && delivered === 0) {
-        head = refused > 0
-            ? 'Музыка готова. ВК не принял ' + refused + (refused === 1 ? ' композицию.' : ' композиций.')
-            : 'Срок отправки истёк.';
+    if (unknown > 0) {
+        const place = savedPlace(align.savedUndelivered);
+        const where = place ? ' ' + place : (align.saved ? '' : ' ' + NOWHERE);
+        return UNCERTAIN_SEND + where + charge;
     }
-    else if (delivered === total) head = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
-    else if (unknown > 0 && delivered === 0) head = UNCERTAIN_SEND;
-    else if (unknown > 0) head = 'Готово! В чат подтверждена отправка ' + delivered + ' из ' + total + ' композиций.';
-    else if (delivered > 0) head = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
-    const uncertain = unknown > 0 && head !== UNCERTAIN_SEND ? ' ' + UNCERTAIN_SEND : '';
-    const notStarted = skipped > 0
-        ? (skipped === 1 && total === 2
-            ? ' Отправку второй композиции не начали: истёк срок.'
-            : ' Отправку ' + skipped + ' композиций не начали: истёк срок.')
-        : '';
-    let where = '';
-    if (kept === total) where = ' Сохранено ' + kept + ' из ' + total + '. Все доступны в разделе ' + WORKS_PLACE + '.';
-    else if (kept > 0) where = ' В кабинете подтверждено ' + kept + ' из ' + total + '. Откройте «Кабинет»: вкладка «История», раздел ' + WORKS_PLACE + '.';
-    const hint = kept === total && (delivered < total || unknown > 0) ? CABINET_FIND : '';
-    if (delivered === total && unknown === 0 && skipped === 0) return head + ' Сохранено ' + kept + ' из ' + total + '.' + charge;
-    return head + uncertain + notStarted + where + charge + hint;
+    if (delivered > 0 && align.savedUndelivered > 0) {
+        return 'В чат пришла часть композиций. ' + READY_LEFT + charge;
+    }
+    if (delivered > 0 && kept > 0) return (kept >= 2 ? READY_BOTH : READY_ONE) + charge;
+    if (delivered > 0) return 'В чат пришла часть композиций.' + charge;
+    if (kept >= 2) return READY_BOTH + charge;
+    if (kept === 1) return READY_ONE + charge;
+    return NOWHERE + charge;
+}
+
+function readyLine(type, count) {
+    if (type === 'video') return READY_VIDEO;
+    if (type === 'image') return READY_IMAGE;
+    if (count >= 2) return READY_BOTH;
+    return READY_ONE;
 }
 
 function trackDeadline(result) {
@@ -2044,7 +2065,13 @@ async function deliverAudioTracks(token, peerId, result, groupId) {
     const text = musicDeliveryText(result, sent, ids);
     if (text && pieces.length > 1) {
         const failed = sent.some(flag => flag !== true);
-        const keyboard = failed && keptCount(ids) > 0 ? worksOpenKeyboard(accountId(peerId), peerId, groupId || currentGroup()) : '';
+        const owner = accountId(peerId);
+        const group = groupId || currentGroup();
+        const keyboard = !failed
+            ? ''
+            : keptCount(ids) > 0
+                ? worksOpenKeyboard(owner, peerId, group)
+                : supportLockKeyboard(owner, group);
         try { await sendText(token, peerId, text, keyboard || undefined); }
         catch (error) { noteTrack(0, error); }
     }
@@ -2123,14 +2150,16 @@ async function runJob(token, peerId, account, job) {
                 await sendText(token, peerId, `${answer}\n\n${done}`);
             }
         } catch (sendError) {
-            const kept = result.type === 'video' ? 'Видео' : result.type === 'audio' ? 'Аудио' : 'Картинка';
-            const keyboard = confirmedSaves(result)
+            const saved = confirmedSaves(result);
+            const unknown = sendError && sendError.stage === 'messages.send' && !sendError.notStarted && !knownVkCode(sendError);
+            const where = saved
+                ? readyLine(result.type, keptCount(result.saved) || (workSaved(result.workId) ? 1 : 0))
+                : NOWHERE;
+            const keyboard = saved
                 ? worksOpenKeyboard(account, peerId, job.groupId)
-                : mainMenu(peerId, job.groupId);
-            const where = confirmedSaves(result)
-                ? `${kept} в чат не вставилось, оно лежит в кабинете на вкладке «История».`
-                : 'Отправку файла в чат подтвердить не удалось.';
-            await sendText(token, peerId, `${done} ${where}`, keyboard);
+                : supportLockKeyboard(account, job.groupId);
+            const head = unknown ? UNCERTAIN_SEND : done;
+            await sendText(token, peerId, saved ? `${done} ${where}` : `${head} ${where}`, keyboard);
         }
         return;
     } catch (error) {
@@ -3875,7 +3904,10 @@ async function sendToUser(accountIdValue, buffer, mime, caption, groupId, budget
             const code = e && e.code != null && e.code !== '' ? e.code : '';
             const message = e && e.message ? e.message : '';
             if (!(e && e.logged)) console.error(`ВК ${item.id}: файл в чат не ушёл: [${code}] ${message}`);
-            if (home) return false;
+            if (home) {
+                if (e && e.stage === 'messages.send' && !e.notStarted && !knownVkCode(e)) return 'unknown';
+                return false;
+            }
         }
     }
     return false;

@@ -115,14 +115,22 @@
     }
 
     function afterChat(code) {
+        if (code === 'vk_send_unknown') {
+            return {
+                state: 'unknown',
+                label: 'Сохранить',
+                status: 'Отправку в чат подтвердить не удалось. Файл можно скачать здесь.',
+                highlight: false,
+                chatHot: false
+            };
+        }
         if (code !== 'vk_file_rejected') return null;
         return {
             state: 'rejected',
             label: 'Сохранить',
-            status: 'ВК не принял файл. Попробуйте через минуту или нажмите «Сохранить»',
+            status: 'Не удалось отправить файл в чат. Вы можете скачать его здесь или попробовать позже.',
             highlight: false,
-            chatHot: true,
-            retryMs: 3000
+            chatHot: false
         };
     }
 

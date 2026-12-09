@@ -228,7 +228,8 @@ function fillWorkRange(res, bytes, header) {
 const workSendJobs = new Map();
 const WORK_SEND_KEEP_MS = 30 * 60 * 1000;
 const WORK_SEND_MAX = 500;
-const VK_FILE_REJECTED = 'ВК не принял файл. Попробуйте через минуту или нажмите «Сохранить»';
+const VK_FILE_REJECTED = 'Не удалось отправить файл в чат. Вы можете скачать его здесь или попробовать позже.';
+const VK_SEND_UNKNOWN = 'Отправку в чат подтвердить не удалось. Файл можно скачать здесь.';
 
 function vkAutoSendOn() {
     return process.env.VK_AUTO_SEND !== 'off';
@@ -330,6 +331,7 @@ async function deliverSavedWork(req, row, bot, budgetMs) {
     const mime = stored.mime;
     if (String(req.userId).startsWith('-')) {
         const sent = await vk.sendToUser(req.userId, row.bytes, mime, 'Файл из кабинета.', req.body && req.body.group, budgetMs);
+        if (sent === 'unknown') return { ok: false, code: 'vk_send_unknown', error: VK_SEND_UNKNOWN };
         if (!sent) return { ok: false, code: 'vk_file_rejected', error: VK_FILE_REJECTED };
         return { ok: true };
     }
@@ -2895,4 +2897,4 @@ function startWebApp(options) {
     return app;
 }
 
-module.exports = { startWebApp, grantRatingPrizes, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, autoSendOnDone, vkAutoSendOn, VK_FILE_REJECTED };
+module.exports = { startWebApp, grantRatingPrizes, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, autoSendOnDone, vkAutoSendOn, VK_FILE_REJECTED, VK_SEND_UNKNOWN };
