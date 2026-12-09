@@ -1638,6 +1638,40 @@ test('без списка сохранений известен только п�
     });
 });
 
+test('сохранение совпадает с доставкой и не обещает остальные композиции', () => {
+    const pay = { cost: 30, balance: 70 };
+    const bothSaved = vk.musicDeliveryText(pay, [false, false], [1, 2]);
+    assert.equal(bothSaved.startsWith('🎵 Ваши композиции готовы!'), true);
+    assert.equal(bothSaved.includes('Списано 30 кр. Осталось 70.'), true);
+    const oneSaved = vk.musicDeliveryText(pay, [false, false], [1, null]);
+    assert.equal(oneSaved.includes('Ваше аудио готово'), true);
+    assert.equal(oneSaved.includes('Оставшиеся'), false);
+    const onlyDeliveredSaved = vk.musicDeliveryText(pay, [true, false], [5, null]);
+    assert.equal(onlyDeliveredSaved.includes('Ваше аудио готово'), true);
+    assert.equal(onlyDeliveredSaved.includes('Оставшиеся'), false);
+    assert.equal(onlyDeliveredSaved.includes('Списано 30 кр.'), true);
+    const undeliveredSaved = vk.musicDeliveryText(pay, [true, false], [null, 8]);
+    assert.equal(undeliveredSaved.includes('Оставшиеся композиции'), true);
+    const none = vk.musicDeliveryText(pay, [false, false], [null, null]);
+    assert.equal(none.includes('Результат сейчас недоступен'), true);
+    assert.equal(/мои работы/i.test(none), false);
+    const unknownKept = vk.musicDeliveryText(pay, ['unknown', false], [4, null]);
+    assert.equal(unknownKept.includes('Отправку в чат подтвердить не удалось.'), true);
+    assert.equal(unknownKept.includes('Ваше аудио готово'), true);
+    assert.equal(unknownKept.includes('попробу'), false);
+    const unknownDeliveredOnly = vk.musicDeliveryText(pay, ['unknown', true], [null, 6]);
+    assert.equal(unknownDeliveredOnly.includes('Отправку в чат подтвердить не удалось.'), true);
+    assert.equal(unknownDeliveredOnly.includes('Оставшиеся'), false);
+    assert.equal(unknownDeliveredOnly.includes('Ваши композиции готовы'), false);
+    const unknownNone = vk.musicDeliveryText(pay, ['unknown', false], [null, null]);
+    assert.equal(unknownNone.includes('Результат сейчас недоступен'), true);
+    assert.equal(unknownNone.includes('попробу'), false);
+    const sent = vk.musicDeliveryText(pay, [true, true], [1, 2]);
+    assert.equal(sent.startsWith('Готово! Обе композиции отправлены.'), true);
+    assert.equal(sent.includes('Мои работы'), false);
+    assert.equal(sent.includes('Списано 30 кр. Осталось 70.'), true);
+});
+
 test('две композиции делят один предел ожидания', { timeout: 12000 }, async () => {
     await withDocs({ uploads: [504, 504, 504, 504, 504, 504] }, async (docs) => {
         const started = Date.now();

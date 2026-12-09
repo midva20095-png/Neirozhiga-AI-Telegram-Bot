@@ -1948,6 +1948,30 @@ function pieceList(result) {
     return pieces;
 }
 
+function saveAlignment(sent, ids) {
+    const flags = Array.isArray(sent) ? sent : [];
+    const list = Array.isArray(ids) ? ids : [];
+    const seen = new Set();
+    let saved = 0;
+    let savedUndelivered = 0;
+    const total = Math.max(flags.length, list.length);
+    for (let i = 0; i < total; i += 1) {
+        if (!workSaved(list[i])) continue;
+        const key = String(Number(list[i]));
+        if (seen.has(key)) continue;
+        seen.add(key);
+        saved += 1;
+        if (flags[i] !== true) savedUndelivered += 1;
+    }
+    return { saved, savedUndelivered };
+}
+
+function savedPlace(savedUndelivered) {
+    if (savedUndelivered >= 2) return READY_BOTH;
+    if (savedUndelivered === 1) return READY_ONE;
+    return '';
+}
+
 function musicDeliveryText(result, sent, ids) {
     const flags = Array.isArray(sent) ? sent : [];
     const total = flags.length;
@@ -1955,22 +1979,24 @@ function musicDeliveryText(result, sent, ids) {
     const delivered = flags.filter(flag => flag === true).length;
     const unknown = flags.filter(flag => flag === 'unknown').length;
     const skipped = flags.filter(flag => flag === 'skipped').length;
-    const kept = keptCount(ids);
+    const align = saveAlignment(flags, ids);
+    const kept = align.saved;
     const charge = chargeSuffix(result);
     if (delivered === total && unknown === 0 && skipped === 0) {
         if (total === 2) return BOTH_TRACKS_SENT + charge;
         let text = 'Готово! В чат отправлено ' + delivered + ' из ' + total + ' композиций.';
-        if (kept > 0 && kept < total) text += ' Сохранено ' + kept + ' из ' + total + '.';
-        else if (kept === total) text += ' Сохранено ' + kept + ' из ' + total + '.';
+        if (kept > 0) text += ' Сохранено ' + kept + ' из ' + total + '.';
         return text + charge;
     }
     if (unknown > 0) {
-        const where = kept > 0
-            ? ' Прослушать и скачать сохранённые композиции можно в разделе ' + WORKS_PLACE + '.'
-            : ' ' + NOWHERE;
+        const place = savedPlace(align.savedUndelivered);
+        const where = place ? ' ' + place : (align.saved ? '' : ' ' + NOWHERE);
         return UNCERTAIN_SEND + where + charge;
     }
-    if (delivered > 0 && kept > 0) return 'В чат пришла часть композиций. ' + READY_LEFT + charge;
+    if (delivered > 0 && align.savedUndelivered > 0) {
+        return 'В чат пришла часть композиций. ' + READY_LEFT + charge;
+    }
+    if (delivered > 0 && kept > 0) return (kept >= 2 ? READY_BOTH : READY_ONE) + charge;
     if (delivered > 0) return 'В чат пришла часть композиций.' + charge;
     if (kept >= 2) return READY_BOTH + charge;
     if (kept === 1) return READY_ONE + charge;
