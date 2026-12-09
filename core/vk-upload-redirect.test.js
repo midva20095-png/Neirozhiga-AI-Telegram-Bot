@@ -28,7 +28,7 @@ function readBody(req) {
     });
 }
 
-test('редиректы загрузки сохраняют или меняют метод по коду ответа', async () => {
+test('редирект загрузки повторяет POST и не теряет тело', async () => {
     const hits = [];
     const server = await listen(async (req, res) => {
         const body = await readBody(req);
@@ -62,15 +62,9 @@ test('редиректы загрузки сохраняют или меняют
             assert.equal(first.method, 'POST');
             assert.equal(first.bytes > 0, true);
             assert.match(first.type, /multipart\/form-data/);
-            if (code === 307 || code === 308) {
-                assert.equal(facts.method, 'POST');
-                assert.equal(last.method, 'POST');
-                assert.equal(last.bytes, first.bytes);
-            } else {
-                assert.equal(facts.method, 'GET');
-                assert.equal(last.method, 'GET');
-                assert.equal(last.bytes, 0);
-            }
+            assert.equal(facts.method, 'POST');
+            assert.equal(last.method, 'POST');
+            assert.equal(last.bytes, first.bytes);
         }
         const text = logs.join('\n');
         assert.equal(text.includes('sig='), false);
