@@ -414,6 +414,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .tile .cap b{display:block}
 .tile .cap span{display:block;color:var(--mut);font-size:12px;font-weight:600}
 .tile .dl,.tile .ch,.tile .tochat{display:block;width:100%;border:0;background:transparent;color:#00d4ff;font-weight:800;text-align:left;padding:0 10px 8px}
+.tile .tochat:disabled{opacity:.55;cursor:default}
 .tile .ch{color:#d7b0ff;padding-bottom:10px}
 .tile .tochat{color:#8b849c}
 .tile .dl.hot,.tile .tochat.hot{color:#fff}
@@ -6151,16 +6152,21 @@ function workCard(w, mode){
     ? '<div class="cap"><span>'+esc((w.model||'Работа')+(when ? ' · '+when : ''))+'</span></div>'
     : '<div class="cap"><b>'+esc(w.model||'Работа')+'</b><span>'+esc(when)+(cap?' · '+esc(cap):'')+'</span></div>';
   const hint = mobile && window.nySave ? nySave.workHint(kind, ios) : '';
+  const chatLabel = isVk() ? 'Отправить в чат' : 'Прислать в чат';
+  const chatButton = (isVk() && kind === 'audio') ? '' : '<button type="button" class="tochat" data-send="'+w.id+'">'+chatLabel+'</button>';
   const actions = mobile
     ? '<button type="button" class="dl" data-save="'+w.id+'" data-kind="'+esc(kind)+'">Сохранить</button>'+
-      '<button type="button" class="tochat" data-send="'+w.id+'">Прислать в чат</button>'+
+      chatButton+
       '<button type="button" class="dl" data-open="'+w.id+'" data-kind="'+esc(kind)+'">Открыть</button>'+
       '<p class="savehint">'+esc(hint)+'</p><p class="savestate"></p>'
     : tgOnly()
       ? '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>'+
         '<button type="button" class="tochat" data-send="'+w.id+'">Прислать в чат</button>'+
         '<p class="savestate"></p>'
-      : '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>';
+      : (isVk() && kind !== 'audio'
+        ? '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>'+
+          '<button type="button" class="tochat" data-send="'+w.id+'">Отправить в чат</button>'
+        : '<button type="button" class="dl" data-dl="'+w.id+'" data-kind="'+esc(kind)+'">Скачать</button>');
   const mark = mobile && ios && kind !== 'video' && kind !== 'audio' ? ' data-iosimage="1"' : '';
   return '<div class="tile" data-workid="'+w.id+'" data-kind="'+esc(kind)+'"'+mark+'>'+media+capHtml+
     actions+
@@ -6827,7 +6833,7 @@ function bind(){
       fail.className = 'vfail';
       fail.innerHTML = '<p class="empty">Видео не загрузилось.</p>'+
         '<button type="button" class="dl">Открыть</button>'+
-        '<button type="button" class="tochat">Прислать в чат</button>';
+        '<button type="button" class="tochat">'+(isVk() ? 'Отправить в чат' : 'Прислать в чат')+'</button>';
       const cap = tile.querySelector('.cap');
       if (cap) tile.insertBefore(fail, cap);
       else tile.prepend(fail);
@@ -6961,11 +6967,11 @@ async function saveBlob(id, name){
   link.remove();
   setTimeout(function(){ URL.revokeObjectURL(href); }, 15000);
 }
-async function saveInBrowser(id, name){
+async function saveInBrowser(id, name, kind){
   try {
     await saveBlob(id, name);
   } catch (e) {
-    if (!isVk()) { alert(e.message || 'Не удалось скачать файл'); return; }
+    if (!isVk() || kind === 'audio') { alert(e.message || 'Не удалось скачать файл'); return; }
     try {
       await sendWorkToChat(id);
       alert('Файл отправлен в чат сообщества. Сохраните его оттуда.');
@@ -7177,21 +7183,28 @@ async function saveWorkFile(id, kind, button){
   }
   paintWork(tile, nySave.afterShare('Error'));
 }
+function paintChatSend(tile, phase){
+  const view = window.nySave ? nySave.chatSendView(phase) : null;
+  if (!tile || !view) return;
+  tile.setAttribute('data-savestate', view.state);
+  const chat = tile.querySelector('[data-send]') || tile.querySelector('.tochat');
+  if (!chat) return;
+  chat.textContent = view.label;
+  chat.disabled = !!view.disabled;
+}
 async function sendWorkOut(id, tile){
   if (tgOnly()) { tgSendChat(id); return; }
   const state = tile ? tile.getAttribute('data-savestate') || 'idle' : 'idle';
   const press = window.nySave ? nySave.onChatPress(state) : { ignore: false, state: 'sending' };
   if (press.ignore) return;
-  if (tile) tile.setAttribute('data-savestate', 'sending');
+  paintChatSend(tile, 'sending');
   try {
     await sendWorkToChat(id);
-    if (tile) paintWork(tile, { state: 'sent', label: 'Сохранить', status: nySave.sentStatus(), highlight: false, chatHot: false });
+    paintChatSend(tile, 'sent');
   } catch (e) {
-    const step = window.nySave ? nySave.afterChat(e && e.code) : null;
-    if (tile) paintWork(tile, step || nySave.afterShare('Error'));
-    if (step && step.retryMs && tile) setTimeout(function(){
-      if (tile.getAttribute('data-savestate') === step.state) paintWork(tile, { state: 'idle', label: 'Сохранить', status: step.status, highlight: false, chatHot: true });
-    }, step.retryMs);
+    const code = e && e.code;
+    if (code === 'vk_send_unknown') paintChatSend(tile, 'unknown');
+    else paintChatSend(tile, 'rejected');
   }
 }
 function showWorkFull(id, kind){
@@ -7254,7 +7267,7 @@ async function downloadWork(id, kind){
     try {
       tg().downloadFile({ url: url, file_name: name }, function(ok){
         if (ok) return;
-        saveInBrowser(id, name);
+        saveInBrowser(id, name, kind);
       });
       return;
     } catch (e) {}
@@ -7271,7 +7284,7 @@ async function downloadWork(id, kind){
     vkSend('VKWebAppOpenLink', { url: url });
     return;
   }
-  await saveInBrowser(id, name);
+  await saveInBrowser(id, name, kind);
 }
 async function shareVkLink(url){
   const value = String(url || '');

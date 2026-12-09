@@ -110,8 +110,18 @@
 
     function onChatPress(state) {
         const current = String(state || 'idle');
-        if (current === 'preparing' || current === 'saving' || current === 'sending') return { ignore: true };
+        if (current === 'preparing' || current === 'saving' || current === 'sending' || current === 'sent' || current === 'unknown') {
+            return { ignore: true };
+        }
         return { ignore: false, state: 'sending' };
+    }
+
+    function chatSendView(phase) {
+        if (phase === 'sending') return { state: 'sending', label: 'Отправляется…', disabled: true };
+        if (phase === 'sent') return { state: 'sent', label: '✓ Отправлено в чат', disabled: true };
+        if (phase === 'unknown') return { state: 'unknown', label: 'Проверьте чат', disabled: true };
+        if (phase === 'rejected') return { state: 'rejected', label: 'Не отправлено. Повторить', disabled: false };
+        return { state: 'idle', label: 'Отправить в чат', disabled: false };
     }
 
     function afterChat(code) {
@@ -206,7 +216,7 @@
 
     return {
         versionAtLeast, telegramCanDownload, saveRoute, isVkMobile, downloadKind, attachmentName, bridgeDownload,
-        isIosClient, workHint, preparePercent, preparingStatus, sentStatus, afterPrepare, onSavePress, onChatPress,
+        isIosClient, workHint, preparePercent, preparingStatus, sentStatus, afterPrepare, onSavePress, onChatPress, chatSendView,
         afterShare, afterChat, imagePrefetchIds, keepPreparedFile, syncHeld
     };
 });

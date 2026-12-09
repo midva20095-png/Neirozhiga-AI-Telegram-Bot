@@ -378,7 +378,7 @@ async function sendWorkToChatOnce(userId, workId, opts) {
     if (!Number.isInteger(id) || id >= 0) return { ok: false, skipped: true };
     const options = opts || {};
     const kind = String(options.kind || '');
-    if (kind !== 'video' && kind !== 'audio') return { ok: false, skipped: true };
+    if (kind !== 'video') return { ok: false, skipped: true };
     const outcome = await takeWorkSend(
         userId,
         workId,
@@ -404,6 +404,9 @@ function describeStoredWork(row) {
 async function deliverSavedWork(req, row, bot, budgetMs) {
     const stored = describeStoredWork(row);
     const mime = stored.mime;
+    if (String(req.userId).startsWith('-') && mime.startsWith('audio/')) {
+        return { ok: false, code: 'vk_audio_in_app', error: 'Прослушать и скачать аудио можно в разделе «Мои работы».' };
+    }
     if (String(req.userId).startsWith('-')) {
         const sent = await vk.sendToUser(req.userId, row.bytes, mime, 'Файл из кабинета.', req.body && req.body.group, budgetMs);
         if (sent !== true && row && row.id && (mime.startsWith('audio/') || mime.startsWith('video/'))) {

@@ -94,6 +94,17 @@ test('процент растёт и не доходит до 100, мало да
     assert.equal(jobs.expectedMs('video', [10, 30, 50, 70]), 40000);
     assert.equal(jobs.remainLabel(0, 120000), 'примерно осталось 2 мин');
     assert.equal(jobs.remainLabel(90000, 120000), 'примерно осталось меньше минуты');
+    const line = jobs.chatProgressLine({ kind: 'video', modelName: 'Wan 3.0', elapsedMs: 60000, expectedMs: 100000 });
+    assert.match(line, /🎬 Генерирую видео/);
+    assert.match(line, /Модель: Wan 3\.0/);
+    assert.match(line, /██████░░░░ Около 60%/);
+    assert.match(line, /Осталось примерно 40%/);
+    assert.equal(line.includes('100%'), false);
+    const late = jobs.chatProgressLine({ kind: 'audio', modelName: 'Suno', elapsedMs: 130000, expectedMs: 100000 });
+    assert.match(late, /🎵 Генерирую музыку/);
+    assert.match(late, /Около 95%/);
+    assert.match(late, /Занимает дольше обычного/);
+    assert.equal(late.includes('100%'), false);
 });
 
 test('после рестарта подходит только та же модель и тот же вид, берётся последняя', () => {
