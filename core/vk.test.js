@@ -1831,6 +1831,7 @@ test('одиночные фото, видео и озвучка остаются
             const video = docs.sends.find(item => item.attachment.startsWith('video'));
             assert.equal(video.message, 'Готово. Списано 40 кр. Осталось 10.');
             assert.equal(docs.sends.some(item => item.message.includes('композиции')), false);
+            assert.equal(docs.sends.some(item => item.message.includes('Генерирую видео')), true);
             assert.equal(docs.urls.length, 0);
         });
         await withDocs({ uploads: ['ok'] }, async (docs) => {
@@ -1841,6 +1842,8 @@ test('одиночные фото, видео и озвучка остаются
             assert.equal(docs.sends.some(item => item.attachment), false);
             assert.equal(docs.stats().upload, 0);
             assert.equal(text.includes('🎙️ Ваша озвучка готова!'), true);
+            assert.equal(docs.sends.some(item => item.message.includes('Собираю озвучку.')), true);
+            assert.equal(docs.sends.some(item => item.message.includes('Около')), false);
             assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
             assert.equal(text.includes('композиции'), false);
         });

@@ -237,6 +237,22 @@ function isMedia(body, contentType) {
     return head.startsWith('RIFF') || head.includes('ftyp') || head.startsWith('ID3') || head.startsWith('OggS');
 }
 
+async function collectSiteFiles(urls, limit, pauseMs, download) {
+    const files = [];
+    const fetchFile = download || downloadUrl;
+    const count = Math.min(limit, Array.isArray(urls) ? urls.length : 0);
+    for (let i = 0; i < count; i += 1) {
+        try {
+            files.push(await fetchFile(urls[i], pauseMs));
+        } catch (error) {
+            if (!files.length) throw error;
+            console.error('Братуха: следующий файл не скачался');
+            break;
+        }
+    }
+    return files;
+}
+
 async function downloadUrl(url, pauseMs) {
     let lastErr = null;
     const pause = Number.isFinite(pauseMs) ? pauseMs : 2000;
@@ -321,8 +337,7 @@ async function runSite(context) {
             const urls = resultUrls(opData, spec.kind);
             if (!urls.length) throw new Error('Результат готов, но ссылки на него нет');
             const limit = spec.kind === 'video' ? 1 : Math.min(2, urls.length);
-            const files = [];
-            for (let i = 0; i < limit; i++) files.push(await downloadUrl(urls[i], pauseMs));
+            const files = await collectSiteFiles(urls, limit, pauseMs);
             const type = spec.kind === 'audio' ? 'audio' : spec.kind === 'video' ? 'video' : 'image';
             return { type, buffer: files[0], extra: files.slice(1), text: '' };
         } catch (e) {
@@ -511,4 +526,5 @@ module.exports.BratukhaPlugin = BratukhaPlugin;
 module.exports.processRequest = processRequest;
 module.exports.operationOutcome = operationOutcome;
 module.exports.isMedia = isMedia;
+module.exports.collectSiteFiles = collectSiteFiles;
 module.exports.BRATUKHA_MODELS = BRATUKHA_MODELS;
