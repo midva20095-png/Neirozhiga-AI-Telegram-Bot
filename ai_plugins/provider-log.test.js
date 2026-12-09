@@ -1,3 +1,4 @@
+require('../core/test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
