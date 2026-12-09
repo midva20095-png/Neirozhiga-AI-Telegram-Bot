@@ -1259,7 +1259,7 @@ function startWebApp(options) {
         try {
             const userId = resolveUserId(req);
             const asked = String(req.query.group || '').replace(/\D/g, '');
-            const known = asked && vk.communityList().some(item => item.id === asked) ? asked : '';
+            const known = asked && (vk.isBananaCommunity(asked) || vk.communityList().some(item => item.id === asked)) ? asked : '';
             const group = known || vk.communityId('');
             if (!userId && !group) return res.status(401).json({ error: 'auth_required' });
             if (vk.isBananaCommunity(group)) return res.status(404).json({ error: 'В бананаПапе нет рейтинга.' });
@@ -1283,7 +1283,7 @@ function startWebApp(options) {
 
     function knownGroup(value) {
         const asked = String(value || '').replace(/\D/g, '');
-        if (asked && vk.communityList().some(item => item.id === asked)) return asked;
+        if (asked && (vk.isBananaCommunity(asked) || vk.communityList().some(item => item.id === asked))) return asked;
         const fallback = vk.communityId('');
         return vk.communityList().some(item => item.id === fallback) ? fallback : '';
     }
