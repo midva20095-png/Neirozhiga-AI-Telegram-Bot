@@ -322,15 +322,53 @@ async function takeWorkSend(userId, workId, loader, runner, now, scope) {
     return { status: 200, body };
 }
 
+function savedWorkIds(result) {
+    const done = result || {};
+    const listed = Array.isArray(done.saved) ? done.saved : [done.workId];
+    const ids = [];
+    const seen = new Set();
+    listed.forEach((id) => {
+        const key = String(id == null ? '' : id);
+        if (!/^[1-9]\d*$/.test(key) || seen.has(key)) return;
+        seen.add(key);
+        ids.push(key);
+    });
+    return ids;
+}
+
+function slimGeneration(out, prompt) {
+    const slim = {
+        workId: out && out.workId || null,
+        saved: savedWorkIds(out),
+        type: out && out.type,
+        text: out && out.text,
+        cost: out && out.cost,
+        balance: out && out.balance,
+        modelName: out && out.modelName,
+        prompt: prompt || ''
+    };
+    if (out && typeof out === 'object') {
+        out.buffer = null;
+        out.extra = null;
+    }
+    return slim;
+}
+
 function autoSendOnDone(send, userId, result, extra) {
     const done = result || {};
     const pack = extra || {};
-    send(userId, done.workId, {
-        kind: done.type,
-        group: pack.group,
-        budgetMs: pack.budgetMs == null ? 10 * 60 * 1000 : pack.budgetMs
-    }).catch((error) => {
-        console.error('ВК автоотправка работы ' + (done.workId || '') + ': не ушла: ' + (error && error.message ? error.message : 'ошибка'));
+    const ids = savedWorkIds(done);
+    const total = pack.budgetMs == null ? 10 * 60 * 1000 : Number(pack.budgetMs);
+    const share = ids.length ? Math.max(1, Math.floor((Number.isFinite(total) ? total : 0) / ids.length)) : 0;
+    let chain = Promise.resolve();
+    ids.forEach((id) => {
+        chain = chain.then(() => send(userId, id, {
+            kind: done.type,
+            group: pack.group,
+            budgetMs: share
+        })).catch((error) => {
+            console.error('ВК автоотправка работы ' + id + ': не ушла: ' + (error && error.message ? error.message : 'ошибка'));
+        });
     });
 }
 
@@ -1726,18 +1764,7 @@ function startWebApp(options) {
                             groupId: fields.groupId,
                             exactPrompt: fields.exactPrompt
                         });
-                        const slim = {
-                            workId: out.workId || null,
-                            type: out.type,
-                            text: out.text,
-                            cost: out.cost,
-                            balance: out.balance,
-                            modelName: out.modelName,
-                            prompt: fields.workLabel || fields.prompt || ''
-                        };
-                        out.buffer = null;
-                        out.extra = null;
-                        return slim;
+                        return slimGeneration(out, fields.workLabel || fields.prompt || '');
                     }, {
                         fail: (error) => genJobs.taskError(error, gen.userMessage(error)).text,
                         onSeconds: (seconds) => { db.recordGenDuration(modelKey, seconds).catch(() => {}); },
@@ -2936,4 +2963,4 @@ function startWebApp(options) {
     return app;
 }
 
-module.exports = { startWebApp, grantRatingPrizes, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, autoSendOnDone, vkAutoSendOn, VK_FILE_REJECTED, VK_SEND_UNKNOWN };
+module.exports = { startWebApp, grantRatingPrizes, vkPageOrigin, vkCorsHeaders, vkRequestToken, cacheWork, cachedWork, clearWorkCache, loadWorkBytes, fillWorkRange, takeWorkSend, clearWorkSendJobs, deliverSavedWork, sendWorkToChatOnce, autoSendOnDone, savedWorkIds, slimGeneration, vkAutoSendOn, VK_FILE_REJECTED, VK_SEND_UNKNOWN };

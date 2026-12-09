@@ -157,7 +157,9 @@ test('маршруты генерации требуют пользовател�
     assert.match(server, /await gen\.run\(/);
     const branch = server.slice(server.indexOf('if (genJobs.isLongModel'), server.indexOf('const genStarted'));
     assert.equal(branch.includes('generateForWeb'), false);
-    assert.match(branch, /out\.buffer = null/);
+    assert.match(branch, /slimGeneration\(out/);
+    assert.match(server, /out\.buffer = null/);
+    assert.match(server, /out\.extra = null/);
     assert.equal(server.includes('listWorks(req.userId, 10)'), false);
     const generate = fs.readFileSync(path.join(__dirname, 'generate.js'), 'utf8');
     assert.match(generate, /workId = await db\.saveWork/);
@@ -346,7 +348,9 @@ test('шаблон с видео идёт тем же путём 202, опрос
     const branch = route.slice(longAt, route.indexOf('const genStarted'));
     assert.match(branch, /status\(202\)/);
     assert.match(branch, /await gen\.run\(/);
-    assert.match(branch, /workId: out\.workId/);
+    assert.match(branch, /slimGeneration\(out/);
+    assert.match(server, /workId: out && out\.workId/);
+    assert.match(server, /saved: savedWorkIds\(out\)/);
     assert.equal(jobs.isLongModel({ kind: 'video', key: 'wan' }), true);
     const tplFn = page.slice(page.indexOf('async function generateTemplate()'), page.indexOf('function payHost('));
     assert.match(tplFn, /t\.category === 'video'/);

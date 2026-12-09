@@ -438,3 +438,63 @@ test('разные сообщества не делят одну запись, �
     assert.equal(same.body.already, true);
     works.clearWorkSendJobs();
 });
+
+test('фоновая Suno отправляет обе сохранённые композиции, ошибка первой не отменяет вторую', async () => {
+    const jobs = require('../core/gen-jobs');
+    jobs.resetJobs();
+    works.clearWorkSendJobs();
+    const first = Buffer.from('track-one');
+    const second = Buffer.from('track-two');
+    const sent = [];
+    let releaseFirst;
+    const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+    const opened = jobs.openJob('-230706467', { modelKey: 'suno', kind: 'audio', expectedMs: 1000 }, 3);
+    jobs.launchJob(opened.job, async () => {
+        const out = {
+            workId: 31,
+            saved: [31, 32, 31, null],
+            type: 'audio',
+            text: 'готово',
+            cost: 30,
+            balance: 70,
+            modelName: 'Suno',
+            buffer: first,
+            extra: [second]
+        };
+        return works.slimGeneration(out, 'песня');
+    }, {
+        onDone: (result) => {
+            assert.equal(result.buffer, undefined);
+            assert.equal(result.extra, undefined);
+            assert.deepEqual(result.saved, ['31', '32']);
+            works.autoSendOnDone((userId, workId, opts) => {
+                sent.push({ userId, workId, group: opts.group, kind: opts.kind, budgetMs: opts.budgetMs });
+                if (workId === '31') return firstGate.then(() => Promise.reject(new Error('первая')));
+                return Promise.resolve({ ok: true });
+            }, '-230706467', result, { group: '214554778' });
+        }
+    });
+    await new Promise((resolve) => {
+        const timer = setInterval(() => {
+            if (sent.length) {
+                clearInterval(timer);
+                resolve();
+            }
+        }, 5);
+        setTimeout(() => {
+            clearInterval(timer);
+            resolve();
+        }, 50);
+    });
+    assert.deepEqual(sent.map(item => item.workId), ['31']);
+    releaseFirst();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(sent, [
+        { userId: '-230706467', workId: '31', group: '214554778', kind: 'audio', budgetMs: 300000 },
+        { userId: '-230706467', workId: '32', group: '214554778', kind: 'audio', budgetMs: 300000 }
+    ]);
+    assert.equal(jobs.viewJob(opened.job).status, 'done');
+    assert.equal(jobs.isLongModel({ key: 'qwen3-tts', kind: 'audio' }), false);
+    assert.equal(jobs.isLongModel({ key: 'suno', kind: 'audio' }), true);
+    jobs.resetJobs();
+});
