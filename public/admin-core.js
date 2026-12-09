@@ -40,6 +40,11 @@
     ['Сообщество', ['rate', 'shop', 'donut', 'assist']],
     ['Клиенты', ['users', 'ban', 'tickets']]
   ];
+  const BANANA_ID = '233239057';
+  const BANANA_GROUPS = [
+    ['Обзор', ['home']],
+    ['Клиенты', ['users', 'ban', 'tickets']]
+  ];
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -62,6 +67,7 @@
   }
 
   function groupsFor(place, home) {
+    if (place === 'vk' && String(home || '') === BANANA_ID) return copyGroups(BANANA_GROUPS);
     if (place === 'vk' && /^\d+$/.test(String(home || ''))) return copyGroups(HOME_GROUPS);
     if (place === 'vk') return copyGroups(VK_GROUPS);
     return copyGroups(TG_GROUPS);

@@ -4393,6 +4393,7 @@ function adminHomes() {
         { id: clubId, title: 'НейроЯга' }
     ];
     if (bananaId && bananaId !== linesId && bananaId !== clubId) homes.push({ id: bananaId, title: 'БананаПопа' });
+    else if (!bananaId && linesId !== '233239057' && clubId !== '233239057') homes.push({ id: '233239057', title: 'БананаПопа' });
     const seen = new Set();
     return homes.filter(home => {
         if (!home.id || seen.has(home.id)) return false;
