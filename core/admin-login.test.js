@@ -146,6 +146,9 @@ test('токен по паролю живёт сутки, токен Telegram �
     assert.equal(box.verifyAdminToken(password.token, now + box.PASSWORD_TOKEN_TTL_SEC + 5), null);
     assert.ok(box.verifyAdminToken(telegram.token, now + 2 * 24 * 3600));
     assert.equal(box.verifyAdminToken(telegram.token, now + box.ADMIN_TOKEN_TTL_SEC + 5), null);
+    const oldBody = password.token.split('.')[0];
+    const oldSig = crypto.createHmac('sha256', 'admin:' + process.env.BOT_TOKEN).update(oldBody).digest('base64url');
+    assert.equal(box.verifyAdminToken(oldBody + '.' + oldSig, now), null);
     const userLink = box.signUserId(880000000123);
     const fileLink = box.signFileToken(880000000123, 42, now);
     process.env.ADMIN_PASSWORD = 'another-long-password';
