@@ -1,9 +1,20 @@
+require('./test-secrets');
 const assert = require('node:assert/strict');
+const { adoptTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
+try {
+    adoptTestUrl(process.env.GEN_CHARGE_DATABASE_URL || '');
+} catch (error) {
+    console.error(error.message);
+    process.exit(1);
+}
 const db = require('./db');
 
 (async () => {
     const pool = db.pool;
+    let opened = false;
     try {
+        await assertConnectedTestDatabase(pool);
+        opened = true;
         await pool.query('DROP TABLE IF EXISTS journal');
         await pool.query(`CREATE TABLE journal (
             id SERIAL PRIMARY KEY,
@@ -29,6 +40,7 @@ const db = require('./db');
         assert.equal(JSON.stringify(await db.listJournal(50)).includes(secret), false);
         console.log('journal-login live ok');
     } finally {
+        if (opened) await pool.query('DROP TABLE IF EXISTS journal');
         await pool.end();
     }
 })().catch(error => {

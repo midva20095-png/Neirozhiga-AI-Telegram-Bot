@@ -1,4 +1,5 @@
 'use strict';
+require('./test-secrets');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,23 +8,10 @@ const path = require('path');
 const { Client } = require('pg');
 const db = require('./db');
 const auth = require('./auth');
-
-function localChargeUrl(value) {
-    try {
-        const parsed = new URL(String(value || ''));
-        const protocol = parsed.protocol;
-        const host = parsed.hostname;
-        const name = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
-        return (protocol === 'postgres:' || protocol === 'postgresql:')
-            && (host === 'localhost' || host === '127.0.0.1')
-            && name === 'gen_charge_test';
-    } catch (error) {
-        return false;
-    }
-}
+const { localTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
 
 const DB_URL = process.env.GEN_CHARGE_DATABASE_URL || '';
-const skipDb = localChargeUrl(DB_URL) ? false : 'нет локального GEN_CHARGE_DATABASE_URL на gen_charge_test';
+const skipDb = localTestUrl(DB_URL) ? false : 'нет локального GEN_CHARGE_DATABASE_URL на gen_charge_test';
 
 function listen(app) {
     return new Promise(resolve => {
@@ -32,13 +20,8 @@ function listen(app) {
 }
 
 async function assertLocal(client) {
-    const parsed = new URL(DB_URL);
-    assert.equal(parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost', true);
-    assert.equal(decodeURIComponent(parsed.pathname.replace(/^\//, '')), 'gen_charge_test');
-    const seen = await client.query('SELECT current_database() AS name, inet_server_addr() AS addr');
-    assert.equal(seen.rows[0].name, 'gen_charge_test');
-    const addr = seen.rows[0].addr;
-    if (addr != null && addr !== '127.0.0.1' && addr !== '::1') throw new Error('refuse');
+    assert.equal(localTestUrl(DB_URL), true);
+    await assertConnectedTestDatabase(client);
 }
 
 test('сбои gen_charge читаются без лишних полей и без успешных операций', { skip: skipDb }, async () => {

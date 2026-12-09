@@ -1,3 +1,4 @@
+require('./test-secrets');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');

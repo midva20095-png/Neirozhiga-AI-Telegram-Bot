@@ -1,9 +1,19 @@
+require('./test-secrets');
 const assert = require('node:assert/strict');
+const { adoptTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
+try {
+    adoptTestUrl(process.env.GEN_CHARGE_DATABASE_URL || '');
+} catch (error) {
+    console.error(error.message);
+    process.exit(1);
+}
 const shop = require('./shop');
 const db = require('./db');
 
 async function main() {
     const pool = db.pool;
+    await assertConnectedTestDatabase(pool);
+    try {
     await pool.query('DROP TABLE IF EXISTS history, vk_shop_order, users, fail_plan CASCADE');
     await pool.query('DROP SEQUENCE IF EXISTS fail_update_seq, fail_history_seq');
     await pool.query(`
@@ -157,7 +167,10 @@ async function main() {
     const newborn = await pool.query('SELECT balance FROM users WHERE user_id = 8');
     assert.equal(Number(newborn.rows[0].balance), 4);
 
-    await pool.end();
+    } finally {
+        await pool.query('DROP TABLE IF EXISTS history, vk_shop_order, users, fail_plan CASCADE');
+        await pool.end();
+    }
 }
 
 main().catch(async (error) => {

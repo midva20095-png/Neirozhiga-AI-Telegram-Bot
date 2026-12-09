@@ -1,4 +1,5 @@
 'use strict';
+require('./test-secrets');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,6 +11,7 @@ const express = require('express');
 const { Client } = require('pg');
 const { Telegraf } = require('telegraf');
 const { createTelegramLock, ownPolling, launchPolling, stopLaunch, clientOptions, APP_NAME } = require('./telegram-lock');
+const { localTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
 
 const jobs = [];
 let running = false;
@@ -32,21 +34,8 @@ function queued(name, fn) {
     }));
 }
 
-function localChargeUrl(value) {
-    try {
-        const parsed = new URL(String(value || ''));
-        const host = parsed.hostname;
-        const name = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
-        return (parsed.protocol === 'postgres:' || parsed.protocol === 'postgresql:')
-            && (host === 'localhost' || host === '127.0.0.1')
-            && name === 'gen_charge_test';
-    } catch (error) {
-        return false;
-    }
-}
-
 const DB_URL = process.env.GEN_CHARGE_DATABASE_URL || '';
-const DB_READY = localChargeUrl(DB_URL);
+const DB_READY = localTestUrl(DB_URL);
 const DB_SKIP = 'нет локального GEN_CHARGE_DATABASE_URL на gen_charge_test';
 const DEAD = 'postgres://lock-user:lock-secret@127.0.0.1:1/gen_charge_test';
 
@@ -83,14 +72,11 @@ async function waitUntil(fn, ms) {
 }
 
 async function assertLocalDb() {
-    if (!localChargeUrl(DB_URL)) throw new Error('refuse');
+    if (!localTestUrl(DB_URL)) throw new Error('refuse');
     const probe = new Client({ connectionString: DB_URL, application_name: 'neirozhiga-telegram-lock-test' });
     await probe.connect();
     try {
-        const seen = await probe.query('SELECT current_database() AS name, inet_server_addr() AS addr');
-        if (seen.rows[0].name !== 'gen_charge_test') throw new Error('refuse');
-        const addr = seen.rows[0].addr;
-        if (addr && addr !== '127.0.0.1' && addr !== '::1') throw new Error('refuse');
+        await assertConnectedTestDatabase(probe);
     } finally {
         await probe.end();
     }
@@ -100,10 +86,7 @@ async function terminateIdleLock() {
     const probe = new Client({ connectionString: DB_URL, application_name: 'neirozhiga-telegram-lock-test' });
     await probe.connect();
     try {
-        const seen = await probe.query('SELECT current_database() AS name, inet_server_addr() AS addr');
-        if (seen.rows[0].name !== 'gen_charge_test') throw new Error('refuse');
-        const addr = seen.rows[0].addr;
-        if (addr && addr !== '127.0.0.1' && addr !== '::1') throw new Error('refuse');
+        await assertConnectedTestDatabase(probe);
         let pid = null;
         for (let attempt = 0; attempt < 40 && !pid; attempt += 1) {
             const rows = await probe.query(

@@ -1,4 +1,12 @@
+require('./test-secrets');
 const assert = require('node:assert/strict');
+const { adoptTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
+try {
+    adoptTestUrl(process.env.GEN_CHARGE_DATABASE_URL || '');
+} catch (error) {
+    console.error(error.message);
+    process.exit(1);
+}
 const db = require('./db');
 const { grantRatingPrizes } = require('../ui_modules/webapp_server');
 
@@ -18,6 +26,8 @@ function pay(list) {
 
 async function main() {
     const pool = db.pool;
+    await assertConnectedTestDatabase(pool);
+    try {
     await pool.query('DROP TABLE IF EXISTS history, rating_prizes, users CASCADE');
     await pool.query(`
         CREATE TABLE users (
@@ -104,7 +114,10 @@ async function main() {
     assert.equal(prizeRows.rows[0].n, 1);
     assert.equal(historyRows.rows[0].n, 1);
 
-    await pool.end();
+    } finally {
+        await pool.query('DROP TABLE IF EXISTS history, rating_prizes, users CASCADE');
+        await pool.end();
+    }
 }
 
 main().catch(async (error) => {

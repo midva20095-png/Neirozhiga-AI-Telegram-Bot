@@ -1,3 +1,4 @@
+require('./test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const bridge = require('./bridge');
@@ -160,18 +161,22 @@ test('перенос одной транзакцией: чужой аккаун�
     assert.match(db.queries.at(-1), /^ROLLBACK/);
 });
 
-const live = process.env.BRIDGE_DATABASE_URL;
+const { localTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
+const live = localTestUrl(process.env.GEN_CHARGE_DATABASE_URL || '') ? process.env.GEN_CHARGE_DATABASE_URL : '';
 
 async function balances(pool) {
     const res = await pool.query('SELECT user_id, balance FROM users ORDER BY user_id');
     return res.rows.map((row) => [String(row.user_id), Number(row.balance)]);
 }
 
-test('postgres: сбой на каждом шаге, параллельные переносы и ожидание блокировки', { skip: live ? false : 'нет BRIDGE_DATABASE_URL' }, async () => {
+test('postgres: сбой на каждом шаге, параллельные переносы и ожидание блокировки', { skip: live ? false : 'нет локального GEN_CHARGE_DATABASE_URL на gen_charge_test' }, async () => {
     const { Pool } = require('pg');
     const pool = new Pool({ connectionString: live, ssl: false, max: 4 });
     const db = { pool };
+    let opened = false;
     try {
+        await assertConnectedTestDatabase(pool);
+        opened = true;
         await pool.query('DROP TABLE IF EXISTS history, users, fail_plan CASCADE');
         await pool.query('DROP SEQUENCE IF EXISTS fail_update_seq, fail_history_seq');
         await pool.query(`
@@ -321,6 +326,7 @@ test('postgres: сбой на каждом шаге, параллельные п
         const created = await pool.query('SELECT COUNT(*)::int AS n FROM users');
         assert.equal(created.rows[0].n, 2);
     } finally {
+        if (opened) await pool.query('DROP TABLE IF EXISTS history, users, fail_plan CASCADE');
         await pool.end();
     }
 });

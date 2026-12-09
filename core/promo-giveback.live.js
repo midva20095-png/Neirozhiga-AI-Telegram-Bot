@@ -1,4 +1,12 @@
+require('./test-secrets');
 const assert = require('node:assert/strict');
+const { adoptTestUrl, assertConnectedTestDatabase } = require('./test-db-guard');
+try {
+    adoptTestUrl(process.env.GEN_CHARGE_DATABASE_URL || '');
+} catch (error) {
+    console.error(error.message);
+    process.exit(1);
+}
 const promo = require('./promo');
 const db = require('./db');
 
@@ -14,6 +22,8 @@ async function state(pool, id) {
 
 async function main() {
     const pool = db.pool;
+    await assertConnectedTestDatabase(pool);
+    try {
     await pool.query('DROP TABLE IF EXISTS vk_promo_grant, vk_promo CASCADE');
     await pool.query('DROP SEQUENCE IF EXISTS fail_grant_seq');
     await pool.query(`
@@ -87,7 +97,10 @@ async function main() {
     await Promise.all([promo.giveBack(id, '-7'), promo.giveBack(id, '-7')]);
     assert.deepEqual(await state(pool, id), { uses: 2, status: 'open', grants: 1 });
 
-    await pool.end();
+    } finally {
+        await pool.query('DROP TABLE IF EXISTS vk_promo_grant, vk_promo CASCADE');
+        await pool.end();
+    }
 }
 
 main().catch(async (error) => {

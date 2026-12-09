@@ -1,3 +1,4 @@
+require('./test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fields = require('./template_fields');
