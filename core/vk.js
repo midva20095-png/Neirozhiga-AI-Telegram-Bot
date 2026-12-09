@@ -1345,71 +1345,33 @@ function usableDocFile(uploaded) {
     return !!(uploaded && typeof uploaded.file === 'string' && uploaded.file.length > 0);
 }
 
-function nextUploadUrl(current, location) {
-    try {
-        const next = new URL(location, current);
-        if (next.protocol !== 'http:' && next.protocol !== 'https:') return '';
-        return next.href;
-    } catch (error) {
-        return '';
-    }
-}
-
-function noteHops(facts, hops, current) {
-    if (!facts) return facts;
-    if (hops) {
-        facts.redirects = hops;
-        facts.method = 'POST';
-    }
-    if (!facts.host && hops && current) facts.host = uploadHost(current);
-    return facts;
-}
-
 async function postFile(url, field, file, timeoutMs) {
+    const form = new FormData();
+    form.append(field, file.buffer, { filename: file.filename, contentType: file.type });
     const started = Date.now();
-    let current = url;
-    let hops = 0;
-    while (hops <= 3) {
-        const form = new FormData();
-        form.append(field, file.buffer, { filename: file.filename, contentType: file.type });
-        let res;
-        try {
-            res = await axios.post(current, form, {
-                headers: form.getHeaders({ 'User-Agent': 'Mozilla/5.0' }),
-                timeout: timeoutMs || 60000,
-                maxBodyLength: Infinity,
-                maxContentLength: Infinity,
-                maxRedirects: 0
-            });
-        } catch (error) {
-            const response = error && error.response;
-            const status = Number(response && response.status) || 0;
-            const headers = response && response.headers || {};
-            const location = headers.location || headers.Location;
-            const next = location && hops < 3 && (status === 301 || status === 302 || status === 303 || status === 307 || status === 308)
-                ? nextUploadUrl(current, location)
-                : '';
-            if (next) {
-                current = next;
-                hops += 1;
-                continue;
-            }
-            if (response) error.uploadFacts = noteHops(uploadFacts(response, response.data, started), hops, current);
-            throw error;
-        }
-        const facts = noteHops(uploadFacts(res, res.data, started), hops, current);
-        try {
-            return rememberFacts(readUpload(res.data), facts);
-        } catch (error) {
-            if (error && typeof error === 'object') {
-                error.uploadStatus = Number(res.status) || 200;
-                error.uploadAnswer = true;
-                error.uploadFacts = facts;
-            }
-            throw error;
-        }
+    let res;
+    try {
+        res = await axios.post(url, form, {
+            headers: form.getHeaders({ 'User-Agent': 'Mozilla/5.0' }),
+            timeout: timeoutMs || 60000,
+            maxBodyLength: Infinity,
+            maxContentLength: Infinity
+        });
+    } catch (error) {
+        if (error && error.response) error.uploadFacts = uploadFacts(error.response, error.response.data, started);
+        throw error;
     }
-    throw new Error('vk upload');
+    const facts = uploadFacts(res, res.data, started);
+    try {
+        return rememberFacts(readUpload(res.data), facts);
+    } catch (error) {
+        if (error && typeof error === 'object') {
+            error.uploadStatus = Number(res.status) || 200;
+            error.uploadAnswer = true;
+            error.uploadFacts = facts;
+        }
+        throw error;
+    }
 }
 
 async function deliverFile(token, peerId, caption, attachment, deadline) {
