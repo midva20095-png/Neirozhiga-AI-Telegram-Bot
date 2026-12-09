@@ -9,7 +9,7 @@ const MIN_SAMPLES = 3;
 
 const RESTART_MISSED = 'Сервер перезапустился, и результат не получен. Проверьте «Мои работы» и баланс. Если кредиты списаны, а видео нет, напишите в поддержку.';
 const LONG_KINDS = ['video'];
-const LONG_KEYS = ['suno'];
+const LONG_KEYS = ['suno', 'qwen3-tts'];
 
 const jobs = new Map();
 const activeByUser = new Map();
@@ -42,6 +42,22 @@ function remainLabel(elapsedMs, expected) {
     const left = Math.max(0, (Number(expected) || 0) - (Number(elapsedMs) || 0));
     if (left < 60000) return 'примерно осталось меньше минуты';
     return 'примерно осталось ' + Math.ceil(left / 60000) + ' мин';
+}
+
+function chatProgressLine(spec) {
+    const kind = spec && spec.kind === 'video' ? 'video' : (spec && spec.voice ? 'voice' : 'audio');
+    const name = String(spec && spec.modelName || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Модель';
+    const elapsed = Math.max(0, Number(spec && spec.elapsedMs) || 0);
+    const expected = Math.max(1, Number(spec && spec.expectedMs) || 1);
+    const value = percent(elapsed, expected);
+    const filled = Math.max(0, Math.min(10, Math.round(value / 10)));
+    const bar = '█'.repeat(filled) + '░'.repeat(10 - filled);
+    const title = kind === 'video' ? '🎬 Генерирую видео' : kind === 'voice' ? '🎙 Озвучиваю текст' : '🎵 Генерирую музыку';
+    const late = elapsed > expected;
+    const tail = late
+        ? 'Занимает дольше обычного.'
+        : (value <= 0 ? 'Оценка по обычному времени.' : ('Осталось примерно ' + (100 - value) + '%.'));
+    return title + '\n\nМодель: ' + name + '\n\n' + bar + ' Около ' + value + '%\n\n' + tail;
 }
 
 function makeId() {
@@ -320,6 +336,7 @@ module.exports = {
     expectedMs,
     percent,
     remainLabel,
+    chatProgressLine,
     openJob,
     acceptLong,
     markProcessing,

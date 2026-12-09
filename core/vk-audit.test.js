@@ -72,12 +72,16 @@ test('кнопка аудита есть только во втором сооб
         VK_GROUP_ID: process.env.VK_GROUP_ID,
         VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN,
         VK_GROUP_ID_2: process.env.VK_GROUP_ID_2,
-        VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2
+        VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2,
+        VK_GROUP_ID_3: process.env.VK_GROUP_ID_3,
+        VK_GROUP_TOKEN_3: process.env.VK_GROUP_TOKEN_3
     };
     process.env.VK_GROUP_ID = '230706467';
     process.env.VK_GROUP_TOKEN = 'secret-token-value';
     process.env.VK_GROUP_ID_2 = '555';
     process.env.VK_GROUP_TOKEN_2 = 'secret-two';
+    delete process.env.VK_GROUP_ID_3;
+    delete process.env.VK_GROUP_TOKEN_3;
     process.env.WEBAPP_URL = process.env.WEBAPP_URL || 'https://bot.example';
     const second = JSON.parse(vk.mainMenu(10, '555'));
     const first = JSON.parse(vk.mainMenu(10, '230706467'));
@@ -93,8 +97,10 @@ test('кнопка аудита есть только во втором сооб
     const shown = JSON.stringify(vk.communityStatus());
     assert.equal(shown.includes('secret'), false);
     assert.deepEqual(vk.communityStatus().map(item => item.id), ['230706467', '555']);
-    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга']);
-    assert.deepEqual(vk.adminHomes().map(item => item.id), ['230706467', '555']);
+    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'бананаПапа']);
+    assert.deepEqual(vk.adminHomes().map(item => item.id), ['230706467', '555', '233239057']);
+    assert.equal(vk.adminHomes()[2].club, false);
+    assert.equal(vk.adminHomes()[2].audit, false);
     for (const key of Object.keys(saved)) {
         if (saved[key] == null) delete process.env[key];
         else process.env[key] = saved[key];

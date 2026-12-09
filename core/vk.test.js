@@ -190,6 +190,19 @@ test('из события ВК берётся только входящий те
     assert.equal(vk.isGreeting('нарисуй кота'), false);
 });
 
+test('бананаПапа не показывает рейтинг, два других сообщества показывают', async () => {
+    const banana = JSON.parse(vk.mainMenu(10, '233239057')).buttons.flat().map(button => button.action.label);
+    assert.equal(banana.includes('Рейтинг'), false);
+    assert.equal(banana.includes('Баланс'), true);
+    assert.equal(banana.includes('Модели'), true);
+    const lines = JSON.parse(vk.mainMenu(10, '230706467')).buttons.flat().map(button => button.action.label);
+    assert.equal(lines.includes('Рейтинг'), true);
+    assert.equal(vk.isBananaCommunity('233239057'), true);
+    assert.equal(await vk.publishPrize('233239057', { start: new Date('2026-01-01T00:00:00Z') }, [{ name: 'А' }]), false);
+    assert.equal(vk.isBananaCommunity('230706467'), false);
+    assert.equal(vk.isBananaCommunity('214554778'), false);
+});
+
 test('полный пересчёт стены идёт раз в 12 часов', () => {
     assert.equal(vk.WALL_RECOUNT_MS, 12 * 60 * 60 * 1000);
 });
@@ -323,10 +336,14 @@ test('второе сообщество считается отдельно и �
         VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN,
         VK_GROUP_ID_2: process.env.VK_GROUP_ID_2,
         VK_GROUP_TOKEN_2: process.env.VK_GROUP_TOKEN_2,
+        VK_GROUP_ID_3: process.env.VK_GROUP_ID_3,
+        VK_GROUP_TOKEN_3: process.env.VK_GROUP_TOKEN_3,
         WEBAPP_URL: process.env.WEBAPP_URL
     };
     process.env.VK_GROUP_ID = '230706467';
     process.env.VK_GROUP_TOKEN = 'token-one';
+    delete process.env.VK_GROUP_ID_3;
+    delete process.env.VK_GROUP_TOKEN_3;
     process.env.VK_GROUP_ID_2 = '555';
     process.env.VK_GROUP_TOKEN_2 = 'token-two';
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467', '555']);
@@ -363,13 +380,33 @@ test('второе сообщество считается отдельно и �
     process.env.VK_GROUP_TOKEN_2 = 'token-two';
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467']);
     assert.deepEqual(vk.communityList().map(item => item.id), ['230706467']);
-    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга']);
+    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'бананаПапа']);
+    assert.equal(vk.adminHomes()[2].id, '233239057');
+    assert.equal(vk.adminHomes()[2].club, false);
     const club = JSON.parse(vk.mainMenu(10, '214554778'));
     assert.equal(club.buttons.flat().some(button => button.action.label === 'Клуб'), false);
     process.env.VK_GROUP_ID_2 = '214554778';
     process.env.VK_GROUP_TOKEN_2 = 'token-two';
     assert.equal(JSON.parse(vk.mainMenu(10, '214554778')).buttons.flat().some(button => button.action.label === 'Клуб'), true);
     assert.equal(JSON.parse(vk.mainMenu(10, '230706467')).buttons.flat().some(button => button.action.label === 'Клуб'), false);
+    process.env.VK_GROUP_ID_3 = '777';
+    process.env.VK_GROUP_TOKEN_3 = 'token-three';
+    assert.deepEqual(vk.communityList().map(item => item.id), ['230706467', '214554778', '777']);
+    const bananaHomes = vk.adminHomes();
+    assert.deepEqual(bananaHomes.map(item => item.title), ['Точки и Линии', 'НейроЯга', 'бананаПапа']);
+    assert.equal(bananaHomes[2].id, '777');
+    assert.equal(bananaHomes[2].club, false);
+    assert.equal(bananaHomes[2].audit, false);
+    assert.equal(vk.communityTitle('777'), 'бананаПапа');
+    assert.equal(vk.communityTitle('233239057'), 'бананаПапа');
+    assert.equal(JSON.parse(vk.mainMenu(10, '777')).buttons.flat().some(button => button.action.label === 'Клуб'), false);
+    delete process.env.VK_GROUP_TOKEN_3;
+    assert.deepEqual(vk.communityList().map(item => item.id), ['230706467', '214554778']);
+    delete process.env.VK_GROUP_ID_3;
+    assert.deepEqual(vk.adminHomes().map(item => item.title), ['Точки и Линии', 'НейроЯга', 'бананаПапа']);
+    assert.equal(vk.adminHomes()[2].id, '233239057');
+    assert.equal(vk.adminHomes()[2].club, false);
+    assert.equal(vk.adminHomes()[2].audit, false);
     for (const key of Object.keys(saved)) {
         if (saved[key] == null) delete process.env[key];
         else process.env[key] = saved[key];
@@ -580,10 +617,20 @@ test('отказ video.save пишется один раз, остальные �
         assert.equal(videoNotes.length, 1);
         assert.match(videoNotes[0], /\[15\] User authorization failed/);
 
-        axios.post = async () => ({ data: { error: { error_code: 901, error_msg: 'file failed' } } });
-        const before = logs.filter(line => line.includes('файл в чат не ушёл')).length;
+        let audioPosts = 0;
+        axios.post = async () => {
+            audioPosts += 1;
+            return { data: { error: { error_code: 901, error_msg: 'file failed' } } };
+        };
+        const beforeAudio = logs.filter(line => line.includes('файл в чат не ушёл')).length;
         assert.equal(await vk.sendToUser(-230706467, mp3Copy(21), 'audio/mpeg', 'звук', '214554778'), false);
         assert.equal(await vk.sendToUser(-230706467, mp3Copy(24), 'audio/mpeg', 'звук', '214554778'), false);
+        assert.equal(audioPosts, 0);
+        assert.equal(logs.filter(line => line.includes('файл в чат не ушёл')).length, beforeAudio);
+        axios.post = async () => ({ data: { error: { error_code: 901, error_msg: 'file failed' } } });
+        const before = logs.filter(line => line.includes('файл в чат не ушёл')).length;
+        assert.equal(await vk.sendToUser(-230706467, Buffer.from('pdf-a'), 'application/pdf', 'файл', '214554778'), false);
+        assert.equal(await vk.sendToUser(-230706467, Buffer.from('pdf-b'), 'application/pdf', 'файл', '214554778'), false);
         const chatNotes = logs.filter(line => line.includes('файл в чат не ушёл'));
         assert.equal(chatNotes.length - before, 2);
         assert.match(chatNotes.at(-1), /214554778.*файл в чат не ушёл:.*\[901\] file failed/);
@@ -1178,8 +1225,7 @@ test('e.logged не даёт второй строке и остаётся по�
         axios.post = async () => ({ data: { error: { error_code: 901, error_msg: 'file failed' } } });
         assert.equal(await vk.sendToUser(-230706467, mp3Copy(22), 'audio/mpeg', 'звук', '214554778'), false);
         const missed = logs.filter(line => line.includes('файл в чат не ушёл'));
-        assert.equal(missed.length, 1);
-        assert.match(missed[0], /шаг docs.getMessagesUploadServer, \[901\] file failed/);
+        assert.equal(missed.length, 0);
 
         logs.length = 0;
         const bare = new Error('text failed');
@@ -1477,71 +1523,62 @@ function assertWorksCabinet(keyboard) {
     assert.equal(cabinet[0].link.includes('goal='), false);
 }
 
-test('обе музыкальные композиции доставлены документом mp3', async () => {
+test('аудиовложение в чат ВК не загружается', async () => {
+    await withDocs({ uploads: ['ok'] }, async (docs) => {
+        await assert.rejects(
+            () => vk.sendMedia('music-stop', 42, audioSample('tone-id3.mp3'), 'audio', ''),
+            (error) => error && error.code === 'vk_audio_in_app'
+        );
+        assert.equal(docs.stats().upload, 0);
+        assert.equal(docs.sends.length, 0);
+    });
+});
+
+test('две сохранённые композиции не загружаются в чат ВК', async () => {
     await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
         const sent = await vk.deliverAudioTracks('music-a', 42, musicPair());
-        assert.deepEqual(sent, [true, true]);
-        assert.equal(docs.stats().upload, 2);
-        assert.equal(docs.sends.filter(item => item.attachment).length, 2);
-        docs.forms.forEach(body => {
-            const meta = formMeta(body);
-            assert.equal(meta.includes('neuroyaga.mp3'), true);
-            assert.equal(meta.includes('audio/mpeg'), true);
-        });
+        assert.deepEqual(sent, []);
+        assert.equal(docs.stats().upload, 0);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 0);
         const text = summary(docs.sends);
-        assert.equal(text.startsWith(BOTH_SENT), true);
+        assert.equal(text.startsWith('🎵 Ваши композиции готовы! Прослушать и скачать их можно в разделе \u201eМои работы\u201c.'), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
-        assert.equal(text.includes('Мои работы'), false);
-        assert.equal(docs.sends.some(item => String(item.keyboard || '').includes('/api/works/')), false);
+        assert.equal(text.includes('ft='), false);
+        const downloads = keyboardFacts(docs.sends.at(-1).keyboard).links.filter(item => String(item.label).startsWith('Скачать'));
+        assert.deepEqual(downloads.map(item => item.label), ['Скачать композицию №1', 'Скачать композицию №2']);
+        assert.equal(downloads[0].link.includes('/api/works/11/file?ft='), true);
+        assert.equal(downloads[1].link.includes('/api/works/12/file?ft='), true);
+        assert.equal(downloads[0].link.includes('/api/works/12/'), false);
+        assert.equal(downloads[1].link.includes('/api/works/11/'), false);
+        assertWorksCabinet(docs.sends.at(-1).keyboard);
     });
 });
 
 test('бесплатная пара композиций не сообщает о списании', async () => {
     await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
         await vk.deliverAudioTracks('music-free', 42, musicPair({ cost: 0, balance: 10, saved: [1, 2] }));
-        assert.equal(summary(docs.sends), BOTH_SENT);
+        assert.equal(summary(docs.sends), '🎵 Ваши композиции готовы! Прослушать и скачать их можно в разделе \u201eМои работы\u201c.');
+        assert.equal(docs.stats().upload, 0);
     });
 });
 
-test('отказ первой композиции не мешает второй, обе сохранены', async () => {
+test('сохранённые композиции не получают прямую ссылку и не грузятся в чат', async () => {
     await withDocs({ uploads: [400, 'ok'] }, async (docs, logs) => {
         const sent = await vk.deliverAudioTracks('music-b', 42, musicPair());
-        assert.deepEqual(sent, [false, true]);
-        assert.equal(docs.stats().upload, 2);
-        assert.equal(docs.sends.filter(item => item.attachment).length, 1);
+        assert.deepEqual(sent, []);
+        assert.equal(docs.stats().upload, 0);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 0);
         const text = summary(docs.sends);
-        assert.equal(text.startsWith(ONE_KEPT), true);
+        assert.equal(text.includes('Ваши композиции готовы'), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
-        assert.equal(text.includes('Кнопка «Кабинет»'), false);
         assert.equal(text.includes('не принял'), false);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
         const links = keyboardFacts(docs.sends.at(-1).keyboard).links;
-        assert.equal(links.some(item => item.label === 'Композиция 1' && item.link.includes('/api/works/11/file?ft=')), true);
-        assert.equal(links.some(item => item.label === 'Композиция 2'), false);
-        assert.equal(logs.some(line => line.includes('ft=')), false);
-        assert.equal(logs.some(line => line.includes('go=hist') || line.includes('#tk=')), false);
-        assert.equal(logs.some(line => line.includes('композиция 1') && line.includes('этап postFile') && line.includes('HTTP 400')), true);
-    });
-});
-
-test('отказ второй композиции не отменяет уже доставленную первую', async () => {
-    await withDocs({ uploads: ['ok', 400] }, async (docs) => {
-        const sent = await vk.deliverAudioTracks('music-c', 42, musicPair());
-        assert.deepEqual(sent, [true, false]);
-        assert.equal(docs.sends.filter(item => item.attachment).length, 1);
-        assert.equal(summary(docs.sends).startsWith(ONE_KEPT), true);
-        assertWorksCabinet(docs.sends.at(-1).keyboard);
-    });
-});
-
-test('обе композиции не доставлены, обе сохранены', async () => {
-    await withDocs({ uploads: [400, 400] }, async (docs) => {
-        const sent = await vk.deliverAudioTracks('music-d', 42, musicPair());
-        assert.deepEqual(sent, [false, false]);
-        const text = summary(docs.sends);
-        assert.equal(text.startsWith(NONE_KEPT), true);
-        assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
-        assertWorksCabinet(docs.sends.at(-1).keyboard);
+        const downloads = links.filter(item => String(item.label).startsWith('Скачать'));
+        assert.deepEqual(downloads.map(item => item.label), ['Скачать композицию №1', 'Скачать композицию №2']);
+        assert.equal(downloads[0].link.includes('/api/works/11/file?ft='), true);
+        assert.equal(downloads[1].link.includes('/api/works/12/file?ft='), true);
+        assert.equal(logs.some(line => line.includes('postFile')), false);
     });
 });
 
@@ -1591,40 +1628,38 @@ test('три нечитаемых ответа заканчиваются без
     });
 });
 
-test('неопределённый messages.send не повторяется и не блокирует второй файл', async () => {
-    await withDocs({ uploads: ['ok', 'ok'], sends: ['reset', 'ok', 'ok'] }, async (docs) => {
+test('готовые композиции не зависят от исхода загрузки файла', async () => {
+    await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
         const sent = await vk.deliverAudioTracks('music-e', 42, musicPair());
-        assert.deepEqual(sent, ['unknown', true]);
-        const order = [];
-        docs.sends.forEach(item => order.push(item.attachment ? 'file' : 'text'));
-        assert.deepEqual(order, ['file', 'file', 'text']);
-        assert.equal(docs.stats().upload, 2);
-        assert.equal(new Set(docs.sends.map(item => item.random)).size, 3);
+        assert.deepEqual(sent, []);
+        assert.equal(docs.stats().upload, 0);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 0);
         const text = summary(docs.sends);
-        assert.equal(text.includes('Отправку в чат подтвердить не удалось.'), true);
-        assert.equal(text.includes('не принял'), false);
-        assert.equal(text.includes('попробу'), false);
+        assert.equal(text.includes('Отправку в чат подтвердить не удалось.'), false);
         assert.equal(text.includes('\u201eМои работы\u201c'), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
+        const downloads = keyboardFacts(docs.sends.at(-1).keyboard).links.filter(item => String(item.label).startsWith('Скачать'));
+        assert.equal(downloads[0].link.includes('/api/works/11/file?ft='), true);
+        assert.equal(downloads[1].link.includes('/api/works/12/file?ft='), true);
     });
 });
 
-test('при отказе загрузки у сохранённых композиций есть отдельные ссылки', async () => {
+test('сохранённые композиции открываются кнопкой кабинета без прямой ссылки', async () => {
     await withDocs({ uploads: [400, 400] }, async (docs) => {
         await vk.deliverAudioTracks('music-links', 42, musicPair({ saved: [11, 12] }), '230706467');
         const text = summary(docs.sends);
+        assert.equal(text.includes('Ваши композиции готовы'), true);
         assert.equal(text.includes('ft='), false);
         assert.equal(text.includes('api/works'), false);
+        assert.equal(docs.stats().upload, 0);
         const links = keyboardFacts(docs.sends.at(-1).keyboard).links;
-        const first = links.find(item => item.label === 'Композиция 1');
-        const second = links.find(item => item.label === 'Композиция 2');
-        assert.equal(Boolean(first && second), true);
-        assert.equal(first.link.includes('/api/works/11/file?ft='), true);
-        assert.equal(second.link.includes('/api/works/12/file?ft='), true);
-        assert.equal(first.link.includes('&dl=1'), true);
-        assert.equal(first.link.length <= 400, true);
-        assert.equal(first.link.includes('vk_group_id'), false);
+        const downloads = links.filter(item => String(item.label).startsWith('Скачать'));
+        assert.deepEqual(downloads.map(item => item.label), ['Скачать композицию №1', 'Скачать композицию №2']);
+        assert.equal(downloads[0].link.includes('/api/works/11/file?ft='), true);
+        assert.equal(downloads[1].link.includes('/api/works/12/file?ft='), true);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
+        const savedLink = links.find(item => item.label === 'Мои работы').link;
+        assert.equal(savedLink.includes('vk_group_id=230706467'), true);
         assert.equal(vk.workFileUrl(-42, null), '');
         assert.equal(vk.workFileUrl(null, 11), '');
     });
@@ -1639,14 +1674,9 @@ test('ссылка на сохранённый файл не загружает 
     process.env.VK_GROUP_TOKEN = 'token-club';
     try {
         await withDocs({ uploads: [] }, async (docs, logs) => {
-            assert.equal(await vk.sendSavedLink(-42, 11, 'audio/mpeg', '214554778'), true);
+            assert.equal(await vk.sendSavedLink(-42, 11, 'audio/mpeg', '214554778'), false);
             assert.equal(docs.stats().upload, 0);
-            const note = docs.sends.at(-1);
-            assert.equal(note.attachment, '');
-            assert.equal(note.message.includes('Ваше аудио готово'), true);
-            assert.equal(note.message.includes('ft='), false);
-            assert.equal(note.keyboard.includes('/api/works/11/file?ft='), true);
-            assert.equal(note.keyboard.includes('Мои работы'), true);
+            assert.equal(docs.sends.length, 0);
             assert.equal(logs.some(line => line.includes('ft=')), false);
             assert.equal(await vk.sendSavedLink(-42, null, 'audio/mpeg', '214554778'), false);
             assert.equal(await vk.sendSavedLink(-42, 11, 'image/png', '214554778'), false);
@@ -1668,9 +1698,13 @@ test('озвучка получает ссылку на сохранённый �
             gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
             gen.run = async () => ({ type: 'audio', buffer: audioSample('tone-id3.mp3'), cost: 100, balance: 5, workId: 6 });
             await vk.runJob('voice-link', 84, -84, { modelKey: 'qwen3-tts', prompt: 'текст', groupId: '214554778' });
-            const file = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
-            assert.equal(file.link.includes('/api/works/6/file?ft='), true);
-            assert.equal(summary(docs.sends).includes('ft='), false);
+            const text = summary(docs.sends);
+            assert.equal(text.includes('🎙️ Ваша озвучка готова!'), true);
+            assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
+            assert.equal(text.includes('ft='), false);
+            assert.equal(docs.stats().upload, 0);
+            const voiceFile = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+            assert.equal(voiceFile.link.includes('/api/works/6/file?ft='), true);
             assertWorksCabinet(docs.sends.at(-1).keyboard);
         });
         await withDocs({ uploads: ['ok'] }, async (docs) => {
@@ -1700,9 +1734,14 @@ test('подтверждено сохранение только одной ко
         await vk.deliverAudioTracks('music-one', 42, musicPair({ saved: [5, null] }), '230706467');
         const text = summary(docs.sends);
         assert.equal(text.includes('Обе доступны'), false);
-        assert.equal(text.includes('Ваше аудио готово'), true);
+        assert.equal(text.includes('Ваша композиция готова'), true);
+        assert.equal(text.includes('Ваши композиции готовы'), false);
+        assert.equal(docs.stats().upload, 0);
         assert.equal(text.includes('Списано 30 кр.'), true);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
+        const oneFile = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+        assert.equal(oneFile.link.includes('/api/works/5/file?ft='), true);
+        assert.equal(keyboardFacts(docs.sends.at(-1).keyboard).links.some(item => String(item.label).startsWith('Скачать композицию')), false);
         const savedLink = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Мои работы').link;
         assert.equal(savedLink.includes('vk_group_id=230706467'), true);
     });
@@ -1725,8 +1764,12 @@ test('без списка сохранений известен только п�
         await vk.deliverAudioTracks('music-wid', 42, musicPair({ saved: undefined, workId: 9 }));
         const text = summary(docs.sends);
         assert.equal(text.includes('Обе доступны'), false);
+        assert.equal(text.includes('Ваша композиция готова'), true);
         assert.equal(text.includes('Ваши композиции готовы'), false);
-        assert.equal(text.includes('Оставшиеся композиции'), true);
+        assert.equal(text.includes('Оставшиеся композиции'), false);
+        assert.equal(docs.stats().upload, 0);
+        const only = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+        assert.equal(only.link.includes('/api/works/9/file?ft='), true);
     });
 });
 
@@ -1764,18 +1807,17 @@ test('сохранение совпадает с доставкой и не об
     assert.equal(sent.includes('Списано 30 кр. Осталось 70.'), true);
 });
 
-test('две композиции делят один предел ожидания', { timeout: 12000 }, async () => {
+test('готовые композиции не ждут загрузочный сервер', async () => {
     await withDocs({ uploads: [504, 504, 504, 504, 504, 504] }, async (docs) => {
         const started = Date.now();
         const sent = await vk.deliverAudioTracks('music-time', 42, musicPair({ deliveryDeadline: Date.now() + 4500 }));
         const elapsed = Date.now() - started;
-        assert.deepEqual(sent, [false, false]);
-        assert.equal(docs.stats().upload, 3);
-        assert.equal(docs.stats().servers, 3);
-        assert.equal(new Set(docs.urls).size, 3);
-        assert.equal(elapsed >= 2500, true);
-        assert.equal(elapsed < 7500, true);
-        assert.equal(summary(docs.sends).startsWith(NONE_KEPT), true);
+        assert.deepEqual(sent, []);
+        assert.equal(docs.stats().upload, 0);
+        assert.equal(docs.stats().servers, 0);
+        assert.equal(elapsed < 1000, true);
+        assert.equal(summary(docs.sends).includes('Ваши композиции готовы'), true);
+        assert.equal(summary(docs.sends).includes('Списано 30 кр. Осталось 70.'), true);
     });
 });
 
@@ -1793,10 +1835,13 @@ test('runJob отправляет две композиции независим
         await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
             await vk.runJob('music-job', 77, 'music-job-user', { modelKey: 'suno', prompt: 'песня' });
             assert.equal(runs, 1);
-            const files = docs.sends.filter(item => item.attachment);
-            assert.equal(files.length, 2);
-            assert.equal(files.every(item => item.message === ''), true);
-            assert.equal(summary(docs.sends).startsWith(BOTH_SENT), true);
+            assert.equal(docs.sends.filter(item => item.attachment).length, 0);
+            assert.equal(docs.stats().upload, 0);
+            const text = summary(docs.sends);
+            assert.equal(text.includes('Ваши композиции готовы'), true);
+            assert.equal(text.includes('Прослушать и скачать их можно'), true);
+            assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
+            assert.equal(docs.sends.some(item => item.message.includes('Генерирую музыку')), true);
         });
     } finally {
         gen.prepare = saved.prepare;
@@ -1827,23 +1872,31 @@ test('одиночные фото, видео и озвучка остаются
             const video = docs.sends.find(item => item.attachment.startsWith('video'));
             assert.equal(video.message, 'Готово. Списано 40 кр. Осталось 10.');
             assert.equal(docs.sends.some(item => item.message.includes('композиции')), false);
+            assert.equal(docs.sends.some(item => item.message.includes('Генерирую видео')), true);
             assert.equal(docs.urls.length, 0);
         });
         await withDocs({ uploads: ['ok'] }, async (docs) => {
             gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
             gen.run = async () => ({ type: 'audio', buffer: audioSample('tone-id3.mp3'), cost: 100, balance: 5, workId: 5 });
             await vk.runJob('voice-token', 83, 'music-voice-user', { modelKey: 'qwen3-tts', prompt: 'текст' });
-            const voice = docs.sends.find(item => item.attachment.startsWith('doc'));
-            assert.equal(voice.message, 'Готово. Списано 100 кр. Осталось 5.');
-            assert.equal(formMeta(docs.forms[0]).includes('audio/mpeg'), true);
-            assert.equal(docs.sends.some(item => item.message.includes('композиции')), false);
+            const text = summary(docs.sends);
+            assert.equal(docs.sends.some(item => item.attachment), false);
+            assert.equal(docs.stats().upload, 0);
+            assert.equal(text.includes('🎙️ Ваша озвучка готова!'), true);
+            assert.equal(docs.sends.some(item => item.message.includes('Озвучиваю текст')), true);
+            assert.equal(docs.sends.some(item => /Около \d+%/.test(item.message)), true);
+            assert.equal(docs.sends.some(item => item.message.includes('100%')), false);
+            assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
+            assert.equal(text.includes('композиции'), false);
         });
         await withDocs({ uploads: [400] }, async (docs) => {
             gen.prepare = async () => ({ model: { kind: 'audio', name: 'Озвучка', image: 'no', key: 'qwen3-tts' }, plugin: {} });
             gen.run = async () => ({ type: 'audio', buffer: audioSample('tone-id3.mp3'), cost: 100, balance: 5, workId: 6 });
             await vk.runJob('voice-fail-token', 84, 'music-voice-fail', { modelKey: 'qwen3-tts', prompt: 'текст', groupId: '214554778' });
             const text = summary(docs.sends);
-            assert.equal(text.includes('Ваше аудио готово'), true);
+            assert.equal(text.includes('🎙️ Ваша озвучка готова!'), true);
+            assert.equal(text.includes('Ваше аудио готово'), false);
+            assert.equal(docs.stats().upload, 0);
             assert.equal(text.includes('\u201eМои работы\u201c'), true);
             assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
             assert.equal(text.includes('не принял файлы'), false);
@@ -1853,6 +1906,8 @@ test('одиночные фото, видео и озвучка остаются
             assert.equal(savedLink.includes('vk_group_id=214554778'), true);
             assert.equal(savedLink.includes('/vk.html?'), true);
             assert.equal(text.includes('ft='), false);
+            const voiceFile = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+            assert.equal(voiceFile.link.includes('/api/works/6/file?ft='), true);
         });
         await withDocs({ uploads: [400] }, async (docs) => {
             const logs = [];
@@ -1901,10 +1956,10 @@ test('пустой буфер не сдвигает идентификатор �
             cost: 30,
             balance: 70
         });
-        assert.deepEqual(sent, [true, false]);
-        assert.equal(docs.stats().upload, 2);
-        assert.equal(formMeta(docs.forms[0]).includes('audio/mpeg'), true);
-        assert.equal(summary(docs.sends).startsWith(ONE_KEPT), true);
+        assert.deepEqual(sent, []);
+        assert.equal(docs.stats().upload, 0);
+        assert.equal(summary(docs.sends).includes('Ваши композиции готовы'), true);
+        assert.equal(summary(docs.sends).includes('Списано 30 кр. Осталось 70.'), true);
     });
 });
 
@@ -1918,9 +1973,11 @@ test('три композиции сообщают число доставлен
             cost: 30,
             balance: 40
         });
-        assert.deepEqual(sent, [true, true, false]);
+        assert.deepEqual(sent, []);
+        assert.equal(docs.stats().upload, 0);
         const text = summary(docs.sends);
-        assert.equal(text.includes('В чат пришла часть композиций.'), true);
+        assert.equal(text.includes('Ваши композиции готовы'), true);
+        assert.equal(text.includes('В чат пришла часть композиций.'), false);
         assert.equal(text.includes('\u201eМои работы\u201c'), true);
         assert.equal(text.includes('не принял'), false);
         assert.equal(text.includes('Списано 30 кр. Осталось 40.'), true);
@@ -1974,10 +2031,9 @@ test('последовательные запросы доставки не вы
     try {
         const sent = await vk.deliverAudioTracks('music-budget', 42, musicPair({ deliveryDeadline: limit }));
         const elapsed = Date.now() - started;
-        assert.deepEqual(sent, [false, 'skipped']);
-        assert.deepEqual(steps, ['url', 'upload', 'save']);
-        assert.equal(elapsed < 2100, true);
-        assert.equal(elapsed >= 1200, true);
+        assert.deepEqual(sent, []);
+        assert.deepEqual(steps, []);
+        assert.equal(elapsed < 1000, true);
         const text = texts.at(-1) || '';
         assert.equal(text.includes('Ваши композиции готовы'), true);
         assert.equal(text.includes('не начали'), false);
@@ -1998,10 +2054,11 @@ test('повтор одного буфера не отправляется дв�
             cost: 30,
             balance: 70
         });
-        assert.deepEqual(sent, [true]);
-        assert.equal(docs.stats().upload, 1);
-        assert.equal(docs.sends.filter(item => item.attachment).length, 1);
-        assert.equal(summary(docs.sends).includes('2 из 2'), false);
+        assert.deepEqual(sent, []);
+        assert.equal(docs.stats().upload, 0);
+        assert.equal(docs.sends.filter(item => item.attachment).length, 0);
+        assert.equal(summary(docs.sends).includes('Ваша композиция готова'), true);
+        assert.equal(summary(docs.sends).includes('Ваши композиции готовы'), false);
     });
     const counted = vk.musicDeliveryText({ cost: 30, balance: 70 }, [false, false], [11, 11]);
     assert.equal(counted.includes('Обе доступны'), false);
@@ -2098,7 +2155,11 @@ test('runJob после успешного gen.run не возвращает к�
     try {
         await withDocs({ uploads: [400, 400] }, async (docs) => {
             await vk.runJob('refund-token', 90, 'music-refund-user', { modelKey: 'suno', prompt: 'песня', quality: 'song' });
-            assert.equal(summary(docs.sends).startsWith(NONE_KEPT), true);
+            const text = summary(docs.sends);
+            assert.equal(text.includes('Ваши композиции готовы'), true);
+            assert.equal(text.includes('Прослушать и скачать их можно'), true);
+            assert.equal(text.includes('Возврат'), false);
+            assert.equal(docs.stats().upload, 0);
         });
         assert.equal(state.provider, 1);
         assert.equal(state.charges, 1);

@@ -57,10 +57,15 @@ test('у пользователя одна активная задача, чуж
     assert.equal(image.sync, true);
     assert.equal(jobs.isLongModel({ kind: 'video', key: 'wan' }), true);
     assert.equal(jobs.isLongModel({ kind: 'audio', key: 'suno' }), true);
-    assert.equal(jobs.isLongModel({ kind: 'audio', key: 'qwen3-tts' }), false);
+    assert.equal(jobs.isLongModel({ kind: 'audio', key: 'qwen3-tts' }), true);
     assert.equal(jobs.isLongModel({ kind: 'audio', key: 'qwen3-tts-flash' }), false);
     assert.equal(jobs.isLongModel({ kind: 'text', key: 'flash' }), false);
     assert.equal(jobs.isLongModel({ kind: 'image', key: 'nano-banana' }), false);
+    const catalog = require('./catalog');
+    catalog.BASE_MODELS.forEach(model => {
+        const long = model.kind === 'video' || model.key === 'suno' || model.key === 'qwen3-tts';
+        assert.equal(jobs.isLongModel(model), long, model.key);
+    });
 });
 
 test('готовые и ошибочные задачи стираются через 30 минут, живая остаётся', () => {
@@ -94,6 +99,17 @@ test('процент растёт и не доходит до 100, мало да
     assert.equal(jobs.expectedMs('video', [10, 30, 50, 70]), 40000);
     assert.equal(jobs.remainLabel(0, 120000), 'примерно осталось 2 мин');
     assert.equal(jobs.remainLabel(90000, 120000), 'примерно осталось меньше минуты');
+    const line = jobs.chatProgressLine({ kind: 'video', modelName: 'Wan 3.0', elapsedMs: 60000, expectedMs: 100000 });
+    assert.match(line, /🎬 Генерирую видео/);
+    assert.match(line, /Модель: Wan 3\.0/);
+    assert.match(line, /██████░░░░ Около 60%/);
+    assert.match(line, /Осталось примерно 40%/);
+    assert.equal(line.includes('100%'), false);
+    const late = jobs.chatProgressLine({ kind: 'audio', modelName: 'Suno', elapsedMs: 130000, expectedMs: 100000 });
+    assert.match(late, /🎵 Генерирую музыку/);
+    assert.match(late, /Около 95%/);
+    assert.match(late, /Занимает дольше обычного/);
+    assert.equal(late.includes('100%'), false);
 });
 
 test('после рестарта подходит только та же модель и тот же вид, берётся последняя', () => {
@@ -315,11 +331,13 @@ test('/api/generate отвечает 202 видео и Suno и синхронн�
     assert.equal(suno.body.modelName, 'Suno');
     assert.equal(image.sync, true);
     assert.equal(image.http, 200);
-    assert.equal(qwen.sync, true);
+    assert.equal(qwen.http, 202);
+    assert.equal(qwen.sync, undefined);
     assert.equal(flash.sync, true);
     assert.equal(jobs.isLongModel({ kind: 'video', key: 'wan' }), true);
     assert.equal(jobs.isLongModel({ kind: 'audio', key: 'suno' }), true);
-    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'qwen3-tts' }, 61), 'аудио qwen3-tts заняло 61 с');
+    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'qwen3-tts' }, 61), '');
+    assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'other-audio' }, 61), 'аудио other-audio заняло 61 с');
     assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'qwen3-tts-flash' }, 60), '');
     assert.equal(jobs.slowAudioNote({ kind: 'audio', key: 'suno' }, 90), '');
     assert.equal(jobs.slowAudioNote({ kind: 'video', key: 'wan' }, 90), '');

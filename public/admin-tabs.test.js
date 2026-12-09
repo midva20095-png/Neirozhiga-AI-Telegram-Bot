@@ -8,29 +8,55 @@ const path = require('path');
 const admin = require('./admin-core');
 
 test('вкладки админки стоят согласованными группами', () => {
+    const system = ['genfail', 'journal', 'database', 'links', 'backup', 'settings'];
     assert.deepEqual(admin.groupsFor('tg', ''), [
-        ['Обзор', ['stats']],
-        ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
-        ['Каталог', ['tpl', 'models', 'packages']],
-        ['Система', ['journal', 'settings', 'genfail']]
+        ['Обзор и аналитика', ['stats', 'desk', 'auditdesk', 'business']],
+        ['Клиенты', ['users', 'ban']],
+        ['Финансы', ['financeDesk', 'packages']],
+        ['Нейросети', ['models', 'tpl']],
+        ['Коммуникации', ['tickets', 'broadcast']],
+        ['Система', system]
     ]);
     assert.deepEqual(admin.groupsFor('vk', 'shared'), [
-        ['Обзор', ['stats']],
-        ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
-        ['Каталог', ['tpl', 'models', 'packages']],
-        ['Кафедра', ['assist']],
-        ['Система', ['journal', 'settings', 'genfail']]
+        ['Обзор и аналитика', ['stats', 'desk', 'auditdesk', 'business']],
+        ['Клиенты', ['users', 'ban']],
+        ['Финансы', ['financeDesk', 'packages']],
+        ['Нейросети', ['models', 'tpl']],
+        ['Коммуникации', ['tickets', 'broadcast']],
+        ['Сообщество', ['assist']],
+        ['Система', system]
     ]);
     const community = admin.groupsFor('vk', '214554778');
     assert.deepEqual(community, admin.groupsFor('vk', '230706467'));
     assert.deepEqual(community, [
-        ['Обзор', ['home']],
+        ['Обзор и аналитика', ['home', 'stats', 'desk', 'auditdesk', 'business']],
+        ['Клиенты', ['users', 'ban']],
+        ['Финансы', ['financeDesk', 'packages']],
+        ['Нейросети', ['models', 'tpl']],
+        ['Коммуникации', ['tickets', 'broadcast']],
         ['Сообщество', ['rate', 'shop', 'donut', 'assist']],
-        ['Клиенты', ['users', 'ban', 'tickets']]
+        ['Система', system]
     ]);
-    assert.deepEqual(admin.tabsFor('tg', ''), ['stats', 'users', 'ban', 'tickets', 'broadcast', 'tpl', 'models', 'packages', 'journal', 'settings', 'genfail']);
+    assert.deepEqual(admin.groupsFor('vk', '233239057'), [
+        ['Обзор и аналитика', ['home', 'stats', 'desk', 'auditdesk', 'business']],
+        ['Клиенты', ['users', 'ban']],
+        ['Финансы', ['financeDesk', 'packages']],
+        ['Нейросети', ['models', 'tpl']],
+        ['Коммуникации', ['tickets', 'broadcast']],
+        ['Система', system]
+    ]);
+    assert.equal(admin.tabsFor('vk', '233239057').includes('donut'), false);
+    assert.equal(admin.tabsFor('vk', '233239057').includes('shop'), false);
+    assert.equal(admin.tabsFor('vk', '233239057').includes('assist'), false);
+    assert.equal(admin.tabsFor('vk', '233239057').includes('rate'), false);
+    assert.equal(admin.tabsFor('vk', '233239057').includes('broadcast'), true);
+    assert.equal(admin.tabsFor('vk', '233239057').includes('models'), true);
+    assert.equal(admin.tabFromHash('#donut', 'vk', '233239057'), 'home');
+    assert.equal(admin.tabFromHash('#users', 'vk', '233239057'), 'users');
+    assert.deepEqual(admin.tabsFor('tg', ''), ['stats', 'desk', 'auditdesk', 'business', 'users', 'ban', 'financeDesk', 'packages', 'models', 'tpl', 'tickets', 'broadcast', 'genfail', 'journal', 'database', 'links', 'backup', 'settings']);
+    assert.equal(admin.tabLabel('database'), 'База данных');
     assert.equal(admin.tabLabel('genfail'), 'Сбои генерации');
-    assert.equal(admin.tabsFor('vk', '214554778').includes('genfail'), false);
+    assert.equal(admin.tabsFor('vk', '214554778').includes('genfail'), true);
     assert.equal(admin.tabFromHash('#models', 'tg', ''), 'models');
     assert.equal(admin.tabFromHash('#assist', 'tg', ''), 'stats');
     assert.equal(admin.tabFromHash('#assist', 'vk', 'shared'), 'assist');
@@ -58,4 +84,12 @@ test('донат оставляет свои карточки, общие ост
     assert.equal(stats.includes('paintGenFailures'), false);
     assert.equal(html.includes("else if (k==='genfail')"), true);
     assert.equal(html.includes('Старые списания'), false);
+    assert.equal(html.includes('id="projectSwitch"'), true);
+    assert.equal(html.includes('data-act="broadcast-resume"'), false);
+    assert.equal(html.includes('Продолжение отключено, чтобы не отправить сообщения повторно'), true);
+    assert.equal(html.includes('background:#f4f1ea'), true);
+    const bananaHome = home.slice(home.indexOf("home.id === '233239057'"), home.indexOf('Смотрю сообщество'));
+    ['Участники', 'Доны', 'рейтинг', 'аудит', 'клуб'].forEach(label => {
+        assert.equal(bananaHome.includes(label), false, label);
+    });
 });

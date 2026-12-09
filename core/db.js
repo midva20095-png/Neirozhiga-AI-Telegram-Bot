@@ -938,7 +938,8 @@ function journalSelect(limit, filter) {
   };
 }
 
-const JOURNAL_MAX = 200;
+const JOURNAL_MAX = 5000;
+const JOURNAL_DAYS = 7;
 
 async function note(kind, message) {
   const line = String(message || '').replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -952,14 +953,14 @@ async function note(kind, message) {
     await client.query('INSERT INTO journal (kind, message) VALUES ($1, $2)', [String(kind || 'sys').slice(0, 20), line]);
     await client.query(
       `DELETE FROM journal
-       WHERE created_at < NOW() - INTERVAL '90 days'
+       WHERE created_at < NOW() - ($1::int * INTERVAL '1 day')
           OR id NOT IN (
             SELECT id FROM journal
-            WHERE created_at >= NOW() - INTERVAL '90 days'
+            WHERE created_at >= NOW() - ($1::int * INTERVAL '1 day')
             ORDER BY id DESC
-            LIMIT $1
+            LIMIT $2
           )`,
-      [JOURNAL_MAX]
+      [JOURNAL_DAYS, JOURNAL_MAX]
     );
     await client.query('COMMIT');
   } catch (e) {
@@ -1379,6 +1380,16 @@ async function setMail(userId, on) {
 async function listUserIds(platform, opts) {
   const gate = platform === 'vk' ? 'AND user_id < 0' : platform === 'tg' ? 'AND user_id > 0' : '';
   const mail = opts && opts.mail ? 'AND mail_ok = true' : '';
+  const group = String(opts && opts.group || '').replace(/\D/g, '');
+  if (platform === 'vk' && group) {
+    const res = await pool.query(
+      `SELECT user_id FROM users
+       WHERE blocked = false ${gate} ${mail}
+         AND user_id IN (SELECT user_id FROM vk_member WHERE group_id = $1)`,
+      [group]
+    );
+    return res.rows.map(r => r.user_id);
+  }
   const res = await pool.query(`SELECT user_id FROM users WHERE blocked = false ${gate} ${mail}`);
   return res.rows.map(r => r.user_id);
 }
@@ -2839,6 +2850,8 @@ module.exports = {
   note,
   listJournal,
   journalSelect,
+  JOURNAL_MAX,
+  JOURNAL_DAYS,
   touchUser,
   recordGeneration,
   recordGenDuration,

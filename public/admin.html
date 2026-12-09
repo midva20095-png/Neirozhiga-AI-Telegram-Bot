@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Админ · НейроЯга</title>
+<link rel="stylesheet" href="/admin-desk.css">
 <style>
 :root{--bg:#0b0614;--card:#140c24;--text:#f3efff;--mut:#a79cc4;--line:rgba(255,255,255,.12)}
 *{box-sizing:border-box}
@@ -313,9 +314,37 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   body.tickets-on #work{flex:1;min-height:0;overflow:hidden}
   body.tickets-on #section-tickets{flex:1;min-height:0;overflow:hidden}
 }
+body:has(#panel[style*="block"]){background:#f4f1ea;color:#1c1714}
+body:has(#panel[style*="block"])::before{background:#16131c;border-color:#16131c}
+body:has(#panel[style*="block"]) > h1,body:has(#panel[style*="block"]) .side-meta,body:has(#panel[style*="block"]) #tabs{color:#f4efe8}
+body:has(#panel[style*="block"]) #tabs button{color:#cbb6e2}
+body:has(#panel[style*="block"]) #tabs button:not(.off){background:#2a2433;color:#fff;box-shadow:none}
+body:has(#panel[style*="block"]) .side-meta .note,body:has(#panel[style*="block"]) #placeNote{color:#cbb6e2}
+.pswitch{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.pswitch button{width:100%;text-align:left;padding:7px 10px;border-radius:10px;background:transparent;border:0;box-shadow:none;color:#cbb6e2;font-weight:700}
+.pswitch button.on{background:#2a2433;color:#fff}
+body:has(#panel[style*="block"]) #work .topbar,body:has(#panel[style*="block"]) #work .card,body:has(#panel[style*="block"]) [id^="section-"] .card,body:has(#panel[style*="block"]) #work .stat,body:has(#panel[style*="block"]) #work .acard{background:#fff;color:#1c1714;border-color:rgba(28,23,20,.08);box-shadow:0 1px 2px rgba(28,23,20,.04)}
+body:has(#panel[style*="block"]) #work .stat{background:#fff}
+body:has(#panel[style*="block"]) #work h2,body:has(#panel[style*="block"]) #work h3,body:has(#panel[style*="block"]) #work .mname,body:has(#panel[style*="block"]) #work .stat .n{color:#1c1714}
+body:has(#panel[style*="block"]) #work .note,body:has(#panel[style*="block"]) #work th,body:has(#panel[style*="block"]) #work .stat .l,body:has(#panel[style*="block"]) #work label{color:#5c564e}
+body:has(#panel[style*="block"]) #work input,body:has(#panel[style*="block"]) #work select,body:has(#panel[style*="block"]) #work textarea{background:#fff;color:#1c1714;border-color:rgba(28,23,20,.16)}
+body:has(#panel[style*="block"]) #work .ghost,body:has(#panel[style*="block"]) #work a.ghost{color:#1c1714;background:#fff;border-color:rgba(28,23,20,.16)}
+body:has(#panel[style*="block"]) #work .periods button{color:#5c564e}
+body:has(#panel[style*="block"]) #work .periods button.on{color:#fff}
+body:has(#panel[style*="block"]) #work .bpreview,body:has(#panel[style*="block"]) #work .bpreview .btext,body:has(#panel[style*="block"]) #work .drop{background:#f7f4ee;color:#1c1714;border-color:rgba(28,23,20,.12)}
+body:has(#panel[style*="block"]) #work .tlog .bubble.them,body:has(#panel[style*="block"]) #work .tclip,body:has(#panel[style*="block"]) #work .treplies button{color:#f4efe8}
+body:has(#panel[style*="block"]) tbody tr:hover td{background:rgba(157,78,221,.08)}
+body:has(#panel[style*="block"]) #gate.card,body:has(#panel[style*="block"]) #gateNote{background:#16131c;color:#f4efe8}
+@media(max-width:767px){
+  body:has(#panel[style*="block"]){background:#f4f1ea;color:#1c1714}
+  body:has(#panel[style*="block"]) .side-meta,body:has(#panel[style*="block"]) #tabs,body:has(#panel[style*="block"]) #gate.card{background:#16131c;color:#f4efe8;border-color:#16131c}
+  body:has(#panel[style*="block"]) #gateNote{color:#f4efe8}
+  body:has(#panel[style*="block"]) .pswitch{flex-direction:row;flex-wrap:wrap}
+  body:has(#panel[style*="block"]) .pswitch button{width:auto}
+}
 </style>
 </head>
-<body>
+<body class="nd-light">
 <h1>Админ <i>НейроЯга</i></h1>
 <div id="dropAlarm" style="display:none"></div>
 <div class="cover" id="dropDialog" style="display:none"></div>
@@ -345,6 +374,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   <div class="door">
     <button type="button" onclick="enterPlace('tg')"><strong>Telegram</strong><span class="meta">Клиенты, модели и шаблоны</span></button>
     <button type="button" onclick="enterPlace('vk')"><strong>ВКонтакте</strong><span class="meta">Каждое сообщество отдельно</span></button>
+    <button type="button" onclick="enterAll()"><strong>Обзор бизнеса</strong><span class="meta">Сводка по всем проектам</span></button>
   </div>
 </div>
 
@@ -364,6 +394,7 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   <div class="side-meta">
     <div class="place" id="placeTitle">Telegram</div>
     <p class="note" id="placeNote"></p>
+    <div class="pswitch" id="projectSwitch"></div>
   </div>
   <div class="tabs" id="tabs"></div>
   <div id="work">
@@ -380,6 +411,13 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   </header>
   <div id="section-home"></div>
   <div id="section-stats"></div>
+  <div id="section-desk"></div>
+  <div id="section-auditdesk"></div>
+  <div id="section-business"></div>
+  <div id="section-financeDesk"></div>
+  <div id="section-links"></div>
+  <div id="section-backup"></div>
+  <div id="section-database"></div>
   <div id="section-rate"></div>
   <div id="section-shop"></div>
   <div id="section-donut"></div>
@@ -397,8 +435,10 @@ body.tickets-on #section-tickets{align-self:stretch;min-height:0;overflow:hidden
   </div>
 </div>
 
+<script src="/admin-desk.js"></script>
 <script src="/admin-core.js"></script>
 <script>
+let deskUI = null;
 let token = sessionStorage.getItem('ny_admin_token') || null;
 let place = sessionStorage.getItem('ny_admin_place') || '';
 let vkHome = sessionStorage.getItem('ny_admin_home') || '';
@@ -535,13 +575,56 @@ function logout(keep){
   ticketTalk = null;
   ticketUnread = 0;
   document.body.classList.remove('tickets-on');
+  if (deskUI) deskUI.clear();
   document.title = 'Админ · НейроЯга';
   paintDropAlarm();
 }
 function inCommunity(){ return place==='vk' && /^\d+$/.test(vkHome); }
 function groupQuery(){ return inCommunity() ? '&group='+encodeURIComponent(vkHome) : ''; }
 function homeNow(){ return homes.find(item => item.id === vkHome) || null; }
+function tabHome(){
+  const home = homeNow();
+  if (home && String(home.id) === '233239057') return '233239057';
+  return vkHome;
+}
+function projectKey(){
+  if (place==='all') return 'all';
+  if (place==='tg') return 'tg';
+  if (vkHome==='shared') return 'shared';
+  return String(vkHome || '');
+}
+function paintProjects(){
+  const box = document.getElementById('projectSwitch');
+  if (!box) return;
+  const items = [{ id:'all', label:'Обзор бизнеса' }, { id:'tg', label:'Telegram' }, { id:'shared', label:'Общее ВК' }];
+  homes.forEach(function(home){ items.push({ id: String(home.id), label: home.title }); });
+  const current = projectKey();
+  box.innerHTML = items.map(function(item){
+    return '<button type="button" class="'+(item.id===current?'on':'')+'" data-act="project" data-project="'+adminCore.esc(item.id)+'">'+adminCore.esc(item.label)+'</button>';
+  }).join('');
+}
+function switchProject(id){
+  const next = String(id || '');
+  if (!next || next === projectKey()) return;
+  if (!allowLeave()) return;
+  acceptDirtyLeave();
+  if (deskUI) deskUI.invalidate();
+  if (next === 'all') { enterAll(); return; }
+  if (next === 'tg') {
+    place = 'tg';
+    vkHome = '';
+    sessionStorage.setItem('ny_admin_place', 'tg');
+    sessionStorage.removeItem('ny_admin_home');
+    openCabinet('stats');
+    return;
+  }
+  place = 'vk';
+  sessionStorage.setItem('ny_admin_place', 'vk');
+  if (next === 'shared') { enterShared(); return; }
+  enterCommunity(next);
+}
 function placeName(){
+  if (place==='all') return 'Все проекты';
   if (place!=='vk') return 'Telegram';
   if (vkHome==='shared') return 'Общее ВК';
   const home = homeNow();
@@ -569,6 +652,7 @@ async function toggleGate(){
   await refreshGate();
 }
 function showDoor(){
+  if (deskUI) deskUI.invalidate();
   place = '';
   vkHome = '';
   sessionStorage.removeItem('ny_admin_place');
@@ -682,6 +766,18 @@ function enterShared(){
   sessionStorage.setItem('ny_admin_home', vkHome);
   openCabinet('stats');
 }
+async function enterAll(){
+  if (deskUI) deskUI.invalidate();
+  place = 'all';
+  vkHome = '';
+  sessionStorage.setItem('ny_admin_place', 'all');
+  sessionStorage.removeItem('ny_admin_home');
+  try {
+    const pack = await api('/api/admin/vk/communities');
+    homes = pack.communities || [];
+  } catch (e) { homes = []; }
+  openCabinet('desk');
+}
 function openCabinet(tab){
   document.getElementById('communities').style.display='none';
   document.getElementById('door').style.display='none';
@@ -690,15 +786,28 @@ function openCabinet(tab){
   document.getElementById('panel').style.display='block';
   document.getElementById('placeTitle').textContent = placeName();
   const home = homeNow();
-  document.getElementById('placeNote').textContent = place!=='vk'
+  const banana = home && String(home.id) === '233239057';
+  document.getElementById('placeNote').textContent = place==='all'
+    ? 'Сводка по проектам. Денежная выручка и прибыль не считаются, пока нет фактических сумм.'
+    : (place!=='vk'
     ? 'Клиенты, баланс, модели и шаблоны только Telegram.'
     : (vkHome==='shared'
-      ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ. Рейтинг и донат — внутри сообщества.'
-      : (home && home.online ? 'Кабинет только этого сообщества.' : 'Кабинет этого сообщества. Сейчас нет связи с ключом.'));
+      ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ. Рейтинг, магазин, донат и кафедра — у Точек и Линий и НейроЯги.'
+      : (banana
+        ? (home.online ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ ВК.' : 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ ВК. Сейчас нет связи с ключом.')
+        : (home && home.online ? 'Рейтинг, магазин, донат и кафедра — этого сообщества. Модели, пакеты и шаблоны общие.' : 'Рейтинг, магазин, донат и кафедра — этого сообщества. Модели, пакеты и шаблоны общие. Сейчас нет связи с ключом.'))));
   const back = document.getElementById('backPlace');
   if (back) back.textContent = place==='vk' ? 'К сообществам' : 'Другой вход';
   renderTabs();
-  go(tab);
+  paintProjects();
+  if (!homes.length && token) {
+    api('/api/admin/vk/communities').then(function(pack){
+      homes = pack.communities || [];
+      paintProjects();
+    }).catch(function(){});
+  }
+  const allowed = adminCore.tabsFor(place, tabHome());
+  go(allowed.indexOf(tab) >= 0 ? tab : (allowed[0] || 'stats'));
   if (inCommunity()) armAssistWatch();
   armTicketWatch();
 }
@@ -718,7 +827,7 @@ function rateFace(row){
   return '<span class="ava">'+esc((row.name||'?').trim().charAt(0))+'</span>';
 }
 function renderTabs(){
-  document.getElementById('tabs').innerHTML = adminCore.groupsFor(place, vkHome).map(([title, keys]) => {
+  document.getElementById('tabs').innerHTML = adminCore.groupsFor(place, tabHome()).map(([title, keys]) => {
     return '<span class="tabhead">'+adminCore.esc(title)+'</span>'+keys.map(key => tabButton(key, adminCore.tabLabel(key))).join('');
   }).join('');
 }
@@ -745,14 +854,21 @@ const TAB_COPY = {
   assist: ['Кафедра', 'Заявки, уроки и доступ.'],
   users: ['Клиенты', 'Баланс, поиск и карточка.'],
   ban: ['ЧС · Чёрный список', 'Кто не может писать боту.'],
-  tpl: ['Шаблоны', 'Карточки кабинета Telegram и ВК.'],
-  models: ['Модели', 'Цены и включение сервисов.'],
-  packages: ['Пакеты', 'Одинаковые пакеты для Telegram и ВК.'],
+  tpl: ['Шаблоны', 'Общие карточки Telegram и всех сообществ ВК.'],
+  models: ['Модели', 'Цены общие для Telegram и всех сообществ ВК.'],
+  packages: ['Пакеты', 'Одинаковые пакеты для Telegram и всех сообществ ВК.'],
   tickets: ['Поддержка', 'Открытые диалоги и ответы.'],
   broadcast: ['Рассылка', 'Сообщение клиентам этого входа.'],
   journal: ['Журнал', 'События обоих чатов.'],
   genfail: ['Сбои генерации', 'Общий журнал gen_charge, не статистика одного входа.'],
-  settings: ['Настройки', 'Модель по умолчанию и сайт.']
+  settings: ['Настройки', 'Модель по умолчанию и сайт.'],
+  desk: ['Аналитика', ''],
+  auditdesk: ['Аудит', ''],
+  business: ['Сравнение', ''],
+  financeDesk: ['Финансы', ''],
+  links: ['Подключения', ''],
+  backup: ['Копии', ''],
+  database: ['База данных', '']
 };
 function paintTopbar(){
   const copy = TAB_COPY[cur] || [cur, ''];
@@ -785,6 +901,55 @@ function leavePlace(){
   if (place==='vk') showCommunities();
   else showDoor();
 }
+function deskApi(){
+  if (!deskUI) deskUI = adminDesk.create({
+    api: api,
+    auditLoad: function(scope){
+      const params = new URLSearchParams();
+      params.set('platform', scope.platform);
+      if (scope.group) params.set('group', scope.group);
+      return api('/api/admin/audit?' + params.toString());
+    },
+    auditSave: function(scope, marks){
+      return api('/api/admin/audit', { method: 'POST', body: JSON.stringify({ platform: scope.platform, group: scope.group || '', marks: marks }) });
+    }
+  });
+  return deskUI;
+}
+function deskScope(){
+  if (place === 'all') return { platform: 'all', title: 'Все проекты' };
+  if (place === 'tg') return { platform: 'tg', title: 'Telegram' };
+  if (place === 'vk' && /^\d+$/.test(String(vkHome || ''))) return { platform: 'vk', group: String(vkHome), title: placeName() };
+  return { platform: 'vk', title: 'Общее ВК' };
+}
+function businessScopes(){
+  const list = [
+    { platform: 'tg', title: 'Telegram' },
+    { platform: 'vk', title: 'Общее ВК' }
+  ];
+  homes.forEach(function(home){
+    const scope = { platform: 'vk', group: String(home.id), title: home.title };
+    if (String(home.id) === '233239057' && !home.online) scope.connection = 'Нет ключа, не подключено';
+    list.push(scope);
+  });
+  return list;
+}
+function openBusinessScope(scope){
+  if (!scope) return;
+  if (scope.platform === 'tg') {
+    place = 'tg';
+    vkHome = '';
+    sessionStorage.setItem('ny_admin_place', 'tg');
+    sessionStorage.removeItem('ny_admin_home');
+    openCabinet('auditdesk');
+    return;
+  }
+  place = 'vk';
+  sessionStorage.setItem('ny_admin_place', 'vk');
+  if (!scope.group) { enterShared(); go('auditdesk'); return; }
+  enterCommunity(scope.group);
+  go('auditdesk');
+}
 function go(k){
   if (!allowLeave()) return;
   acceptDirtyLeave();
@@ -797,7 +962,7 @@ function go(k){
   document.body.classList.toggle('tickets-on', k==='tickets');
   paintTopbar();
   renderTabs();
-  ['home','stats','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
+  ['home','stats','desk','auditdesk','business','financeDesk','links','backup','database','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
     const node = document.getElementById('section-'+t);
     if (node) node.style.display = t===k ? 'block' : 'none';
   });
@@ -820,6 +985,11 @@ async function showPanel(){
   const asked = takeDoor();
   if (asked === 'tg' || asked === 'vk') {
     enterPlace(asked);
+    armDropWatch();
+    return;
+  }
+  if (place === 'all') {
+    openCabinet(adminCore.tabFromHash(location.hash, 'all', '') === 'stats' && location.hash.replace(/^#/, '') === '' ? 'desk' : adminCore.tabFromHash(location.hash, 'all', ''));
     armDropWatch();
     return;
   }
@@ -854,6 +1024,13 @@ async function loadSection(k){
   try {
     if (k==='home') await loadHome();
     else if (k==='stats') await loadStats();
+    else if (k==='desk') await loadDesk('analytics');
+    else if (k==='financeDesk') await loadDesk('finance');
+    else if (k==='auditdesk') await loadDesk('audit');
+    else if (k==='business') await loadBusiness();
+    else if (k==='links') await loadLinks();
+    else if (k==='backup') await loadBackup();
+    else if (k==='database') await loadDatabase();
     else if (k==='rate') await loadRate();
     else if (k==='shop') await loadShop();
     else if (k==='donut') await loadDonut();
@@ -954,6 +1131,13 @@ async function loadHome(){
   const el = document.getElementById('section-home');
   const home = homeNow();
   if (!home) { el.innerHTML = '<div class="card">Сообщество не выбрано.</div>'; return; }
+  if (String(home.id) === '233239057') {
+    el.innerHTML = '<div class="card"><h3>'+esc(home.title)+'</h3>'+
+      '<p>'+esc(home.name)+' · '+esc(home.id)+' · '+(home.online?'<span class="ok">на связи</span>':'<span class="bad">нет связи</span>')+'</p>'+
+      (home.hint?'<p class="note">'+esc(home.hint)+'</p>':'')+
+      '<p class="note">В чате: кабинет, модели.</p></div>';
+    return;
+  }
   el.innerHTML = '<div class="card">Смотрю сообщество…</div>';
   let report = {};
   try {
@@ -2309,6 +2493,7 @@ function communityName(id){
   if (home) return home.title;
   if (key === '230706467') return 'Точки и Линии';
   if (key === '214554778') return 'НейроЯга';
+  if (key === '233239057') return 'бананаПапа';
   return key ? ('Сообщество ' + key) : '';
 }
 function clientWho(u){
@@ -2839,6 +3024,23 @@ async function tplChannel(id){
   } catch (e) { alert(e.message); }
 }
 /* ---- Модели ---- */
+function modelBucket(m){
+  if (String(m.key || '').indexOf('qwen3-tts') === 0) return 'Озвучка';
+  return groupsData[m.group] || m.group || 'Другое';
+}
+function modelRows(list){
+  const buckets = [];
+  list.forEach(function(m){
+    const label = modelBucket(m);
+    let bucket = null;
+    for (let i = 0; i < buckets.length; i++) if (buckets[i].label === label) bucket = buckets[i];
+    if (!bucket) { bucket = { label: label, rows: [] }; buckets.push(bucket); }
+    bucket.rows.push(m);
+  });
+  return buckets.map(function(bucket){
+    return '<div class="note" style="margin:10px 0 0">'+esc(bucket.label)+'</div>'+bucket.rows.map(modelRow).join('');
+  }).join('');
+}
 function modelRow(m){
   const on = place==='vk' ? m.vkEnabled!==false : !!m.enabled;
   return '<div class="mrow" data-key="'+m.key+'" data-provider="'+esc(m.provider||'')+'">'+
@@ -2866,7 +3068,7 @@ async function loadModels(){
     return '<div class="note" style="margin:16px 0 6px"><b>'+esc(title)+'</b> · включено '+on+' из '+list.length+'</div>'+
       '<div class="row" style="margin-bottom:6px"><button type="button" class="ghost" data-act="service" data-provider="'+esc(id)+'" data-on="0">Выключить</button>'+
       '<button type="button" class="ghost" data-act="service" data-provider="'+esc(id)+'" data-on="1">Включить</button></div>'+
-      list.map(modelRow).join('');
+      modelRows(list);
   }
   order.forEach(id=>{
     const list = modelsData.filter(m=>m.provider===id);
@@ -2906,7 +3108,75 @@ function setService(provider, on){
   });
   paintModelsDirty();
 }
+async function loadDesk(mode){
+  const el = document.getElementById('section-'+(mode==='finance'?'financeDesk':mode==='audit'?'auditdesk':'desk'));
+  if (!el) return;
+  await deskApi().show(el, deskScope(), mode);
+}
+async function loadBusiness(){
+  const el = document.getElementById('section-business');
+  el.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'nd-desk';
+  el.appendChild(box);
+  deskApi().compare(box, businessScopes(), openBusinessScope);
+}
+async function loadLinks(){
+  const el = document.getElementById('section-links');
+  if (!homes.length && token) {
+    try {
+      const pack = await api('/api/admin/vk/communities');
+      homes = pack.communities || [];
+    } catch (e) { homes = []; }
+  }
+  const rows = homes.map(function(home){
+    const banana = String(home.id) === '233239057';
+    const state = home.online ? 'на связи' : (banana ? 'нет ключа, не подключено' : 'нет связи');
+    return '<tr><td>'+esc(home.title)+'</td><td>'+esc(home.id)+'</td><td>'+esc(state)+'</td></tr>';
+  }).join('');
+  el.innerHTML = '<div class="card"><table><tr><th>Сообщество</th><th>ID</th><th>Ключ</th></tr>'+rows+'</table><p class="note">Отдельного списка внешних поставщиков в этой панели нет.</p></div>';
+}
+function loadBackup(){
+  document.getElementById('section-backup').innerHTML = '<div class="card"><p>Отдельного журнала резервных копий в этой панели нет.</p></div>';
+}
+async function loadDatabase(){
+  const el = document.getElementById('section-database');
+  el.innerHTML = '<div class="card"><p>Загрузка…</p></div>';
+  let pack = null;
+  try { pack = await api('/api/admin/database'); }
+  catch (e) { pack = null; }
+  if (!pack || pack.ok === false) {
+    el.innerHTML = '<div class="card"><p>Состояние базы сейчас недоступно.</p></div>';
+    return;
+  }
+  const google = pack.google || {};
+  const charges = Array.isArray(pack.openCharges) ? pack.openCharges : [];
+  const rows = charges.map(function(row){
+    return '<tr><td>'+esc(row.id)+'</td><td>'+esc(row.amount)+'</td><td>'+esc(row.status)+'</td><td>'+esc(row.at)+'</td></tr>';
+  }).join('');
+  el.innerHTML = '<div class="card"><h3>База данных</h3>'
+    + '<p>PostgreSQL: '+(pack.postgres ? 'доступен' : 'недоступен')+'.</p>'
+    + '<p>'+esc(google.note || '')+'</p>'
+    + '<p>Журнал: '+esc(pack.journal && pack.journal.days)+' дней, не больше '+esc(pack.journal && pack.journal.max)+' записей. Более старые технические записи удаляются по сроку. Пользователи, балансы, платежи и генерации эта очистка не затрагивает.</p>'
+    + '<p>'+esc(pack.note || '')+'</p>'
+    + (rows ? '<table><tr><th>Операция</th><th>Кредиты</th><th>Статус</th><th>Начало</th></tr>'+rows+'</table>' : '<p>Открытых операций нет.</p>')
+    + '<p><button type="button" id="dbSync">Синхронизировать копию</button></p>'
+    + '<p id="dbSyncOut"></p></div>';
+  const button = document.getElementById('dbSync');
+  button.onclick = async function(){
+    button.disabled = true;
+    const out = document.getElementById('dbSyncOut');
+    try {
+      const result = await api('/api/admin/database/sync', { method: 'POST', body: '{}' });
+      out.textContent = result && result.skipped ? 'Копия выключена. Бот продолжает работу.' : (result && result.ok ? 'Копия отправлена.' : 'Копия не ушла. Бот продолжает работу.');
+    } catch (e) {
+      out.textContent = 'Копия не ушла. Бот продолжает работу.';
+    }
+    button.disabled = false;
+  };
+}
 async function saveModels(){
+  if (!confirm('Цены моделей общие для Telegram и всех сообществ ВК. Сохранить?')) return;
   const models = {};
   const flags = {};
   document.querySelectorAll('#section-models .mrow').forEach(row=>{
@@ -3046,6 +3316,7 @@ function collectPkg(){
 function addPkg(){ packagesData = collectPkg(); packagesData.push({title:'',credits:'',price:''}); renderPackages(false); }
 function rmPkg(i){ packagesData = collectPkg(); packagesData.splice(i,1); renderPackages(false); }
 async function savePackages(){
+  if (!confirm('Пакеты общие для Telegram и всех сообществ ВК. Сохранить?')) return;
   const d = await api('/api/admin/packages',{method:'POST',body:JSON.stringify({packages:collectPkg()})});
   if (d.ok){ packagesData = d.packages||[]; renderPackages(true); document.getElementById('pmsg').textContent='Сохранено'; }
   else alert(d.error||'Ошибка');
@@ -3603,9 +3874,11 @@ function renderBroadcast(){
   const vk = place==='vk';
   broadcastAudience = null;
   document.getElementById('section-broadcast').innerHTML =
-    '<div class="card"><h3>Рассылка · '+placeName()+'</h3><p class="note">'+(vk
+    '<div class="card"><h3>Рассылка · '+placeName()+'</h3><p class="note">'+(vk && /^\d+$/.test(String(vkHome||''))
+      ? 'Только участники этого сообщества, которых бот уже видел. Общая рассылка всех сообществ — в «Общее ВК».'
+      : (vk
       ? 'Рассылка общая для всех сообществ. «Подписавшимся» — только тем, кто нажал «Подписаться». «Всем клиентам» — всем, кто уже открывал бота, кроме чёрного списка. Рейтинг при этом остаётся у каждого сообщества свой.'
-      : 'Сообщение получат клиенты Telegram, кроме чёрного списка. Поддерживается Markdown.')+'</p>'+
+      : 'Сообщение получат клиенты Telegram, кроме чёрного списка. Поддерживается Markdown.'))+'</p>'+
     '<div id="bprog" hidden><p class="note" id="bprogText"></p><div class="bbar"><i id="bprogBar"></i></div><div class="row" id="bprogActions"></div></div>'+
     '<textarea id="bcast" placeholder="Текст рассылки"></textarea>'+
     '<div class="bpreview"><p class="note" id="bcount">Считаю получателей…</p><div class="btext" id="btext">Текст появится здесь</div></div>'+
@@ -3631,7 +3904,8 @@ function paintBroadcastPreview(){
 }
 async function loadBroadcastAudience(){
   try {
-    const d = await api('/api/admin/broadcast/audience?platform='+place);
+    const group = place==='vk' && /^\d+$/.test(String(vkHome||'')) ? '&group='+encodeURIComponent(vkHome) : '';
+    const d = await api('/api/admin/broadcast/audience?platform='+place+group);
     broadcastAudience = d && d.ok ? d : null;
   } catch (e) { broadcastAudience = null; }
   const count = document.getElementById('bcount');
@@ -3655,9 +3929,9 @@ function paintBroadcastJob(job){
   const offset = Number(job.offset) || 0;
   box.hidden = false;
   if (job.status === 'interrupted') {
-    if (text) text.textContent = 'Рассылка прервана перезапуском, отправлено '+sent+' из '+total;
+    if (text) text.textContent = 'Рассылка прервана. Продолжение отключено, чтобы не отправить сообщения повторно. Отправлено '+sent+' из '+total+'.';
     if (bar) bar.style.width = (total ? Math.min(100, Math.round(offset / total * 100)) : 0)+'%';
-    if (actions) actions.innerHTML = '<button type="button" data-act="broadcast-resume">Продолжить с '+(offset + 1)+'-го</button>';
+    if (actions) actions.innerHTML = '';
     buttons.forEach(function(button){ button.disabled = false; });
     return;
   }
@@ -3712,6 +3986,7 @@ async function sendBroadcast(subscribers){
   try {
   if (!confirm('Отправить рассылку '+total+' '+who+'?')) return;
   const body = { text: text, platform: place, requestId: broadcastRequestId() };
+  if (place==='vk' && /^\d+$/.test(String(vkHome||''))) body.group = vkHome;
   if (subscribers) body.subscribers = true;
   document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = true; });
   let d;
@@ -3729,6 +4004,7 @@ async function sendBroadcast(subscribers){
       return;
     }
     const again = { text: text, platform: place, requestId: broadcastRequestId(), confirmToken: d.confirmToken };
+    if (body.group) again.group = body.group;
     if (subscribers) again.subscribers = true;
     try {
       d = await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify(again)});
@@ -3770,17 +4046,8 @@ async function stopBroadcast(){
   watchBroadcast();
 }
 async function resumeBroadcast(){
-  if (!confirm('Список клиентов мог измениться, возможны единичные повторы')) return;
-  document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = true; });
-  const d = await api('/api/admin/broadcast/resume', { method:'POST', body:'{}' });
   const msg = document.getElementById('bmsg');
-  if (!d || !d.ok) {
-    document.querySelectorAll('#bsend button').forEach(function(button){ button.disabled = false; });
-    if (msg) msg.textContent = (d && d.error) || 'Не получилось продолжить';
-    return;
-  }
-  if (msg) msg.textContent = 'Отправка…';
-  watchBroadcast();
+  if (msg) msg.textContent = 'Продолжение прерванной рассылки отключено, чтобы не отправить сообщения повторно';
 }
 
 /* ---- Настройки ---- */
@@ -3898,6 +4165,7 @@ document.addEventListener('click', function(event){
     setService(provider, node.getAttribute('data-on') === '1');
     return;
   }
+  if (act === 'project') { switchProject(node.getAttribute('data-project')); return; }
   if (act === 'broadcast-send') { if (node.disabled) return; sendBroadcast(node.getAttribute('data-subscribers') === '1'); return; }
   if (act === 'broadcast-stop') { stopBroadcast(); return; }
   if (act === 'broadcast-resume') { resumeBroadcast(); return; }

@@ -31,6 +31,20 @@ test('подпись запуска ВК включает пустые и нул
     assert.equal(auth.verifyVkLaunch(Object.assign({ sign: otherSign }, other)), null);
 });
 
+test('подмена номера сообщества не заменяет подписанный запуск', () => {
+    process.env.VK_APP_SECRET = 'protected-key';
+    const auth = require('./auth');
+    const fields = { vk_app_id: '54901511', vk_user_id: '82156740', vk_group_id: '230706467' };
+    const pairs = Object.keys(fields).sort().map(key => `${key}=${fields[key]}`).join('&');
+    const sign = crypto.createHmac('sha256', 'protected-key').update(pairs).digest('base64url');
+    const launch = Object.assign({ sign }, fields);
+    assert.equal(auth.verifyVkLaunch(launch), '-82156740');
+    assert.equal(auth.communityClaim(launch.vk_group_id, '230706467'), '230706467');
+    assert.equal(auth.communityClaim(launch.vk_group_id, '214554778'), '');
+    assert.equal(auth.communityClaim('', '214554778'), '');
+    assert.equal(auth.verifyVkLaunch(Object.assign({}, launch, { vk_group_id: '214554778' })), null);
+});
+
 test('ключ пользователя ВК принимается только от нового приложения', async () => {
     process.env.VK_APP_SECRET = 'protected-key';
     const auth = require('./auth');

@@ -18,6 +18,7 @@ const lesson = require('./vk-lesson');
 const share = require('./share');
 const maintenance = require('./maintenance');
 const videoWait = require('./video-wait');
+const payAttempt = require('./pay-attempt');
 const works = require('./works');
 let gigaPlugin = null;
 try { gigaPlugin = require('../ai_plugins/gigachat_plugin'); } catch (e) {}
@@ -335,11 +336,23 @@ function linkButton(label, link) {
     return { action: { type: 'open_link', label: fitLabel(label), link: safe, payload: '{}' } };
 }
 
-function textRows() {
+const BANANA_ID = '233239057';
+
+function isBananaCommunity(groupId) {
+    const id = String(groupId || '').replace(/\D/g, '');
+    if (!id) return false;
+    if (id === BANANA_ID) return true;
+    const configured = String(process.env.VK_GROUP_ID_3 || '').replace(/\D/g, '');
+    return !!(configured && id === configured);
+}
+
+function textRows(groupId) {
+    const help = [textButton('Справка', { a: 'help' }, 'secondary')];
+    if (!isBananaCommunity(groupId)) help.push(textButton('Рейтинг', { a: 'rate' }, 'secondary'));
     return [
         [textButton('Баланс', { a: 'balance' }, 'primary'), textButton('Модели', { a: 'models' }, 'primary')],
         [textButton('Пополнить', { a: 'pay' }, 'positive'), textButton('Перенос', { a: 'move' }, 'primary')],
-        [textButton('Справка', { a: 'help' }, 'secondary'), textButton('Рейтинг', { a: 'rate' }, 'secondary')]
+        help
     ];
 }
 
@@ -351,6 +364,8 @@ function communityTitle(groupId) {
     const id = String(groupId || '').replace(/\D/g, '');
     if (id === '230706467') return 'Точки и Линии';
     if (id === '214554778') return 'НейроЯга';
+    const banana = String(process.env.VK_GROUP_ID_3 || '').replace(/\D/g, '');
+    if (id === '233239057' || (banana && id === banana)) return 'бананаПапа';
     if (id && id === clubGroupId()) return 'НейроЯга';
     return 'НейроЯга';
 }
@@ -377,7 +392,7 @@ function mainMenu(peerId, groupId) {
     const account = accountId(peerId);
     const cabinet = linkButton('Кабинет', account ? cabinetLink(account, '', groupId) : siteLink());
     if (cabinet) rows.push([cabinet]);
-    rows.push(...textRows());
+    rows.push(...textRows(groupId));
     rows.push([textButton('Поддержка', { a: 'admin' }, 'secondary')]);
     if (auditHere(groupId)) {
         rows.push([
@@ -402,13 +417,24 @@ function setTelegramNotify(fn) {
     if (typeof fn === 'function') tellTelegram = fn;
 }
 
+function payIntent(pending, amount, email) {
+    const sig = [pending && pending.pkgId, amount, email, pending && pending.code || ''].join('|');
+    if (!pending.attemptId || pending.paySig !== sig) {
+        pending.attemptId = crypto.randomUUID();
+        pending.paySig = sig;
+    }
+    return pending.attemptId;
+}
+
 function emailOk(value) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
 }
 
-function moreKeyboard() {
+function moreKeyboard(groupId) {
+    const row = [textButton('Справка', { a: 'help' }, 'primary')];
+    if (!isBananaCommunity(groupId)) row.push(textButton('Рейтинг', { a: 'rate' }, 'secondary'));
     return asBoard([
-        [textButton('Справка', { a: 'help' }, 'primary'), textButton('Рейтинг', { a: 'rate' }, 'secondary')],
+        row,
         [textButton('← Меню', { a: 'pay_back' }, 'secondary')]
     ]);
 }
@@ -1834,6 +1860,11 @@ const videoSaveNoted = new Set();
 const videoSaveBlocked = new Set();
 
 async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
+    if (kind === 'audio') {
+        const refused = new Error('Аудио в чат ВК открывается кнопкой скачивания');
+        refused.code = 'vk_audio_in_app';
+        throw refused;
+    }
     const file = mediaFile(kind, buffer);
     if (!file) throw new Error('vk file');
     const limit = deadline || (Date.now() + FILE_SEND_MS);
@@ -1899,12 +1930,15 @@ async function createPayment(amount, description, email, metadata, returnUrl) {
     const shopId = process.env.YOOKASSA_SHOP_ID;
     const secretKey = process.env.YOOKASSA_SECRET_KEY;
     if (!shopId || !secretKey) return null;
+    const meta = Object.assign({}, metadata || {});
+    const attemptId = meta.attemptId;
+    delete meta.attemptId;
     const response = await axios.post('https://api.yookassa.ru/v3/payments', {
         amount: { value: Number(amount).toFixed(2), currency: 'RUB' },
         confirmation: { type: 'redirect', return_url: returnUrl || siteLink() },
         capture: true,
         description,
-        metadata,
+        metadata: meta,
         receipt: {
             customer: { email },
             items: [{
@@ -1916,7 +1950,7 @@ async function createPayment(amount, description, email, metadata, returnUrl) {
         }
     }, {
         auth: { username: shopId, password: secretKey },
-        headers: { 'Idempotence-Key': `${Date.now()}-${Math.random()}` },
+        headers: { 'Idempotence-Key': payAttempt.keyFor(attemptId) },
         timeout: 30000
     });
     return response.data && response.data.confirmation && response.data.confirmation.confirmation_url;
@@ -1927,7 +1961,7 @@ async function sendStatus(token, peerId, account, groupId) {
     const model = catalog.getModel((await db.getCurrentModel(account)) || catalog.defaultModelKey('vk'), { audience: 'vk' });
     const empty = Number(balance) > 0 ? '' : '\n\nСейчас 0 кредитов. Нажмите «Пополнить» или откройте «Баланс» в кабинете. После оплаты они придут в этот чат.';
     await sendText(token, peerId,
-        `${communityTitle(groupId)}.\n\nБаланс: ${balance} кр.\nМодель: ${model ? model.name : 'текст'}.${empty}\n\n«Модели» — что генерировать. «Пополнить» — оплата в этот чат. «Кабинет» — история, баланс и помощь. «Шаблоны», «Справка» и «Рейтинг» — отдельные кнопки внизу.`
+        `${communityTitle(groupId)}.\n\nБаланс: ${balance} кр.\nМодель: ${model ? model.name : 'текст'}.${empty}\n\n«Модели» — что генерировать. «Пополнить» — оплата в этот чат. «Кабинет» — история, баланс и помощь. «Шаблоны» и «Справка» — отдельные кнопки внизу.${isBananaCommunity(groupId) ? '' : ' «Рейтинг» тоже.'}`
     );
 }
 
@@ -1938,9 +1972,12 @@ async function sendHelp(token, peerId, groupId) {
 
 async function openMenu(token, peerId, account, action, groupId) {
     if (action === 'hello' || action === 'balance') return sendStatus(token, peerId, account, groupId);
-    if (action === 'more') return sendText(token, peerId, 'Справка или рейтинг.', moreKeyboard());
+    if (action === 'more') return sendText(token, peerId, isBananaCommunity(groupId) ? 'Справка.' : 'Справка или рейтинг.', moreKeyboard(groupId));
     if (action === 'help') return sendHelp(token, peerId, groupId);
-    if (action === 'rate') return sendRating(token, peerId, account, groupId);
+    if (action === 'rate') {
+        if (isBananaCommunity(groupId)) return sendText(token, peerId, 'В бананаПапе нет рейтинга.', mainMenu(peerId, groupId));
+        return sendRating(token, peerId, account, groupId);
+    }
     if (action === 'models') {
         const board = JSON.parse(sectionKeyboard());
         if (board.buttons.length < 2) return sendText(token, peerId, 'Сейчас нет доступных моделей.');
@@ -2091,43 +2128,64 @@ async function completePhotos(token, incoming) {
     return urls.slice(0, 6);
 }
 
-function watchVideo(token, peerId, messageId, keyboard) {
+function watchVideo(token, peerId, messageId, keyboard, spec) {
     const id = Number(messageId);
-    if (!id) return () => {};
+    const stop = () => {};
+    if (!id) return stop;
     const started = Date.now();
-    let shown = videoWait.line(0);
+    const pace = spec ? require('./gen-jobs') : null;
+    function line(elapsed) {
+        if (!pace) return videoWait.line(elapsed);
+        return pace.chatProgressLine({
+            kind: spec.kind,
+            voice: !!spec.voice,
+            modelName: spec.modelName,
+            expectedMs: spec.expectedMs,
+            elapsedMs: elapsed
+        });
+    }
+    let shown = line(0);
     let cmid = 0;
     let stopped = false;
-    const timer = setInterval(async () => {
-        if (stopped) return;
-        const next = videoWait.line(Date.now() - started);
-        if (next === shown) return;
-        shown = next;
+    async function edit(message) {
         try {
             if (!cmid) {
                 const found = await call(token, 'messages.getById', { message_ids: String(id) });
                 const item = found && Array.isArray(found.items) ? found.items[0] : null;
                 cmid = Number(item && (item.conversation_message_id || item.cmid)) || 0;
             }
-            if (!cmid || stopped) return;
+            if (!cmid || !message) return;
             await call(token, 'messages.edit', {
                 peer_id: String(peerId),
                 cmid: String(cmid),
-                message: next,
+                message,
                 keyboard
             });
         } catch (error) {}
+    }
+    const timer = setInterval(async () => {
+        if (stopped) return;
+        const next = line(Date.now() - started);
+        if (next === shown) return;
+        shown = next;
+        await edit(next);
     }, 8000);
-    return () => {
+    const finish = async (message) => {
         stopped = true;
         clearInterval(timer);
+        if (message) await edit(message);
     };
+    finish.finish = finish;
+    return finish;
 }
 
 const WORKS_PLACE = '\u201e\u041c\u043e\u0438 \u0440\u0430\u0431\u043e\u0442\u044b\u201c';
 const BOTH_TRACKS_SENT = 'Готово! Обе композиции отправлены.';
 const READY_BOTH = '🎵 Ваши композиции готовы!\n\nПрослушать и скачать их можно в разделе ' + WORKS_PLACE + '.';
 const READY_ONE = '🎵 Ваше аудио готово! Его можно прослушать и скачать в разделе ' + WORKS_PLACE + '.';
+const MUSIC_BOTH = '🎵 Ваши композиции готовы! Прослушать и скачать их можно в разделе ' + WORKS_PLACE + '.';
+const MUSIC_ONE = '🎵 Ваша композиция готова! Прослушать и скачать её можно в разделе ' + WORKS_PLACE + '.';
+const VOICE_READY = '🎙️ Ваша озвучка готова! Прослушать и скачать её можно в разделе ' + WORKS_PLACE + '.';
 const READY_LEFT = 'Оставшиеся композиции можно прослушать и скачать в разделе ' + WORKS_PLACE + '.';
 const READY_VIDEO = '🎬 Ваше видео готово! Его можно посмотреть и скачать в разделе ' + WORKS_PLACE + '.';
 const READY_IMAGE = '🖼 Ваше изображение готово! Его можно посмотреть и скачать в разделе ' + WORKS_PLACE + '.';
@@ -2232,6 +2290,18 @@ function musicDeliveryText(result, sent, ids) {
     return NOWHERE + charge;
 }
 
+function voiceModel(modelKey) {
+    return modelKey === 'qwen3-tts' || modelKey === 'qwen3-tts-flash';
+}
+
+function audioCabinetText(result, modelKey) {
+    const ids = Array.isArray(result && result.saved) ? result.saved : [result && result.workId];
+    if (!keptCount(ids)) return NOWHERE;
+    if (voiceModel(modelKey)) return VOICE_READY;
+    if (keptCount(ids) >= 2) return MUSIC_BOTH;
+    return MUSIC_ONE;
+}
+
 function readyLine(type, count) {
     if (type === 'video') return READY_VIDEO;
     if (type === 'image') return READY_IMAGE;
@@ -2275,40 +2345,24 @@ function trackState(error) {
     return false;
 }
 
-async function deliverAudioTracks(token, peerId, result, groupId) {
-    const pieces = pieceList(result);
-    const deadline = trackDeadline(result);
-    const sent = [];
-    for (let i = 0; i < pieces.length; i += 1) {
-        if (sent[i] === true) continue;
-        try {
-            await sendMedia(token, peerId, pieces[i].buffer, 'audio', '', deadline);
-            sent[i] = true;
-        } catch (error) {
-            if (error && typeof error === 'object' && !error.stage) error.stage = 'отправка';
-            sent[i] = trackState(error);
-            noteTrack(i, error);
-        }
-    }
-    const ids = pieces.map(piece => piece.id);
-    const text = musicDeliveryText(result, sent, ids);
-    if (text && pieces.length > 1) {
-        const failed = sent.some(flag => flag !== true);
-        const owner = accountId(peerId);
-        const group = groupId || currentGroup();
-        const tracks = pieces.map((piece, index) => ({
-            id: sent[index] === true ? null : piece.id,
-            label: pieces.length > 1 ? ('Композиция ' + (index + 1)) : 'Скачать файл'
-        }));
-        const keyboard = !failed
-            ? ''
-            : keptCount(ids) > 0
-                ? fileFallbackKeyboard(owner, peerId, group, tracks)
-                : supportLockKeyboard(owner, group);
-        try { await sendText(token, peerId, text, keyboard || undefined); }
-        catch (error) { noteTrack(0, error); }
-    }
-    return sent;
+function audioKeyboard(account, peerId, groupId, ids) {
+    const saved = (Array.isArray(ids) ? ids : []).filter(workSaved);
+    if (!saved.length) return supportLockKeyboard(account, groupId);
+    const tracks = saved.map((id, index) => ({
+        id,
+        label: saved.length > 1 ? ('Скачать композицию №' + (index + 1)) : 'Скачать файл'
+    }));
+    return fileFallbackKeyboard(account, peerId, groupId, tracks);
+}
+
+async function deliverAudioTracks(token, peerId, result, groupId, modelKey) {
+    const ids = Array.isArray(result && result.saved) ? result.saved : [result && result.workId];
+    const kept = keptCount(ids);
+    const text = (kept ? audioCabinetText(result, modelKey) : NOWHERE) + chargeSuffix(result);
+    const owner = accountId(peerId);
+    const group = groupId || currentGroup();
+    await sendText(token, peerId, text, audioKeyboard(owner, peerId, group, ids));
+    return [];
 }
 
 async function runJob(token, peerId, account, job) {
@@ -2333,13 +2387,22 @@ async function runJob(token, peerId, account, job) {
             audioSeconds: job.audioSeconds || 0
         });
         const video = videoWait.isVideo(prepared.model);
-        const waiting = video
-            ? videoWait.line(0)
-            : prepared.model.kind === 'audio'
-                ? 'Собираю аудио. Готовый файл придёт в этот чат.'
+        const audio = prepared.model.kind === 'audio';
+        const pace = require('./gen-jobs');
+        const long = pace.isLongModel(prepared.model) || pace.isLongModel({ key: job.modelKey, kind: prepared.model.kind });
+        const progressSpec = long ? {
+            kind: video ? 'video' : 'audio',
+            voice: prepared.model.key === 'qwen3-tts',
+            modelName: prepared.model.name,
+            expectedMs: pace.expectedMs(video ? 'video' : 'audio', [])
+        } : null;
+        const waiting = progressSpec
+            ? pace.chatProgressLine(Object.assign({ elapsedMs: 0 }, progressSpec))
+            : audio
+                ? 'Собираю озвучку.'
                 : 'Делаю ответ…';
         const messageId = await sendText(token, peerId, waiting, payLockKeyboard());
-        if (video) stopVideo = watchVideo(token, peerId, messageId, payLockKeyboard());
+        if (progressSpec) stopVideo = watchVideo(token, peerId, messageId, payLockKeyboard(), progressSpec);
         const result = await gen.run({
             userId: account,
             prompt: job.prompt,
@@ -2371,18 +2434,27 @@ async function runJob(token, peerId, account, job) {
                     }
                 }
                 if (!sent) throw lastError || new Error('vk photo');
-            } else if (result.buffer && result.type === 'audio' && pieceList(result).length > 1) {
-                await deliverAudioTracks(token, peerId, result, job.groupId);
-            } else if (result.buffer && (result.type === 'video' || result.type === 'audio')) {
+            } else if (result.type === 'audio') {
+                await deliverAudioTracks(token, peerId, result, job.groupId, job.modelKey);
+            } else if (result.buffer && result.type === 'video') {
                 const files = [result.buffer].concat(result.extra || []).filter(Boolean);
                 for (let i = 0; i < files.length; i++) {
-                    await sendMedia(token, peerId, files[i], result.type, i === 0 ? done : '');
+                    await sendMedia(token, peerId, files[i], 'video', i === 0 ? done : '');
                 }
             } else {
                 const answer = String(result.text || 'Готово').slice(0, 3200);
                 await sendText(token, peerId, `${answer}\n\n${done}`);
             }
+            if (typeof stopVideo.finish === 'function') await stopVideo.finish('Готово.');
         } catch (sendError) {
+            stopVideo();
+            if (result && result.type === 'audio') {
+                const savedAudio = confirmedSaves(result);
+                const whereAudio = savedAudio ? audioCabinetText(result, job.modelKey) : NOWHERE;
+                const audioKeys = audioKeyboard(account, peerId, job.groupId, Array.isArray(result.saved) ? result.saved : [result.workId]);
+                await sendText(token, peerId, whereAudio + chargeSuffix(result), audioKeys);
+                return;
+            }
             const saved = confirmedSaves(result);
             const unknown = sendError && sendError.stage === 'messages.send' && !sendError.notStarted && !knownVkCode(sendError);
             const where = saved
@@ -2454,7 +2526,7 @@ async function holdPayment(token, peerId, account, text, action, groupId) {
     if (pending.code) {
         const deal = await promo.take(pending.code, key, pkg.id);
         if (!deal.ok) {
-            pendingPay.set(key, { stage: 'email', pkgId: pkg.id, groupId: String(pending.groupId || groupId || '').replace(/\D/g, '') });
+            pendingPay.set(key, { stage: 'email', pkgId: pkg.id, groupId: String(pending.groupId || groupId || '').replace(/\D/g, ''), attemptId: pending.attemptId, paySig: pending.paySig });
             await sendText(token, peerId, waitLine('Пополнить', deal.error), payLockKeyboard());
             return true;
         }
@@ -2468,7 +2540,7 @@ async function holdPayment(token, peerId, account, text, action, groupId) {
             amount,
             `Покупка ${pkg.title}`,
             email,
-            { userId: key, credits: String(pkg.credits), vkGroup: home, promo: promoId ? String(promoId) : '' },
+            { userId: key, credits: String(pkg.credits), vkGroup: home, promo: promoId ? String(promoId) : '', attemptId: payIntent(pending, amount, email) },
             chatReturnUrl(home)
         );
     } catch (e) {
@@ -2764,7 +2836,7 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         const pkg = catalog.getPackage(payload && payload.p);
         if (!pkg) return sendText(token, peerId, 'Пакет недоступен.');
         pendingMove.delete(String(account));
-        pendingPay.set(String(account), { stage: 'email', pkgId: pkg.id, groupId: String(groupId || '').replace(/\D/g, '') });
+        pendingPay.set(String(account), { stage: 'email', pkgId: pkg.id, groupId: String(groupId || '').replace(/\D/g, ''), attemptId: crypto.randomUUID() });
         return sendText(
             token,
             peerId,
@@ -3017,6 +3089,7 @@ function shopKeyboard(items) {
 }
 
 async function sealPreviousMonth(groupId) {
+    if (isBananaCommunity(groupId)) return null;
     const range = activity.previousMonth(new Date());
     const rows = await attachFaces((await monthActivity(groupId, range, 200)).rows);
     return shop.closeMonth(groupId, range, rows);
@@ -3065,6 +3138,12 @@ async function sendHonor(token, peerId, groupId) {
 
 async function holdShop(token, peerId, account, text, action, payload, groupId) {
     const key = String(account);
+    const shopAction = action === 'shop' || action === 'honor' || action === 'shop_buy' || action === 'promo' || action === 'promo_pkg' || action === 'promo_buy' || action === 'shop_credit';
+    if (isBananaCommunity(groupId) && (shopAction || pendingShop.has(key))) {
+        pendingShop.delete(key);
+        await sendText(token, peerId, 'В бананаПапе нет магазина, рейтинга и учеников. Промокод для оплаты пакета по-прежнему пишется при пополнении.', mainMenu(peerId, groupId));
+        return true;
+    }
     if (action === 'shop') {
         pendingShop.delete(key);
         await sendShop(token, peerId, account, groupId);
@@ -3774,6 +3853,7 @@ async function handleCommunityWall(token, update, groupId) {
         console.log(`ВК ${groupId}: комментарий пришёл, но разобрать его не удалось (${reason}).`);
     }
     if (!comment || comment.text.startsWith('Навигация по урокам')) return;
+    if (isBananaCommunity(groupId)) return;
     if (lesson.isClub(groupId)) {
         const pin = await lessonPin(groupId);
         if (pin && String(comment.postId) === String(pin.postId)) {
@@ -3810,6 +3890,7 @@ async function publishWeeklyRatings(now) {
     const prev = activity.previousMonth(moment);
     const day = prev.start.toISOString().slice(0, 10);
     for (const item of communityList()) {
+        if (isBananaCommunity(item.id)) continue;
         const key = `vk_month_${item.id}_${day}`;
         if (wallDone.has(key)) continue;
         try {
@@ -3869,6 +3950,7 @@ async function templateCoverFile(image) {
 
 async function publishPrize(groupId, range, winners) {
     const id = String(groupId || '').replace(/\D/g, '');
+    if (isBananaCommunity(id)) return false;
     const item = communityList().find(entry => entry.id === id);
     const list = (Array.isArray(winners) ? winners : []).filter(row => row && row.name).slice(0, 3);
     if (!item || !item.token || !list.length || !range || !(range.start instanceof Date)) return false;
@@ -4125,7 +4207,8 @@ async function sendSavedLink(accountIdValue, workId, mime, groupId) {
     const id = Number(accountIdValue);
     const kind = String(mime || '');
     if (!Number.isInteger(id) || id >= 0 || !workSaved(workId)) return false;
-    if (!kind.startsWith('audio/') && !kind.startsWith('video/')) return false;
+    if (kind.startsWith('audio/')) return false;
+    if (!kind.startsWith('video/')) return false;
     const peerId = -id;
     const home = await noticeGroup(id, groupId);
     const targets = communitiesForNotice(communityList(), home);
@@ -4147,6 +4230,7 @@ async function sendSavedLink(accountIdValue, workId, mime, groupId) {
 async function sendToUser(accountIdValue, buffer, mime, caption, groupId, budgetMs) {
     const id = Number(accountIdValue);
     if (!Number.isInteger(id) || id >= 0 || !buffer) return false;
+    if (String(mime || '').startsWith('audio/')) return false;
     const peerId = -id;
     const home = await noticeGroup(id, groupId);
     const targets = communitiesForNotice(communityList(), home);
@@ -4158,8 +4242,6 @@ async function sendToUser(accountIdValue, buffer, mime, caption, groupId, budget
                 await sendImage(item.token, peerId, buffer, caption || 'Файл из кабинета.');
             } else if (kind.startsWith('video/')) {
                 await sendMedia(item.token, peerId, buffer, 'video', caption || 'Видео из кабинета.', deadline);
-            } else if (kind.startsWith('audio/')) {
-                await sendMedia(item.token, peerId, buffer, 'audio', caption || 'Аудио из кабинета.', deadline);
             } else {
                 await sendText(item.token, peerId, caption || 'Файл готов в кабинете.', mainMenu(peerId, item.id));
             }
@@ -4330,6 +4412,7 @@ function communitiesFromEnv() {
     }
     add(process.env.VK_GROUP_ID, process.env.VK_GROUP_TOKEN);
     add(process.env.VK_GROUP_ID_2, process.env.VK_GROUP_TOKEN_2);
+    add(process.env.VK_GROUP_ID_3, process.env.VK_GROUP_TOKEN_3);
     return out;
 }
 
@@ -4350,6 +4433,7 @@ async function communityFromToken(token, fallbackId) {
 function adminHomes() {
     const configuredHome = String(process.env.VK_GROUP_ID || '').replace(/\D/g, '');
     const configuredClub = String(process.env.VK_GROUP_ID_2 || '').replace(/\D/g, '');
+    const bananaId = String(process.env.VK_GROUP_ID_3 || '').replace(/\D/g, '');
     const linesId = configuredHome && configuredHome !== '214554778' ? configuredHome : '230706467';
     let clubId = configuredClub && configuredClub !== linesId ? configuredClub : '214554778';
     if (clubId === linesId) clubId = '214554778';
@@ -4358,6 +4442,8 @@ function adminHomes() {
         { id: linesId, title: 'Точки и Линии' },
         { id: clubId, title: 'НейроЯга' }
     ];
+    if (bananaId && bananaId !== linesId && bananaId !== clubId) homes.push({ id: bananaId, title: 'бананаПапа' });
+    else if (!bananaId && linesId !== '233239057' && clubId !== '233239057') homes.push({ id: '233239057', title: 'бананаПапа' });
     const seen = new Set();
     return homes.filter(home => {
         if (!home.id || seen.has(home.id)) return false;
@@ -4406,7 +4492,7 @@ async function startVk() {
         ensureLessonPin(item.token, item.id).catch(() => {
             console.error(`ВК ${item.id}: закреп уроков не подготовлен.`);
         });
-        ensureCommunityWidget(item.id).catch(() => {});
+        if (!isBananaCommunity(item.id)) ensureCommunityWidget(item.id).catch(() => {});
     }
 }
 
@@ -4416,7 +4502,7 @@ function widgetSettingKey(groupId) {
 
 async function ensureCommunityWidget(groupId) {
     const id = String(groupId || '').replace(/\D/g, '');
-    if (!id) return;
+    if (!id || isBananaCommunity(id)) return;
     try {
         const widget = require('./vk-widget');
         const saved = await db.getSettings([widgetSettingKey(id)]);
@@ -4443,5 +4529,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, isBananaCommunity, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };

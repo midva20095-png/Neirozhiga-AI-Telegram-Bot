@@ -108,7 +108,7 @@ async function prepare({ userId, modelKey, hasImage, hasText, charge, strict, du
 }
 
 // Выполняет генерацию: держит замок, списывает кредиты и фиксирует статистику.
-async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt }) {
+async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt, tune }) {
     const id = String(userId);
     if (busy.has(id)) throw new GenError('Дождитесь завершения предыдущей генерации', 'busy');
     busy.add(id);
@@ -126,6 +126,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
         const why = reason || `Генерация · ${model.name}`;
         if (model.key === 'suno') siteInput.assertSunoText(prompt, siteInput.sunoMode(quality));
         if (model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash') siteInput.assertVoiceText(prompt, model.key);
+        const cleanTune = siteInput.assertTune(model.key, quality, tune, prompt);
         let balance = null;
         let chargeId = null;
         if (cost > 0) {
@@ -152,6 +153,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
                 aspectRatio,
                 duration,
                 quality,
+                tune: cleanTune,
                 audioBuffer: audioBuffer || null,
                 audioMime: audioMime || 'audio/ogg',
                 spec: model
@@ -234,7 +236,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
 }
 
 // Удобная обёртка для веба: data: URL вместо бинарника.
-async function generateForWeb({ userId, prompt, modelKey, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, strict, workLabel, templateId, audience, groupId, exactPrompt }) {
+async function generateForWeb({ userId, prompt, modelKey, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, strict, workLabel, templateId, audience, groupId, exactPrompt, tune }) {
     const many = Array.isArray(fileBuffers) && fileBuffers.length > 1;
     const { model, plugin } = await prepare({
         userId,
@@ -254,7 +256,7 @@ async function generateForWeb({ userId, prompt, modelKey, fileBuffer, fileBuffer
         fileBuffers: many ? fileBuffers : undefined,
         mimeType, mimeTypes, aspectRatio, duration, quality,
         audioBuffer, audioMime, audioSeconds,
-        charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt
+        charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt, tune
     });
     if (workLabel && out.type === 'image') out.text = 'Изображение готово';
     else if (workLabel && out.type === 'video') out.text = 'Видео готово';

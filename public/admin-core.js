@@ -6,6 +6,12 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   const TAB_LABEL = {
     stats: 'Статистика',
+    desk: 'Аналитика',
+    auditdesk: 'Аудит',
+    business: 'Сравнение',
+    financeDesk: 'Финансы',
+    links: 'Подключения',
+    backup: 'Копии',
     users: 'Клиенты',
     ban: 'ЧС',
     tickets: 'Поддержка',
@@ -14,31 +20,54 @@
     models: 'Модели',
     packages: 'Пакеты',
     journal: 'Журнал',
+    database: 'База данных',
     genfail: 'Сбои генерации',
     settings: 'Настройки',
     assist: 'Кафедра',
-    home: 'Обзор',
+    home: 'Главная',
     rate: 'Рейтинг',
     shop: 'Магазин',
     donut: 'Донат'
   };
-  const TG_GROUPS = [
-    ['Обзор', ['stats']],
-    ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
-    ['Каталог', ['tpl', 'models', 'packages']],
-    ['Система', ['journal', 'settings', 'genfail']]
+  const SYSTEM = ['genfail', 'journal', 'database', 'links', 'backup', 'settings'];
+  const AI_GROUPS = [
+    ['Обзор и аналитика', ['stats', 'desk', 'auditdesk', 'business']],
+    ['Клиенты', ['users', 'ban']],
+    ['Финансы', ['financeDesk', 'packages']],
+    ['Нейросети', ['models', 'tpl']],
+    ['Коммуникации', ['tickets', 'broadcast']],
+    ['Система', SYSTEM]
+  ];
+  const ALL_GROUPS = [
+    ['Обзор и аналитика', ['desk', 'business', 'auditdesk', 'stats']],
+    ['Система', SYSTEM]
   ];
   const VK_GROUPS = [
-    ['Обзор', ['stats']],
-    ['Клиенты', ['users', 'ban', 'tickets', 'broadcast']],
-    ['Каталог', ['tpl', 'models', 'packages']],
-    ['Кафедра', ['assist']],
-    ['Система', ['journal', 'settings', 'genfail']]
+    ['Обзор и аналитика', ['stats', 'desk', 'auditdesk', 'business']],
+    ['Клиенты', ['users', 'ban']],
+    ['Финансы', ['financeDesk', 'packages']],
+    ['Нейросети', ['models', 'tpl']],
+    ['Коммуникации', ['tickets', 'broadcast']],
+    ['Сообщество', ['assist']],
+    ['Система', SYSTEM]
   ];
   const HOME_GROUPS = [
-    ['Обзор', ['home']],
+    ['Обзор и аналитика', ['home', 'stats', 'desk', 'auditdesk', 'business']],
+    ['Клиенты', ['users', 'ban']],
+    ['Финансы', ['financeDesk', 'packages']],
+    ['Нейросети', ['models', 'tpl']],
+    ['Коммуникации', ['tickets', 'broadcast']],
     ['Сообщество', ['rate', 'shop', 'donut', 'assist']],
-    ['Клиенты', ['users', 'ban', 'tickets']]
+    ['Система', SYSTEM]
+  ];
+  const BANANA_ID = '233239057';
+  const BANANA_GROUPS = [
+    ['Обзор и аналитика', ['home', 'stats', 'desk', 'auditdesk', 'business']],
+    ['Клиенты', ['users', 'ban']],
+    ['Финансы', ['financeDesk', 'packages']],
+    ['Нейросети', ['models', 'tpl']],
+    ['Коммуникации', ['tickets', 'broadcast']],
+    ['Система', SYSTEM]
   ];
 
   function esc(value) {
@@ -62,9 +91,11 @@
   }
 
   function groupsFor(place, home) {
+    if (place === 'all') return copyGroups(ALL_GROUPS);
+    if (place === 'vk' && String(home || '') === BANANA_ID) return copyGroups(BANANA_GROUPS);
     if (place === 'vk' && /^\d+$/.test(String(home || ''))) return copyGroups(HOME_GROUPS);
     if (place === 'vk') return copyGroups(VK_GROUPS);
-    return copyGroups(TG_GROUPS);
+    return copyGroups(AI_GROUPS);
   }
 
   function tabsFor(place, home) {

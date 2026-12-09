@@ -22,6 +22,11 @@ test('вкладка и место восстанавливаются из се�
   const shared = core.restorePlace({ tokenOk: true, place: 'vk', home: 'shared', hash: '#assist' });
   assert.equal(shared.mode, 'cabinet');
   assert.equal(shared.tab, 'assist');
+  const banana = core.restorePlace({ tokenOk: true, place: 'vk', home: '233239057', homes: [{ id: '233239057' }], hash: '#donut' });
+  assert.equal(banana.mode, 'cabinet');
+  assert.equal(banana.tab, 'home');
+  const bananaUsers = core.restorePlace({ tokenOk: true, place: 'vk', home: '233239057', homes: [{ id: '233239057' }], hash: '#users' });
+  assert.equal(bananaUsers.tab, 'users');
   const home = core.restorePlace({ tokenOk: true, place: 'vk', home: '15', homes: [{ id: 15 }], hash: '#shop' });
   assert.equal(home.mode, 'cabinet');
   assert.equal(home.home, '15');

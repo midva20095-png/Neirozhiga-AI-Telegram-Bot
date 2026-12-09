@@ -22,30 +22,35 @@ const db = require('./db');
             message TEXT NOT NULL,
             created_at TIMESTAMP DEFAULT NOW()
         )`);
-        await pool.query("INSERT INTO journal (kind, message, created_at) VALUES ('sys', 'старая', NOW() - INTERVAL '91 days')");
-        await pool.query("INSERT INTO journal (kind, message) SELECT 'pay', 'оплата ' || g FROM generate_series(1, 201) g");
+        await pool.query("INSERT INTO journal (kind, message, created_at) VALUES ('sys', 'старая', NOW() - INTERVAL '8 days')");
+        await pool.query("INSERT INTO journal (kind, message, created_at) VALUES ('sys', 'неделя', NOW() - INTERVAL '6 days')");
+        await db.note('sys', 'свежая');
+        const week = await pool.query("SELECT message FROM journal ORDER BY id");
+        assert.deepEqual(week.rows.map(row => row.message), ['неделя', 'свежая']);
+        await pool.query('DELETE FROM journal');
+        await pool.query("INSERT INTO journal (kind, message) SELECT 'pay', 'оплата ' || g FROM generate_series(1, $1) g", [db.JOURNAL_MAX + 1]);
         await db.note('gen', 'сбой модели');
         const left = await pool.query('SELECT COUNT(*)::int AS n FROM journal');
-        assert.equal(left.rows[0].n, 200);
+        assert.equal(left.rows[0].n, db.JOURNAL_MAX);
         const old = await pool.query("SELECT id FROM journal WHERE message = 'старая'");
         assert.equal(old.rowCount, 0);
         const gen = await db.listJournal(20, { kind: 'gen', q: 'модели' });
         assert.deepEqual(gen.map(item => item.message), ['сбой модели']);
-        const pay = await db.listJournal(10, { q: 'оплата 201' });
+        const pay = await db.listJournal(10, { q: 'оплата ' + db.JOURNAL_MAX });
         assert.equal(pay.length, 1);
         const top = await db.listJournal(1);
         const older = await db.listJournal(5, { before: top[0].id });
         assert.ok(older.every(item => Number(item.id) < Number(top[0].id)));
 
         const beforeRace = await pool.query('SELECT COUNT(*)::int AS n FROM journal');
-        assert.equal(beforeRace.rows[0].n, 200);
+        assert.equal(beforeRace.rows[0].n, db.JOURNAL_MAX);
         const raced = await Promise.race([
             Promise.all(Array.from({ length: 40 }, (_, index) => db.note(index % 2 ? 'admin' : 'sys', 'гонка ' + index))),
             new Promise((_, reject) => setTimeout(() => reject(new Error('дедлок или зависание журнала')), 15000))
         ]);
         assert.equal(raced.length, 40);
         const afterRace = await pool.query('SELECT COUNT(*)::int AS n FROM journal');
-        assert.equal(afterRace.rows[0].n, 200);
+        assert.equal(afterRace.rows[0].n, db.JOURNAL_MAX);
         const fresh = await pool.query("SELECT id, kind, message FROM journal WHERE message LIKE 'гонка %' ORDER BY id");
         assert.equal(fresh.rowCount, 40);
         fresh.rows.forEach((row, index) => {
@@ -80,7 +85,7 @@ const db = require('./db');
         const kept = await pool.query("SELECT id FROM journal WHERE message = 'не должна сохраниться'");
         assert.equal(kept.rowCount, 0);
         const still = await pool.query('SELECT COUNT(*)::int AS n FROM journal');
-        assert.equal(still.rows[0].n, 200);
+        assert.equal(still.rows[0].n, db.JOURNAL_MAX);
         await pool.query('DROP TRIGGER fail_journal_delete ON journal');
 
         const secret = 'super-secret-password';
