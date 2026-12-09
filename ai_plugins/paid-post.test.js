@@ -76,6 +76,7 @@ test('обёртки не ставят перехватчики, неизвес�
     assert.equal(bratukha.includes('axiosRetry'), false);
     assert.equal(kie.includes('axiosRetry'), false);
     assert.match(bratukha, /\$\{BRATUKHA_API_URL\}\/operations`, \{ tool, input \}, \{[\s\S]*?maxRedirects: 0/);
+    assert.match(bratukha, /\$\{BRATUKHA_API_URL\}\/operations`, payload, \{[\s\S]*?maxRedirects: 0/);
     assert.match(kie, /async function postJson[\s\S]*?maxRedirects: 0/);
     assert.match(kie, /validateStatus: \(\) => true/);
     assert.match(generate, /settleProviderFailure\(chargeId\)/);

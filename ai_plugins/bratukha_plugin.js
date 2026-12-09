@@ -402,6 +402,7 @@ async function processRequest(context) {
                 'Content-Type': 'application/json'
             },
             timeout: 30_000,
+            maxRedirects: 0
         });
     } catch (err) {
         if (err.response) {
