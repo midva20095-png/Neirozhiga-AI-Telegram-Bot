@@ -1,3 +1,4 @@
+require('./test-secrets');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -205,6 +206,49 @@ test('пустой file документа не уходит в docs.save, ви�
         axios.post = axiosPost;
         console.log = originalLog;
         await close(server);
+    }
+});
+
+test('неизвестная структура и длинные поля не считаются подтверждённой загрузкой', async () => {
+    const axiosPost = axios.post;
+    let saves = 0;
+    axios.post = async (url) => {
+        const href = String(url);
+        if (href.includes('api.vk.com')) {
+            if (href.includes('docs.getMessagesUploadServer')) {
+                return { data: { response: { upload_url: 'http://upload.example/file?sig=secret-query' } } };
+            }
+            if (href.includes('docs.save')) {
+                saves += 1;
+                return { data: { response: { doc: { id: 1, owner_id: 1 } } } };
+            }
+        }
+        return {
+            status: 200,
+            headers: {
+                'content-type': 'application/json; charset=utf-8; url=https://signed.example/secret-token?sig=secret-query',
+                allow: 'GET, TRACE, https://signed.example/secret-token'
+            },
+            data: { unexpected: true, error_text: 'https://signed.example/secret-token' },
+            request: { _redirectable: { _redirectCount: 0, _options: { method: 'POST' }, _currentUrl: 'https://signed.example/secret-token?sig=secret-query' } }
+        };
+    };
+    try {
+        await assert.rejects(() => vk.sendDoc('community-token', 42, sample, '', 'Аудио.mp3'), error => {
+            assert.equal(error.uploadAnswer, true);
+            assert.equal(saves, 0);
+            const line = vk.formatFacts(error.uploadFacts);
+            assert.equal(line.includes('secret-token'), false);
+            assert.equal(line.includes('sig='), false);
+            assert.equal(line.includes('error_text'), false);
+            assert.equal(line.includes('TRACE'), false);
+            assert.equal(line.includes('url='), false);
+            assert.match(line, /content-type application\/json/);
+            assert.match(line, /file нет/);
+            return true;
+        });
+    } finally {
+        axios.post = axiosPost;
     }
 });
 
