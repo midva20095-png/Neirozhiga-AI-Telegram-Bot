@@ -171,7 +171,7 @@ test('автоотправка уходит один раз и не повтор
         const pressed = await works.takeWorkSend('-230706467', 9, async () => ({ bytes: Buffer.from('video'), mime: 'video/mp4' }), async () => {
             calls.push({ userId: 'pressed' });
             return { ok: true };
-        });
+        }, null, { platform: 'vk', community: '214554778', peer: '-230706467' });
         assert.equal(pressed.body.already, true);
         assert.equal(calls.length, 1);
         assert.equal(calls[0].group, '214554778');
@@ -254,21 +254,28 @@ test('переменная VK_AUTO_SEND со значением off отключ
     }
 });
 
-test('реестр помнит успех 30 минут и не держит больше 500 записей', async () => {
+test('реестр помнит успех 30 минут и не вытесняет его ради лимита 500', async () => {
     works.clearWorkSendJobs();
     let now = 1000;
     const clock = () => now;
     const loader = async () => ({ bytes: Buffer.from('file'), mime: 'image/png' });
-    for (let i = 0; i < 501; i += 1) {
+    for (let i = 0; i < 500; i += 1) {
         await works.takeWorkSend('user', i, loader, () => ({ ok: true }), clock);
         now += 1;
     }
+    let blockedCalls = 0;
+    const blocked = await works.takeWorkSend('user', 500, loader, () => {
+        blockedCalls += 1;
+        return { ok: true };
+    }, clock);
+    assert.equal(blocked.status, 502);
+    assert.equal(blocked.body.code, 'vk_send_busy');
+    assert.equal(blockedCalls, 0);
     const kept = await works.takeWorkSend('user', 0, loader, () => ({ ok: true }), clock);
-    assert.equal(kept.body.already, undefined);
-    const recent = await works.takeWorkSend('user', 500, loader, () => ({ ok: true }), clock);
-    assert.equal(recent.body.already, true);
+    assert.equal(kept.body.already, true);
     now += 30 * 60 * 1000;
     const expired = await works.takeWorkSend('user', 500, loader, () => ({ ok: true }), clock);
+    assert.equal(expired.body.ok, true);
     assert.equal(expired.body.already, undefined);
     works.clearWorkSendJobs();
 });
@@ -326,4 +333,108 @@ test('автоотправка из onDone не роняет задачу и н�
         works.clearWorkSendJobs();
         jobs.resetJobs();
     }
+});
+
+test('активная отправка не вытесняется лимитом 500, неизвестный исход держится час', async () => {
+    works.clearWorkSendJobs();
+    let now = 5000;
+    const clock = () => now;
+    const loader = async () => ({ bytes: Buffer.from('file'), mime: 'image/png' });
+    let release;
+    let liveCalls = 0;
+    const live = works.takeWorkSend('user', 'live', loader, () => {
+        liveCalls += 1;
+        return new Promise(resolve => { release = resolve; });
+    }, clock);
+    await new Promise(resolve => setImmediate(resolve));
+    for (let i = 0; i < 499; i += 1) {
+        await works.takeWorkSend('user', i, loader, () => ({ ok: true }), clock);
+        now += 1;
+    }
+    let extraCalls = 0;
+    const blocked = await works.takeWorkSend('user', 'extra', loader, () => {
+        extraCalls += 1;
+        return { ok: true };
+    }, clock);
+    assert.equal(blocked.body.code, 'vk_send_busy');
+    assert.equal(extraCalls, 0);
+    const joined = works.takeWorkSend('user', 'live', loader, () => {
+        liveCalls += 1;
+        return { ok: true };
+    }, clock);
+    release({ ok: true });
+    const [first, second] = await Promise.all([live, joined]);
+    assert.equal(liveCalls, 1);
+    assert.equal(first.body.ok, true);
+    assert.equal(second.body.ok, true);
+    works.clearWorkSendJobs();
+
+    let unknownCalls = 0;
+    const unknown = await works.takeWorkSend('user', 'lost', loader, () => {
+        unknownCalls += 1;
+        return { ok: false, code: 'vk_send_unknown', error: works.VK_SEND_UNKNOWN };
+    }, clock);
+    assert.equal(unknown.status, 502);
+    assert.equal(unknown.body.code, 'vk_send_unknown');
+    now += 30 * 60 * 1000;
+    const held = await works.takeWorkSend('user', 'lost', loader, () => {
+        unknownCalls += 1;
+        return { ok: true };
+    }, clock);
+    assert.equal(held.body.held, true);
+    assert.equal(unknownCalls, 1);
+    now += 30 * 60 * 1000;
+    const later = await works.takeWorkSend('user', 'lost', loader, () => {
+        unknownCalls += 1;
+        return { ok: true };
+    }, clock);
+    assert.equal(later.body.ok, true);
+    assert.equal(later.body.held, undefined);
+    assert.equal(unknownCalls, 2);
+
+    let refusedCalls = 0;
+    await works.takeWorkSend('user', 'no', loader, () => {
+        refusedCalls += 1;
+        return { ok: false, code: 'vk_file_rejected', error: works.VK_FILE_REJECTED };
+    }, clock);
+    await works.takeWorkSend('user', 'no', loader, () => {
+        refusedCalls += 1;
+        return { ok: true };
+    }, clock);
+    assert.equal(refusedCalls, 2);
+    works.clearWorkSendJobs();
+});
+
+test('пустой результат не считается доставкой и не повторяется сразу', async () => {
+    works.clearWorkSendJobs();
+    const loader = async () => ({ bytes: Buffer.from('a'), mime: 'image/png' });
+    const first = await works.takeWorkSend('user', 7, loader, () => undefined);
+    assert.equal(first.status, 502);
+    assert.equal(first.body.code, 'vk_send_unknown');
+    let calls = 0;
+    const second = await works.takeWorkSend('user', 7, loader, () => {
+        calls += 1;
+        return { ok: true };
+    });
+    assert.equal(calls, 0);
+    assert.equal(second.body.held, true);
+    works.clearWorkSendJobs();
+});
+
+test('разные сообщества не делят одну запись, одно сообщество делит', async () => {
+    works.clearWorkSendJobs();
+    const loader = async () => ({ bytes: Buffer.from('a'), mime: 'audio/mpeg' });
+    const first = await works.takeWorkSend('owner', 4, loader, () => ({ ok: true }), null, {
+        platform: 'vk', community: '214554778', peer: 'owner'
+    });
+    const other = await works.takeWorkSend('owner', 4, loader, () => ({ ok: true }), null, {
+        platform: 'vk', community: '230706467', peer: 'owner'
+    });
+    const same = await works.takeWorkSend('owner', 4, loader, () => ({ ok: true }), null, {
+        platform: 'vk', community: '214554778', peer: 'owner'
+    });
+    assert.equal(first.body.ok, true);
+    assert.equal(other.body.already, undefined);
+    assert.equal(same.body.already, true);
+    works.clearWorkSendJobs();
 });

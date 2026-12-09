@@ -227,6 +227,7 @@ function fillWorkRange(res, bytes, header) {
 
 const workSendJobs = new Map();
 const WORK_SEND_KEEP_MS = 30 * 60 * 1000;
+const WORK_SEND_UNKNOWN_MS = 60 * 60 * 1000;
 const WORK_SEND_MAX = 500;
 const VK_FILE_REJECTED = 'Не удалось отправить файл в чат. Вы можете скачать его здесь или попробовать позже.';
 const VK_SEND_UNKNOWN = 'Отправку в чат подтвердить не удалось. Файл можно скачать здесь.';
@@ -235,16 +236,26 @@ function vkAutoSendOn() {
     return process.env.VK_AUTO_SEND !== 'off';
 }
 
+function workSendHeld(job, at) {
+    if (!job || job.promise) return true;
+    if (job.state === 'unknown') return at - job.at < WORK_SEND_UNKNOWN_MS;
+    if (job.state === 'confirmed' || job.okAt) return !!(job.okAt && at - job.okAt < WORK_SEND_KEEP_MS);
+    return false;
+}
+
+function workSendKey(userId, workId, scope) {
+    const pack = scope || {};
+    if (!pack.platform && !pack.community && !pack.group && !pack.peer) return String(userId) + ':' + String(workId);
+    const community = pack.community || pack.group || '';
+    const peer = pack.peer || userId;
+    return [String(userId), String(pack.platform || ''), String(community), String(peer), String(workId)].join(':');
+}
+
 function clearWorkSends(now) {
     const at = Number(now) || Date.now();
     for (const [key, job] of workSendJobs) {
-        if (job && job.promise) continue;
-        if (!job || !job.okAt || at - job.okAt >= WORK_SEND_KEEP_MS) workSendJobs.delete(key);
-    }
-    while (workSendJobs.size > WORK_SEND_MAX) {
-        const oldest = workSendJobs.keys().next().value;
-        if (oldest == null) break;
-        workSendJobs.delete(oldest);
+        if (workSendHeld(job, at)) continue;
+        workSendJobs.delete(key);
     }
 }
 
@@ -252,36 +263,61 @@ function clearWorkSendJobs() {
     workSendJobs.clear();
 }
 
-async function sendWorkOnce(userId, workId, runner, now) {
+function workSendState(result) {
+    if (result && result.ok === true && result.code !== 'vk_send_unknown') return 'confirmed';
+    if (result && result.code === 'vk_send_unknown') return 'unknown';
+    if (result && result.ok === false) return 'refused';
+    return 'unknown';
+}
+
+async function sendWorkOnce(userId, workId, runner, now, scope) {
     const clock = typeof now === 'function' ? now : () => (now == null ? Date.now() : Number(now));
     const at = clock();
     clearWorkSends(at);
-    const key = String(userId) + ':' + String(workId);
+    const key = workSendKey(userId, workId, scope);
     const job = workSendJobs.get(key);
+    if (!job && workSendJobs.size >= WORK_SEND_MAX) {
+        return { ok: false, code: 'vk_send_busy', error: VK_SEND_UNKNOWN };
+    }
     if (job && job.promise) return job.promise;
+    if (job && job.state === 'unknown' && at - job.at < WORK_SEND_UNKNOWN_MS) {
+        return { ok: false, code: 'vk_send_unknown', error: job.error || VK_SEND_UNKNOWN, held: true };
+    }
     if (job && job.okAt && at - job.okAt < WORK_SEND_KEEP_MS) return { ok: true, already: true };
     let promise;
     promise = Promise.resolve().then(() => runner()).then((result) => {
-        if (result && result.ok === false) {
-            const current = workSendJobs.get(key);
+        const current = workSendJobs.get(key);
+        const state = workSendState(result);
+        if (state === 'unknown') {
+            const held = {
+                ok: false,
+                code: 'vk_send_unknown',
+                error: result && result.error ? result.error : VK_SEND_UNKNOWN
+            };
+            if (current && current.promise === promise) {
+                workSendJobs.set(key, { state: 'unknown', at: clock(), error: held.error });
+            }
+            return result && result.code === 'vk_send_unknown' ? result : held;
+        }
+        if (state === 'refused') {
             if (current && current.promise === promise) workSendJobs.delete(key);
             return result;
         }
-        workSendJobs.set(key, { okAt: clock() });
+        workSendJobs.set(key, { state: 'confirmed', okAt: clock() });
         return result && result.ok ? result : { ok: true };
     }).catch((error) => {
         const current = workSendJobs.get(key);
         if (current && current.promise === promise) workSendJobs.delete(key);
         throw error;
     });
-    workSendJobs.set(key, { promise });
+    workSendJobs.set(key, { promise, state: 'running' });
     return promise;
 }
 
-async function takeWorkSend(userId, workId, loader, runner, now) {
+async function takeWorkSend(userId, workId, loader, runner, now, scope) {
     const row = await loader(userId, workId);
     if (!row || !row.bytes) return { status: 404, body: { error: 'Файл не найден' } };
-    const body = await sendWorkOnce(userId, workId, () => runner(row), now);
+    const body = await sendWorkOnce(userId, workId, () => runner(row), now, scope);
     if (body && body.ok === false) return { status: 502, body };
     return { status: 200, body };
 }
@@ -310,7 +346,8 @@ async function sendWorkToChatOnce(userId, workId, opts) {
         workId,
         (owner, target) => db.getWork(owner, target),
         (row) => deliverSavedWork({ userId, body: { group: options.group } }, row, null, options.budgetMs),
-        options.now
+        options.now,
+        { platform: 'vk', community: options.group || '', peer: String(userId) }
     );
     if (outcome.status !== 200) return { ok: false, code: outcome.body && outcome.body.code, error: outcome.body && outcome.body.error };
     return outcome.body;
@@ -1336,7 +1373,9 @@ function startWebApp(options) {
                 req.userId,
                 req.params.id,
                 (userId, id) => db.getWork(userId, id),
-                (row) => deliverSavedWork(req, row, app.locals.bot)
+                (row) => deliverSavedWork(req, row, app.locals.bot),
+                null,
+                { platform: 'vk', community: req.body && req.body.group || '', peer: String(req.userId) }
             );
             if (outcome.status !== 200) return res.status(outcome.status).json(outcome.body);
             res.json(outcome.body);
