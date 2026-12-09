@@ -1030,6 +1030,13 @@ async function loadHome(){
   const el = document.getElementById('section-home');
   const home = homeNow();
   if (!home) { el.innerHTML = '<div class="card">Сообщество не выбрано.</div>'; return; }
+  if (home.title === 'БананаПопа') {
+    el.innerHTML = '<div class="card"><h3>'+esc(home.title)+'</h3>'+
+      '<p>'+esc(home.name)+' · '+esc(home.id)+' · '+(home.online?'<span class="ok">на связи</span>':'<span class="bad">нет связи</span>')+'</p>'+
+      (home.hint?'<p class="note">'+esc(home.hint)+'</p>':'')+
+      '<p class="note">В чате: кабинет, модели.</p></div>';
+    return;
+  }
   el.innerHTML = '<div class="card">Смотрю сообщество…</div>';
   let report = {};
   try {
