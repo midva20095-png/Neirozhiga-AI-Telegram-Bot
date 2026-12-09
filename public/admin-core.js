@@ -20,6 +20,7 @@
     models: 'Модели',
     packages: 'Пакеты',
     journal: 'Журнал',
+    database: 'База данных',
     genfail: 'Сбои генерации',
     settings: 'Настройки',
     assist: 'Кафедра',
@@ -28,7 +29,7 @@
     shop: 'Магазин',
     donut: 'Донат'
   };
-  const SYSTEM = ['genfail', 'journal', 'links', 'backup', 'settings'];
+  const SYSTEM = ['genfail', 'journal', 'database', 'links', 'backup', 'settings'];
   const AI_GROUPS = [
     ['Обзор и аналитика', ['stats', 'desk', 'auditdesk', 'business']],
     ['Клиенты', ['users', 'ban']],

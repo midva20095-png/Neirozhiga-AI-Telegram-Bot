@@ -3008,6 +3008,70 @@ function startWebApp(options) {
         catch (e) { res.status(500).json({ error: e.message }); }
     });
 
+    app.get('/api/admin/audit', requireAdmin, async (req, res) => {
+        const marks = require('../core/audit-marks');
+        const key = marks.keyFor(req.query.platform, req.query.group);
+        if (!key) return res.status(400).json({ error: 'область' });
+        try {
+            const saved = await db.getSettings([key]);
+            res.json({ ok: true, marks: marks.read(saved[key]) });
+        } catch (e) {
+            res.status(500).json({ error: 'аудит' });
+        }
+    });
+
+    app.post('/api/admin/audit', requireAdmin, async (req, res) => {
+        const marks = require('../core/audit-marks');
+        const key = marks.keyFor(req.body && req.body.platform, req.body && req.body.group);
+        if (!key) return res.status(400).json({ error: 'область' });
+        try {
+            const clean = marks.clean(req.body && req.body.marks);
+            await db.setSetting(key, clean);
+            res.json({ ok: true, marks: clean });
+        } catch (e) {
+            res.status(500).json({ error: 'аудит' });
+        }
+    });
+
+    app.get('/api/admin/database', requireAdmin, async (req, res) => {
+        const google = require('../core/google-copy');
+        let postgres = false;
+        try {
+            await db.pool.query('SELECT 1');
+            postgres = true;
+        } catch (e) {
+            postgres = false;
+        }
+        let openCharges = [];
+        try {
+            const rows = await db.pool.query(
+                "SELECT id, amount, status, created_at FROM gen_charge WHERE status = 'open' ORDER BY created_at ASC LIMIT 30"
+            );
+            openCharges = rows.rows.map(row => ({
+                id: String(row.id),
+                amount: row.amount,
+                status: row.status,
+                at: row.created_at
+            }));
+        } catch (e) {
+            openCharges = [];
+        }
+        res.json({
+            ok: true,
+            postgres,
+            google: google.status(),
+            journal: { days: db.JOURNAL_DAYS, max: db.JOURNAL_MAX },
+            openCharges,
+            note: 'Открытая операция после сбоя не возвращается автоматически и не запускает вторую генерацию.'
+        });
+    });
+
+    app.post('/api/admin/database/sync', requireAdmin, async (req, res) => {
+        const google = require('../core/google-copy');
+        const result = await google.syncSafe(db);
+        res.json(result);
+    });
+
     const passwordWarning = auth.passwordStartupWarning();
     if (passwordWarning) db.note('sys', passwordWarning).catch(() => {});
 

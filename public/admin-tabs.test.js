@@ -8,7 +8,7 @@ const path = require('path');
 const admin = require('./admin-core');
 
 test('вкладки админки стоят согласованными группами', () => {
-    const system = ['genfail', 'journal', 'links', 'backup', 'settings'];
+    const system = ['genfail', 'journal', 'database', 'links', 'backup', 'settings'];
     assert.deepEqual(admin.groupsFor('tg', ''), [
         ['Обзор и аналитика', ['stats', 'desk', 'auditdesk', 'business']],
         ['Клиенты', ['users', 'ban']],
@@ -53,7 +53,8 @@ test('вкладки админки стоят согласованными гр
     assert.equal(admin.tabsFor('vk', '233239057').includes('models'), true);
     assert.equal(admin.tabFromHash('#donut', 'vk', '233239057'), 'home');
     assert.equal(admin.tabFromHash('#users', 'vk', '233239057'), 'users');
-    assert.deepEqual(admin.tabsFor('tg', ''), ['stats', 'desk', 'auditdesk', 'business', 'users', 'ban', 'financeDesk', 'packages', 'models', 'tpl', 'tickets', 'broadcast', 'genfail', 'journal', 'links', 'backup', 'settings']);
+    assert.deepEqual(admin.tabsFor('tg', ''), ['stats', 'desk', 'auditdesk', 'business', 'users', 'ban', 'financeDesk', 'packages', 'models', 'tpl', 'tickets', 'broadcast', 'genfail', 'journal', 'database', 'links', 'backup', 'settings']);
+    assert.equal(admin.tabLabel('database'), 'База данных');
     assert.equal(admin.tabLabel('genfail'), 'Сбои генерации');
     assert.equal(admin.tabsFor('vk', '214554778').includes('genfail'), true);
     assert.equal(admin.tabFromHash('#models', 'tg', ''), 'models');

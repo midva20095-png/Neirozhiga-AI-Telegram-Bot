@@ -1523,6 +1523,17 @@ function assertWorksCabinet(keyboard) {
     assert.equal(cabinet[0].link.includes('goal='), false);
 }
 
+test('аудиовложение в чат ВК не загружается', async () => {
+    await withDocs({ uploads: ['ok'] }, async (docs) => {
+        await assert.rejects(
+            () => vk.sendMedia('music-stop', 42, audioSample('tone-id3.mp3'), 'audio', ''),
+            (error) => error && error.code === 'vk_audio_in_app'
+        );
+        assert.equal(docs.stats().upload, 0);
+        assert.equal(docs.sends.length, 0);
+    });
+});
+
 test('две сохранённые композиции не загружаются в чат ВК', async () => {
     await withDocs({ uploads: ['ok', 'ok'] }, async (docs) => {
         const sent = await vk.deliverAudioTracks('music-a', 42, musicPair());
@@ -1533,7 +1544,12 @@ test('две сохранённые композиции не загружают
         assert.equal(text.startsWith('🎵 Ваши композиции готовы! Прослушать и скачать их можно в разделе \u201eМои работы\u201c.'), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
         assert.equal(text.includes('ft='), false);
-        assert.equal(String(docs.sends.at(-1).keyboard).includes('/api/works/'), false);
+        const downloads = keyboardFacts(docs.sends.at(-1).keyboard).links.filter(item => String(item.label).startsWith('Скачать'));
+        assert.deepEqual(downloads.map(item => item.label), ['Скачать композицию №1', 'Скачать композицию №2']);
+        assert.equal(downloads[0].link.includes('/api/works/11/file?ft='), true);
+        assert.equal(downloads[1].link.includes('/api/works/12/file?ft='), true);
+        assert.equal(downloads[0].link.includes('/api/works/12/'), false);
+        assert.equal(downloads[1].link.includes('/api/works/11/'), false);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
     });
 });
@@ -1558,9 +1574,10 @@ test('сохранённые композиции не получают прям
         assert.equal(text.includes('не принял'), false);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
         const links = keyboardFacts(docs.sends.at(-1).keyboard).links;
-        assert.equal(links.some(item => item.label === 'Композиция 1'), false);
-        assert.equal(String(docs.sends.at(-1).keyboard).includes('/api/works/'), false);
-        assert.equal(logs.some(line => line.includes('ft=')), false);
+        const downloads = links.filter(item => String(item.label).startsWith('Скачать'));
+        assert.deepEqual(downloads.map(item => item.label), ['Скачать композицию №1', 'Скачать композицию №2']);
+        assert.equal(downloads[0].link.includes('/api/works/11/file?ft='), true);
+        assert.equal(downloads[1].link.includes('/api/works/12/file?ft='), true);
         assert.equal(logs.some(line => line.includes('postFile')), false);
     });
 });
@@ -1621,7 +1638,9 @@ test('готовые композиции не зависят от исхода 
         assert.equal(text.includes('Отправку в чат подтвердить не удалось.'), false);
         assert.equal(text.includes('\u201eМои работы\u201c'), true);
         assert.equal(text.includes('Списано 30 кр. Осталось 70.'), true);
-        assert.equal(String(docs.sends.at(-1).keyboard).includes('/api/works/'), false);
+        const downloads = keyboardFacts(docs.sends.at(-1).keyboard).links.filter(item => String(item.label).startsWith('Скачать'));
+        assert.equal(downloads[0].link.includes('/api/works/11/file?ft='), true);
+        assert.equal(downloads[1].link.includes('/api/works/12/file?ft='), true);
     });
 });
 
@@ -1634,7 +1653,10 @@ test('сохранённые композиции открываются кно�
         assert.equal(text.includes('api/works'), false);
         assert.equal(docs.stats().upload, 0);
         const links = keyboardFacts(docs.sends.at(-1).keyboard).links;
-        assert.equal(links.some(item => item.label === 'Композиция 1'), false);
+        const downloads = links.filter(item => String(item.label).startsWith('Скачать'));
+        assert.deepEqual(downloads.map(item => item.label), ['Скачать композицию №1', 'Скачать композицию №2']);
+        assert.equal(downloads[0].link.includes('/api/works/11/file?ft='), true);
+        assert.equal(downloads[1].link.includes('/api/works/12/file?ft='), true);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
         const savedLink = links.find(item => item.label === 'Мои работы').link;
         assert.equal(savedLink.includes('vk_group_id=230706467'), true);
@@ -1681,7 +1703,8 @@ test('озвучка получает ссылку на сохранённый �
             assert.equal(text.includes('Списано 100 кр. Осталось 5.'), true);
             assert.equal(text.includes('ft='), false);
             assert.equal(docs.stats().upload, 0);
-            assert.equal(String(docs.sends.at(-1).keyboard).includes('/api/works/'), false);
+            const voiceFile = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+            assert.equal(voiceFile.link.includes('/api/works/6/file?ft='), true);
             assertWorksCabinet(docs.sends.at(-1).keyboard);
         });
         await withDocs({ uploads: ['ok'] }, async (docs) => {
@@ -1716,6 +1739,9 @@ test('подтверждено сохранение только одной ко
         assert.equal(docs.stats().upload, 0);
         assert.equal(text.includes('Списано 30 кр.'), true);
         assertWorksCabinet(docs.sends.at(-1).keyboard);
+        const oneFile = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+        assert.equal(oneFile.link.includes('/api/works/5/file?ft='), true);
+        assert.equal(keyboardFacts(docs.sends.at(-1).keyboard).links.some(item => String(item.label).startsWith('Скачать композицию')), false);
         const savedLink = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Мои работы').link;
         assert.equal(savedLink.includes('vk_group_id=230706467'), true);
     });
@@ -1742,6 +1768,8 @@ test('без списка сохранений известен только п�
         assert.equal(text.includes('Ваши композиции готовы'), false);
         assert.equal(text.includes('Оставшиеся композиции'), false);
         assert.equal(docs.stats().upload, 0);
+        const only = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+        assert.equal(only.link.includes('/api/works/9/file?ft='), true);
     });
 });
 
@@ -1878,6 +1906,8 @@ test('одиночные фото, видео и озвучка остаются
             assert.equal(savedLink.includes('vk_group_id=214554778'), true);
             assert.equal(savedLink.includes('/vk.html?'), true);
             assert.equal(text.includes('ft='), false);
+            const voiceFile = keyboardFacts(docs.sends.at(-1).keyboard).links.find(item => item.label === 'Скачать файл');
+            assert.equal(voiceFile.link.includes('/api/works/6/file?ft='), true);
         });
         await withDocs({ uploads: [400] }, async (docs) => {
             const logs = [];

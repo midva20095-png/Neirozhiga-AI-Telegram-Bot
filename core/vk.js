@@ -1860,6 +1860,11 @@ const videoSaveNoted = new Set();
 const videoSaveBlocked = new Set();
 
 async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
+    if (kind === 'audio') {
+        const refused = new Error('Аудио в чат ВК открывается кнопкой скачивания');
+        refused.code = 'vk_audio_in_app';
+        throw refused;
+    }
     const file = mediaFile(kind, buffer);
     if (!file) throw new Error('vk file');
     const limit = deadline || (Date.now() + FILE_SEND_MS);
@@ -2340,16 +2345,23 @@ function trackState(error) {
     return false;
 }
 
+function audioKeyboard(account, peerId, groupId, ids) {
+    const saved = (Array.isArray(ids) ? ids : []).filter(workSaved);
+    if (!saved.length) return supportLockKeyboard(account, groupId);
+    const tracks = saved.map((id, index) => ({
+        id,
+        label: saved.length > 1 ? ('Скачать композицию №' + (index + 1)) : 'Скачать файл'
+    }));
+    return fileFallbackKeyboard(account, peerId, groupId, tracks);
+}
+
 async function deliverAudioTracks(token, peerId, result, groupId, modelKey) {
     const ids = Array.isArray(result && result.saved) ? result.saved : [result && result.workId];
     const kept = keptCount(ids);
     const text = (kept ? audioCabinetText(result, modelKey) : NOWHERE) + chargeSuffix(result);
     const owner = accountId(peerId);
     const group = groupId || currentGroup();
-    const keyboard = kept
-        ? worksOpenKeyboard(owner, peerId, group)
-        : supportLockKeyboard(owner, group);
-    await sendText(token, peerId, text, keyboard);
+    await sendText(token, peerId, text, audioKeyboard(owner, peerId, group, ids));
     return [];
 }
 
@@ -2439,9 +2451,7 @@ async function runJob(token, peerId, account, job) {
             if (result && result.type === 'audio') {
                 const savedAudio = confirmedSaves(result);
                 const whereAudio = savedAudio ? audioCabinetText(result, job.modelKey) : NOWHERE;
-                const audioKeys = savedAudio
-                    ? worksOpenKeyboard(account, peerId, job.groupId)
-                    : supportLockKeyboard(account, job.groupId);
+                const audioKeys = audioKeyboard(account, peerId, job.groupId, Array.isArray(result.saved) ? result.saved : [result.workId]);
                 await sendText(token, peerId, whereAudio + chargeSuffix(result), audioKeys);
                 return;
             }
@@ -4232,8 +4242,6 @@ async function sendToUser(accountIdValue, buffer, mime, caption, groupId, budget
                 await sendImage(item.token, peerId, buffer, caption || 'Файл из кабинета.');
             } else if (kind.startsWith('video/')) {
                 await sendMedia(item.token, peerId, buffer, 'video', caption || 'Видео из кабинета.', deadline);
-            } else if (kind.startsWith('audio/')) {
-                await sendMedia(item.token, peerId, buffer, 'audio', caption || 'Аудио из кабинета.', deadline);
             } else {
                 await sendText(item.token, peerId, caption || 'Файл готов в кабинете.', mainMenu(peerId, item.id));
             }

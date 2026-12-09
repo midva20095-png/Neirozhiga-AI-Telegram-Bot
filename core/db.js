@@ -938,7 +938,8 @@ function journalSelect(limit, filter) {
   };
 }
 
-const JOURNAL_MAX = 200;
+const JOURNAL_MAX = 5000;
+const JOURNAL_DAYS = 7;
 
 async function note(kind, message) {
   const line = String(message || '').replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -952,14 +953,14 @@ async function note(kind, message) {
     await client.query('INSERT INTO journal (kind, message) VALUES ($1, $2)', [String(kind || 'sys').slice(0, 20), line]);
     await client.query(
       `DELETE FROM journal
-       WHERE created_at < NOW() - INTERVAL '90 days'
+       WHERE created_at < NOW() - ($1::int * INTERVAL '1 day')
           OR id NOT IN (
             SELECT id FROM journal
-            WHERE created_at >= NOW() - INTERVAL '90 days'
+            WHERE created_at >= NOW() - ($1::int * INTERVAL '1 day')
             ORDER BY id DESC
-            LIMIT $1
+            LIMIT $2
           )`,
-      [JOURNAL_MAX]
+      [JOURNAL_DAYS, JOURNAL_MAX]
     );
     await client.query('COMMIT');
   } catch (e) {
@@ -2849,6 +2850,8 @@ module.exports = {
   note,
   listJournal,
   journalSelect,
+  JOURNAL_MAX,
+  JOURNAL_DAYS,
   touchUser,
   recordGeneration,
   recordGenDuration,

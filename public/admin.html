@@ -417,6 +417,7 @@ body:has(#panel[style*="block"]) #gate.card,body:has(#panel[style*="block"]) #ga
   <div id="section-financeDesk"></div>
   <div id="section-links"></div>
   <div id="section-backup"></div>
+  <div id="section-database"></div>
   <div id="section-rate"></div>
   <div id="section-shop"></div>
   <div id="section-donut"></div>
@@ -900,7 +901,18 @@ function leavePlace(){
   else showDoor();
 }
 function deskApi(){
-  if (!deskUI) deskUI = adminDesk.create({ api: api });
+  if (!deskUI) deskUI = adminDesk.create({
+    api: api,
+    auditLoad: function(scope){
+      const params = new URLSearchParams();
+      params.set('platform', scope.platform);
+      if (scope.group) params.set('group', scope.group);
+      return api('/api/admin/audit?' + params.toString());
+    },
+    auditSave: function(scope, marks){
+      return api('/api/admin/audit', { method: 'POST', body: JSON.stringify({ platform: scope.platform, group: scope.group || '', marks: marks }) });
+    }
+  });
   return deskUI;
 }
 function deskScope(){
@@ -949,7 +961,7 @@ function go(k){
   document.body.classList.toggle('tickets-on', k==='tickets');
   paintTopbar();
   renderTabs();
-  ['home','stats','desk','auditdesk','business','financeDesk','links','backup','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
+  ['home','stats','desk','auditdesk','business','financeDesk','links','backup','database','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
     const node = document.getElementById('section-'+t);
     if (node) node.style.display = t===k ? 'block' : 'none';
   });
@@ -1017,6 +1029,7 @@ async function loadSection(k){
     else if (k==='business') await loadBusiness();
     else if (k==='links') await loadLinks();
     else if (k==='backup') await loadBackup();
+    else if (k==='database') await loadDatabase();
     else if (k==='rate') await loadRate();
     else if (k==='shop') await loadShop();
     else if (k==='donut') await loadDonut();
@@ -3124,6 +3137,42 @@ async function loadLinks(){
 }
 function loadBackup(){
   document.getElementById('section-backup').innerHTML = '<div class="card"><p>Отдельного журнала резервных копий в этой панели нет.</p></div>';
+}
+async function loadDatabase(){
+  const el = document.getElementById('section-database');
+  el.innerHTML = '<div class="card"><p>Загрузка…</p></div>';
+  let pack = null;
+  try { pack = await api('/api/admin/database'); }
+  catch (e) { pack = null; }
+  if (!pack || pack.ok === false) {
+    el.innerHTML = '<div class="card"><p>Состояние базы сейчас недоступно.</p></div>';
+    return;
+  }
+  const google = pack.google || {};
+  const charges = Array.isArray(pack.openCharges) ? pack.openCharges : [];
+  const rows = charges.map(function(row){
+    return '<tr><td>'+esc(row.id)+'</td><td>'+esc(row.amount)+'</td><td>'+esc(row.status)+'</td><td>'+esc(row.at)+'</td></tr>';
+  }).join('');
+  el.innerHTML = '<div class="card"><h3>База данных</h3>'
+    + '<p>PostgreSQL: '+(pack.postgres ? 'доступен' : 'недоступен')+'.</p>'
+    + '<p>'+esc(google.note || '')+'</p>'
+    + '<p>Журнал: '+esc(pack.journal && pack.journal.days)+' дней, не больше '+esc(pack.journal && pack.journal.max)+' записей. Более старые технические записи удаляются по сроку. Пользователи, балансы, платежи и генерации эта очистка не затрагивает.</p>'
+    + '<p>'+esc(pack.note || '')+'</p>'
+    + (rows ? '<table><tr><th>Операция</th><th>Кредиты</th><th>Статус</th><th>Начало</th></tr>'+rows+'</table>' : '<p>Открытых операций нет.</p>')
+    + '<p><button type="button" id="dbSync">Синхронизировать копию</button></p>'
+    + '<p id="dbSyncOut"></p></div>';
+  const button = document.getElementById('dbSync');
+  button.onclick = async function(){
+    button.disabled = true;
+    const out = document.getElementById('dbSyncOut');
+    try {
+      const result = await api('/api/admin/database/sync', { method: 'POST', body: '{}' });
+      out.textContent = result && result.skipped ? 'Копия выключена. Бот продолжает работу.' : (result && result.ok ? 'Копия отправлена.' : 'Копия не ушла. Бот продолжает работу.');
+    } catch (e) {
+      out.textContent = 'Копия не ушла. Бот продолжает работу.';
+    }
+    button.disabled = false;
+  };
 }
 async function saveModels(){
   if (!confirm('Цены моделей общие для Telegram и всех сообществ ВК. Сохранить?')) return;
