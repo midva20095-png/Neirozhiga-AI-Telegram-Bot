@@ -498,3 +498,59 @@ test('фоновая Suno отправляет обе сохранённые к�
     assert.equal(jobs.isLongModel({ key: 'suno', kind: 'audio' }), true);
     jobs.resetJobs();
 });
+
+test('автоотправка при отказе даёт отдельные ссылки и не грузит файл второй раз', async () => {
+    works.clearWorkSendJobs();
+    const realGet = db.getWork;
+    const realSend = vk.sendToUser;
+    const realLink = vk.sendSavedLink;
+    const sends = [];
+    const links = [];
+    db.getWork = async (userId, id) => ({ id: Number(id), bytes: Buffer.from('track-' + id), mime: 'audio/mpeg' });
+    vk.sendToUser = async (userId, bytes, mime) => {
+        sends.push({ userId, bytes: Buffer.from(bytes), mime });
+        return false;
+    };
+    vk.sendSavedLink = async (userId, id, mime, group) => {
+        links.push({ userId, id: Number(id), mime, group });
+        return true;
+    };
+    try {
+        works.autoSendOnDone(works.sendWorkToChatOnce, '-42', {
+            saved: ['31', '32'],
+            type: 'audio'
+        }, { group: '214554778' });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        assert.equal(sends.length, 2);
+        assert.deepEqual(sends.map(item => item.bytes.toString()), ['track-31', 'track-32']);
+        assert.deepEqual(links, [
+            { userId: '-42', id: 31, mime: 'audio/mpeg', group: '214554778' },
+            { userId: '-42', id: 32, mime: 'audio/mpeg', group: '214554778' }
+        ]);
+        sends.length = 0;
+        links.length = 0;
+        vk.sendToUser = async () => {
+            sends.push('unknown');
+            return 'unknown';
+        };
+        const unknown = await works.sendWorkToChatOnce('-42', '41', { kind: 'audio', group: '214554778' });
+        assert.equal(unknown.code, 'vk_send_unknown');
+        assert.deepEqual(sends, ['unknown']);
+        assert.equal(links.length, 1);
+        sends.length = 0;
+        links.length = 0;
+        vk.sendToUser = async () => {
+            sends.push('ok');
+            return true;
+        };
+        const done = await works.sendWorkToChatOnce('-42', '42', { kind: 'audio', group: '214554778' });
+        assert.equal(done.ok, true);
+        assert.deepEqual(sends, ['ok']);
+        assert.equal(links.length, 0);
+    } finally {
+        db.getWork = realGet;
+        vk.sendToUser = realSend;
+        vk.sendSavedLink = realLink;
+        works.clearWorkSendJobs();
+    }
+});

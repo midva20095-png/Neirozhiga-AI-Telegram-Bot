@@ -1630,6 +1630,35 @@ test('при отказе загрузки у сохранённых компо�
     });
 });
 
+test('ссылка на сохранённый файл не загружает его в ВК повторно', async () => {
+    const saved = {
+        VK_GROUP_ID: process.env.VK_GROUP_ID,
+        VK_GROUP_TOKEN: process.env.VK_GROUP_TOKEN
+    };
+    process.env.VK_GROUP_ID = '214554778';
+    process.env.VK_GROUP_TOKEN = 'token-club';
+    try {
+        await withDocs({ uploads: [] }, async (docs, logs) => {
+            assert.equal(await vk.sendSavedLink(-42, 11, 'audio/mpeg', '214554778'), true);
+            assert.equal(docs.stats().upload, 0);
+            const note = docs.sends.at(-1);
+            assert.equal(note.attachment, '');
+            assert.equal(note.message.includes('Ваше аудио готово'), true);
+            assert.equal(note.message.includes('ft='), false);
+            assert.equal(note.keyboard.includes('/api/works/11/file?ft='), true);
+            assert.equal(note.keyboard.includes('Мои работы'), true);
+            assert.equal(logs.some(line => line.includes('ft=')), false);
+            assert.equal(await vk.sendSavedLink(-42, null, 'audio/mpeg', '214554778'), false);
+            assert.equal(await vk.sendSavedLink(-42, 11, 'image/png', '214554778'), false);
+        });
+    } finally {
+        if (saved.VK_GROUP_ID == null) delete process.env.VK_GROUP_ID;
+        else process.env.VK_GROUP_ID = saved.VK_GROUP_ID;
+        if (saved.VK_GROUP_TOKEN == null) delete process.env.VK_GROUP_TOKEN;
+        else process.env.VK_GROUP_TOKEN = saved.VK_GROUP_TOKEN;
+    }
+});
+
 test('озвучка получает ссылку на сохранённый файл, успешное видео её не подменяет', async () => {
     const gen = require('./generate');
     const saved = { prepare: gen.prepare, run: gen.run, isBusy: gen.isBusy };
