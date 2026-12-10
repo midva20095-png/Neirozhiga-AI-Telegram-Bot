@@ -62,9 +62,13 @@ window.__nyHost = function(msg){
     return;
   }
   if (msg.type === 'ny-community-token') {
-    const id = new URLSearchParams(location.search).get('vk_group_id') || '';
+    const id = String(msg.group_id || new URLSearchParams(location.search).get('vk_group_id') || '').replace(/\D/g, '');
     if (!id) { vkTell({ type: 'ny-community-token-fail' }); return; }
     vkSend('VKWebAppGetCommunityToken', { app_id: 54901511, group_id: Number(id), scope: 'app_widget' });
+    return;
+  }
+  if (msg.type === 'ny-add-community') {
+    vkSend('VKWebAppAddToCommunity', {});
     return;
   }
   if (msg.type === 'ny-widget-show') {
@@ -124,6 +128,14 @@ window.addEventListener('message', function(event){
     return;
   }
   if (bridgeType === 'VKWebAppGetCommunityTokenFailed') vkTell({ type: 'ny-community-token-fail' });
+  if (bridgeType === 'VKWebAppAddToCommunityResult') {
+    vkTell({ type: 'ny-added', group_id: String((bridgeData && bridgeData.group_id) || '').replace(/\D/g, '') });
+    return;
+  }
+  if (bridgeType === 'VKWebAppAddToCommunityFailed') {
+    vkTell({ type: 'ny-add-fail' });
+    return;
+  }
   if (bridgeType === 'VKWebAppGetAuthTokenResult' && bridgeData.access_token) {
     vkTell({ type: 'ny-user-token', token: bridgeData.access_token });
     return;
@@ -1061,7 +1073,7 @@ async function load(){
   if (bal) bal.textContent = (me.balance||0)+' кр';
   markVkChrome();
   if (!isVk() && (tab==='rate' || tab==='shop' || tab==='menu' || tab==='cab' || tab==='assist' || tab==='mine')) tab = 'gen';
-  if (bananaApp() && (tab==='rate' || tab==='shop')) tab = 'gen';
+  if (bananaApp() && (tab==='rate' || tab==='shop' || tab==='assist' || tab==='mine')) tab = 'gen';
   if (isVk() && tab === 'menu' && !window.__vkGoal) tab = 'gen';
   if (window.__vkGoal === 'rate' && !bananaApp()) tab = 'rate';
   if (window.__vkGoal === 'shop' && !bananaApp()) tab = 'shop';
@@ -1631,6 +1643,7 @@ function draw(){
     return;
   }
   if (me && me.blocked) { box.innerHTML = '<div class="card err">Аккаунт в чёрном списке.</div>'; return; }
+  if (bananaApp() && (tab==='rate' || tab==='shop' || tab==='assist' || tab==='mine')) tab = 'gen';
   if (tab !== 'help') supGuide = false;
   const helpChat = tab==='help' && !(cfg && cfg.support_enabled===false) && !supGuide;
   document.body.classList.toggle('sup-open', helpChat);
@@ -1661,7 +1674,7 @@ function draw(){
   pinChatBar();
 }
 function vkAdmin(){
-  const role = new URLSearchParams(location.search).get('vk_viewer_group_role') || '';
+  const role = launchParam('vk_viewer_group_role');
   return role === 'admin' || role === 'editor';
 }
 function askCommunityToken(){
@@ -1684,13 +1697,17 @@ function askCommunityToken(){
       }
     }
     window.addEventListener('message', onMsg);
-    nyPost({ type: 'ny-community-token' });
+    nyPost({ type: 'ny-community-token', group_id: vkGroupId() });
   });
 }
 function launchParam(name){
   const search = new URLSearchParams(location.search).get(name);
   if (search) return search;
-  return new URLSearchParams((location.hash || '').replace(/^#/, '')).get(name) || '';
+  const hash = new URLSearchParams((location.hash || '').replace(/^#/, '')).get(name);
+  if (hash) return hash;
+  const bag = window.__vkLaunch;
+  if (bag && bag.sign && bag.vk_user_id && bag[name]) return String(bag[name]);
+  return '';
 }
 function vkGroupId(){
   return String(launchParam('vk_group_id') || window.__vkGroup || '').replace(/\D/g, '');
@@ -1718,10 +1735,12 @@ function coverCode(groupId, ids){
   const chat = 'https://vk.com/write-' + group;
   const app = 'https://vk.com/app54901511_-' + group;
   const rows = [
-    { title: 'Чат ИИ', button: 'Написать', cover_id: ids.chat, url: chat, button_url: chat, title_url: chat },
-    { title: 'Рейтинг', button: 'Открыть', cover_id: ids.rate, url: app, button_url: app, title_url: app },
-    { title: 'Магазин', button: 'Открыть', cover_id: ids.shop, url: app, button_url: app, title_url: app }
+    { title: 'Чат ИИ', button: 'Написать', cover_id: ids.chat, url: chat, button_url: chat, title_url: chat }
   ];
+  if (group !== '233239057') {
+    rows.push({ title: 'Рейтинг', button: 'Открыть', cover_id: ids.rate, url: app, button_url: app, title_url: app });
+    rows.push({ title: 'Магазин', button: 'Открыть', cover_id: ids.shop, url: app, button_url: app, title_url: app });
+  }
   return 'return ' + JSON.stringify({ title: 'НейроЯга', rows }) + ';';
 }
 async function placeCovers(){
@@ -1732,13 +1751,13 @@ async function placeCovers(){
   try {
     const token = await askCommunityToken();
     const ids = {};
-    const keys = ['chat', 'rate', 'shop'];
+    const keys = bananaApp() ? ['chat'] : ['chat', 'rate', 'shop'];
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
       const r = await fetch('/api/vk/widget-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: key, token: token, image: widgetPics[key] || '' })
+        body: JSON.stringify(withCommunity({ name: key, token: token, image: widgetPics[key] || '', group_id: vkGroupId() }))
       });
       const d = await r.json();
       if (!r.ok || !d.id) throw new Error(d.error || 'Картинка не загрузилась');
@@ -1753,7 +1772,7 @@ async function placeCovers(){
     const placed = await fetch('/api/vk/widget', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: token, group_id: groupId, ids: ids })
+      body: JSON.stringify(withCommunity({ token: token, group_id: groupId, ids: ids }))
     });
     const placedBody = await placed.json().catch(function(){ return {}; });
     if (placed.status === 404) {
@@ -1807,7 +1826,12 @@ window.addEventListener('message', function(event){
       openSharedTpl(refTpl, false);
     }
     window.__vkLaunchSeen = true;
-    if (userId && me && me.user_id && !me.error) return;
+    const launchBag = data.params || {};
+    if (launchBag.sign && launchBag.vk_user_id) window.__vkLaunch = launchBag;
+    if (userId && me && me.user_id && !me.error) {
+      if (tab === 'cab' || tab === 'menu') draw();
+      return;
+    }
     const had = !!userId;
     adoptVkLaunch(data.params || {}).then(function(){
       if (userId) { if (!had) load(); else draw(); return; }
@@ -1818,7 +1842,7 @@ window.addEventListener('message', function(event){
   if (data.type === 'ny-group' && data.id) {
     window.__vkGroup = String(data.id).replace(/\D/g, '');
     paintVkBot();
-    if (tab === 'rate') loadRating();
+    if (tab === 'cab' || tab === 'menu' || tab === 'assist' || tab === 'mine' || tab === 'rate' || tab === 'shop') draw();
     return;
   }
   if (data.type === 'ny-goal') { applyGoal(data.goal); return; }
@@ -1833,7 +1857,7 @@ function viewMenu(){
     ['chat', 'Чат ИИ', 'Написать'],
     ['rate', 'Рейтинг', 'Открыть'],
     ['shop', 'Магазин', 'Открыть']
-  ].map(function(row){
+  ].filter(function(row){ return !bananaApp() || row[0] === 'chat'; }).map(function(row){
     const src = widgetPics[row[0]] || ('/widget/' + row[0] + '.jpg');
     return '<button type="button" class="banner" id="door-'+row[0]+'"><img alt="'+row[1]+'" src="'+src+'"><span>'+row[2]+'</span></button>';
   }).join('');
@@ -1841,10 +1865,13 @@ function viewMenu(){
     ? '<button type="button" class="sub" id="door-setup">'+(showSetup?'Скрыть настройки':'Настройки')+'</button>'
     : '';
   const setup = vkAdmin() && showSetup
-    ? '<div class="setup"><p class="hint">Чат открывает переписку. Рейтинг и магазин открывают это приложение.</p>'+
-      '<label class="filebtn">Своя картинка для чата<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="chat"></label>'+
-      '<label class="filebtn">Своя картинка для рейтинга<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="rate"></label>'+
-      '<label class="filebtn">Своя картинка для магазина<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="shop"></label>'+
+    ? '<div class="setup">'+(bananaApp()
+      ? '<p class="hint">Чат открывает переписку.</p>'+
+        '<label class="filebtn">Своя картинка для чата<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="chat"></label>'
+      : '<p class="hint">Чат открывает переписку. Рейтинг и магазин открывают это приложение.</p>'+
+        '<label class="filebtn">Своя картинка для чата<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="chat"></label>'+
+        '<label class="filebtn">Своя картинка для рейтинга<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="rate"></label>'+
+        '<label class="filebtn">Своя картинка для магазина<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="shop"></label>')+
       '<button class="btn" id="door-pin" type="button">Поставить на страницу</button></div>'
     : '';
   return '<div class="card"><div class="now">Кнопки на странице сообщества</div><div class="banners">'+cards+'</div>'+
@@ -5728,9 +5755,43 @@ function viewCab(){
     ['help', 'Помощь']
   ];
   if (vkAdmin()) rows.push(['menu', 'Кнопки сообщества']);
-  if (inVkApp() || isVk()) rows.splice(1, 0, ['assist', 'Кафедра'], ['mine', 'Моё сообщество']);
-  return '<div class="card"><div class="kicker">Кабинет</div><div class="cabbal">'+balance+' кр</div><p class="now">Чат, шаблоны, рейтинг и магазин — внизу.</p></div>'+
-    rows.map(function(row){ return '<button type="button" class="cabrow" data-go="'+row[0]+'">'+row[1]+'</button>'; }).join('');
+  if ((inVkApp() || isVk()) && !bananaApp()) rows.splice(1, 0, ['assist', 'Кафедра'], ['mine', 'Моё сообщество']);
+  const install = inVkApp() ? '<button type="button" class="cabrow" id="door-install">Установить в сообщество</button>' : '';
+  const caption = bananaApp() ? 'Чат и шаблоны — внизу.' : 'Чат, шаблоны, рейтинг и магазин — внизу.';
+  return '<div class="card"><div class="kicker">Кабинет</div><div class="cabbal">'+balance+' кр</div><p class="now">'+caption+'</p></div>'+
+    rows.map(function(row){ return '<button type="button" class="cabrow" data-go="'+row[0]+'">'+row[1]+'</button>'; }).join('')+
+    install+'<p id="cabmsg" class="hint">'+(window.__cabNote ? esc(window.__cabNote) : '')+'</p>';
+}
+function installCommunity(){
+  window.__cabNote = '';
+  const note = document.getElementById('cabmsg');
+  if (note) note.textContent = '';
+  let timer = 0;
+  function finish(text, opened){
+    clearTimeout(timer);
+    window.removeEventListener('message', onMsg);
+    window.__cabNote = text;
+    if (opened) {
+      markVkChrome();
+      if (tab === 'cab' || tab === 'menu') draw();
+      return;
+    }
+    const fresh = document.getElementById('cabmsg');
+    if (fresh) fresh.textContent = text;
+  }
+  function onMsg(event){
+    const data = event.data || {};
+    if (data.type === 'ny-added') {
+      const id = String(data.group_id || '').replace(/\D/g, '');
+      if (id) window.__vkGroup = id;
+      finish('Приложение установлено.', true);
+      return;
+    }
+    if (data.type === 'ny-add-fail') finish('ВК не установил приложение.', false);
+  }
+  window.addEventListener('message', onMsg);
+  timer = setTimeout(function(){ finish('ВК не открыл установку.', false); }, 20000);
+  nyPost({ type: 'ny-add-community' });
 }
 function modelPicker(cur){
   const groups = (cfg&&cfg.groups)||{};
@@ -6578,6 +6639,8 @@ function bind(){
   document.querySelectorAll('[data-go]').forEach(function(button){
     button.onclick = function(){ tab = button.dataset.go; draw(); };
   });
+  const install = document.getElementById('door-install');
+  if (install) install.onclick = function(){ installCommunity(); };
   document.querySelectorAll('[data-multi]').forEach(function(box){
     box.onchange = function(){ syncAssistMulti(box); };
   });

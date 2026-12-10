@@ -20,8 +20,9 @@ function appLink(groupId) {
     return `https://vk.com/app54901511_-${groupNumber(groupId)}`;
 }
 
-function coverWidgetCode(groupId, ids) {
-    const rows = Object.keys(COVERS).map(key => {
+function coverWidgetCode(groupId, ids, options) {
+    const keys = options && options.chatOnly ? ['chat'] : Object.keys(COVERS);
+    const rows = keys.map(key => {
         const item = COVERS[key];
         const cover = String((ids && ids[key]) || '');
         if (!/^-?\d+_\d+$/.test(cover)) throw new Error('Нет картинки для кнопки.');
