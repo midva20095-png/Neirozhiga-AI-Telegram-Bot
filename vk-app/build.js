@@ -107,7 +107,17 @@ window.__nyHost = function(msg){
     const id = String(msg.group_id || '').replace(/\\D/g, '');
     const body = String(msg.code || '');
     if (!id || body.indexOf('cover_id') < 0 || body.length > 12000) { tell({ type: 'ny-widget-fail' }); return; }
-    vkSend('VKWebAppShowCommunityWidgetPreviewBox', { group_id: Number(id), type: 'cover_list', code: body });
+    const box = { group_id: Number(id), type: 'cover_list', code: body };
+    const sent = window.vkBridge && vkBridge.send
+      ? vkBridge.send('VKWebAppShowCommunityWidgetPreviewBox', box)
+      : Promise.reject(new Error('Нет окна ВК'));
+    Promise.resolve(sent).then(function(data){
+      if (data && data.result === false) tell({ type: 'ny-widget-fail' });
+      else tell({ type: 'ny-widget-shown' });
+    }).catch(function(error){
+      const reason = error && (error.error_reason || (error.error_data && error.error_data.error_reason) || error.message) || '';
+      tell({ type: 'ny-widget-fail', reason: String(reason).replace(/access_token=[^&\\s]+/g, '').slice(0, 180) });
+    });
     return;
   }
   if (msg.type === 'ny-user-ask') {
@@ -167,6 +177,10 @@ window.addEventListener('message', function(event){
   }
   if (bridgeType === 'VKWebAppGetAuthTokenFailed') {
     tell({ type: 'ny-user-token-fail' });
+    return;
+  }
+  if (bridgeType === 'VKWebAppShowCommunityWidgetPreviewBoxResult') {
+    tell({ type: 'ny-widget-shown' });
     return;
   }
   if (String(bridgeType).indexOf('WidgetPreviewBoxFailed') >= 0) {

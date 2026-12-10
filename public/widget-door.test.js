@@ -50,6 +50,13 @@ test('настройки сообщества открывают прежний 
     assert.match(place, /status === 404/);
     assert.match(place, /ny-widget-show/);
     assert.match(place, /Подтвердите кнопки в окне ВК/);
+    assert.match(place, /Подтвердить в окне ВК/);
+    assert.doesNotMatch(place, /vk\.com/);
+    assert.ok(place.indexOf('if (coverPreview)') < place.indexOf('askCommunityToken'));
+    const code = grab(html, 'coverCode');
+    assert.match(code, /vk\.ru\/write-/);
+    assert.match(code, /vk\.ru\/app54901511_-/);
+    assert.doesNotMatch(code, /vk\.com/);
 
     const location = { search: '', hash: '' };
     const window = { __nyApi: 'https://example.test' };
