@@ -15,6 +15,7 @@ const SIGNED = '900000333';
 const BANANA = '233239057';
 const VIEWER = '-910660010';
 const STRANGER = '-910660011';
+const OTHER_FACE = '-910660020';
 const PLACES = [
     { id: '-910660001', name: 'Золото', photo: 'https://sun9-1.userapi.com/impg/gold.jpg', hits: 3 },
     { id: '-910660002', name: 'Серебро', photo: 'https://sun9-2.userapi.com/impg/silver.jpg', hits: 2 },
@@ -129,7 +130,7 @@ test('магазин открывается по подписанному зап
     const activity = require('../core/activity');
     const { startWebApp } = require('./webapp_server');
     const server = await listen(startWebApp({ listen: false }));
-    const ids = [VIEWER, STRANGER, ...PLACES.map(row => row.id)];
+    const ids = [VIEWER, STRANGER, OTHER_FACE, ...PLACES.map(row => row.id)];
     try {
         await assertConnectedTestDatabase({ query: (sql, params) => db.pool.query(sql, params) });
         await db.initDB();
@@ -153,6 +154,38 @@ test('магазин открывается по подписанному зап
         assert.equal(swapped.body.error, 'Нет сообщества');
         const unbound = await ask(server, 'GET', `/api/shop?group=${HOME}`, stranger);
         assert.equal(unbound.status, 400);
+        await db.pool.query('UPDATE users SET balance = 40 WHERE user_id = $1', [VIEWER]);
+        await db.rememberCommunity(VIEWER, OTHER);
+        await db.saveVkProfiles([{ userId: OTHER_FACE, name: 'Чужой', photo: 'https://sun9-9.userapi.com/impg/other.jpg' }]);
+        await db.recordActivity(OTHER_FACE, 'bot', 'shop-open-other-face', 1, OTHER);
+        await db.pool.query(
+            `INSERT INTO vk_shop_item (group_id, title, body, price, stock, visible)
+             VALUES ($1, 'shop-open-home', '', 10, -1, TRUE), ($2, 'shop-open-other', '', 10, -1, TRUE)`,
+            [HOME, OTHER]
+        );
+        const kept = await db.pool.query('SELECT balance::int AS balance FROM users WHERE user_id = $1', [VIEWER]);
+        assert.equal(kept.rows.length, 1);
+        assert.equal(kept.rows[0].balance, 40);
+        const homeShop = await ask(server, 'GET', `/api/shop?group=${HOME}`, token);
+        const otherShop = await ask(server, 'GET', `/api/shop?group=${OTHER}`, token);
+        assert.equal(homeShop.status, 200);
+        assert.equal(otherShop.status, 200);
+        assert.deepEqual(homeShop.body.items.map(item => item.title), ['shop-open-home']);
+        assert.deepEqual(otherShop.body.items.map(item => item.title), ['shop-open-other']);
+        const unnamedShop = await ask(server, 'GET', '/api/shop', token);
+        assert.equal(unnamedShop.status, 400);
+        assert.equal(unnamedShop.body.error, 'Нет сообщества');
+        const homeRate = await ask(server, 'GET', `/api/rating?group=${HOME}`, token);
+        const otherRate = await ask(server, 'GET', `/api/rating?group=${OTHER}`, token);
+        const unnamedRate = await ask(server, 'GET', '/api/rating', token);
+        assert.equal(homeRate.body.rows.some(row => String(row.photo).includes('other.jpg')), false);
+        assert.equal(homeRate.body.rows[0].photo, PLACES[0].photo);
+        assert.equal(otherRate.body.vk, true);
+        assert.equal(otherRate.body.rows.some(row => String(row.photo).includes('gold.jpg')), false);
+        assert.equal(otherRate.body.rows.some(row => String(row.photo).includes('other.jpg')), true);
+        assert.equal(unnamedRate.status, 200);
+        assert.equal(unnamedRate.body.vk, false);
+        assert.deepEqual(unnamedRate.body.rows, []);
         const fields = {
             vk_access_token_settings: '',
             vk_app_id: '54901511',
@@ -186,6 +219,7 @@ test('магазин открывается по подписанному зап
             photo: row.photo
         })));
     } finally {
+        await db.pool.query(`DELETE FROM vk_shop_item WHERE title LIKE 'shop-open-%'`);
         await db.pool.query('DELETE FROM vk_activity WHERE object_key LIKE $1', ['shop-open-%']);
         await db.pool.query('DELETE FROM vk_profiles WHERE user_id = ANY($1::bigint[])', [ids]);
         await db.pool.query('DELETE FROM vk_member WHERE user_id = ANY($1::bigint[])', [ids]);

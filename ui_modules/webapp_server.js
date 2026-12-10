@@ -616,18 +616,17 @@ function startWebApp(options) {
         return signedCommunity(req, account).group;
     }
 
-    // Мини-приложение, уже открытое по подписи, повторяет номер сообщества без новой подписи в адресе.
-    // Берётся только номер, который сервер запомнил после проверки запуска или сообщения в это сообщество.
+    // Без подписи в этом запросе номер берётся только если этот человек уже подтвердил именно его.
+    // Последнее сообщество не подменяет другое и не выбирается, когда номер не назван.
     async function openedCommunity(req, account) {
         const found = signedCommunity(req, account);
         if (found.signed) return found.group;
         if (!account || Number(account) >= 0) return '';
         const claimed = claimedGroup(req);
-        let remembered = '';
-        try { remembered = await db.communityOf(account); } catch (e) { return ''; }
-        if (!remembered) return '';
-        if (claimed && claimed !== remembered) return '';
-        return remembered;
+        if (!claimed) return '';
+        let member = false;
+        try { member = await db.supportInGroup(account, claimed); } catch (e) { return ''; }
+        return member ? claimed : '';
     }
 
     async function sendVkSession(res, source) {
