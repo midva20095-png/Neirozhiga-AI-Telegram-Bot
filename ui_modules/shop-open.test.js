@@ -203,11 +203,38 @@ test('магазин открывается по подписанному зап
         forged.set('group', HOME);
         const rejected = await ask(server, 'GET', `/api/shop?${forged.toString()}`, token);
         assert.equal(rejected.status, 400);
-        await db.rememberCommunity(VIEWER, BANANA);
-        const banana = await ask(server, 'GET', `/api/shop?group=${BANANA}`, token);
-        assert.equal(banana.status, 404);
-        const bananaRate = await ask(server, 'GET', `/api/rating?group=${BANANA}`, token);
-        assert.equal(bananaRate.status, 404);
+        const LINES = '230706467';
+        const CLUB = '214554778';
+        await db.pool.query(
+            `INSERT INTO vk_shop_item (group_id, title, body, price, stock, visible)
+             VALUES ($1, 'shop-open-lines', '', 10, -1, TRUE),
+                    ($2, 'shop-open-club', '', 10, -1, TRUE),
+                    ($3, 'shop-open-banana', '', 10, -1, TRUE)`,
+            [LINES, CLUB, BANANA]
+        );
+        await db.recordActivity(PLACES[0].id, 'bot', 'shop-open-lines-act', 5, LINES);
+        await db.recordActivity(PLACES[1].id, 'bot', 'shop-open-club-act', 5, CLUB);
+        await db.recordActivity(PLACES[2].id, 'bot', 'shop-open-banana-act', 5, BANANA);
+        const own = {
+            [LINES]: { shop: 'shop-open-lines', photo: 'gold.jpg' },
+            [CLUB]: { shop: 'shop-open-club', photo: 'silver.jpg' },
+            [BANANA]: { shop: 'shop-open-banana', photo: 'bronze.jpg' }
+        };
+        for (const group of [LINES, CLUB, BANANA]) {
+            await db.rememberCommunity(VIEWER, group);
+            const openedShop = await ask(server, 'GET', `/api/shop?group=${group}`, token);
+            const openedRate = await ask(server, 'GET', `/api/rating?group=${group}`, token);
+            assert.equal(openedShop.status, 200, group);
+            assert.equal(openedRate.status, 200, group);
+            assert.equal(openedRate.body.vk, true, group);
+            assert.deepEqual(openedShop.body.items.map(item => item.title), [own[group].shop]);
+            assert.equal(openedRate.body.rows.some(row => String(row.photo).includes(own[group].photo)), true, group);
+            for (const other of [LINES, CLUB, BANANA]) {
+                if (other === group) continue;
+                assert.equal(openedShop.body.items.some(item => item.title === own[other].shop), false, group);
+                assert.equal(openedRate.body.rows.some(row => String(row.photo).includes(own[other].photo)), false, group);
+            }
+        }
         await db.rememberCommunity(VIEWER, HOME);
         const rating = await ask(server, 'GET', `/api/rating?group=${HOME}`, token);
         assert.equal(rating.status, 200);

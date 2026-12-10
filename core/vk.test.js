@@ -190,17 +190,46 @@ test('из события ВК берётся только входящий те
     assert.equal(vk.isGreeting('нарисуй кота'), false);
 });
 
-test('бананаПапа не показывает рейтинг, два других сообщества показывают', async () => {
-    const banana = JSON.parse(vk.mainMenu(10, '233239057')).buttons.flat().map(button => button.action.label);
-    assert.equal(banana.includes('Рейтинг'), false);
-    assert.equal(banana.includes('Баланс'), true);
-    assert.equal(banana.includes('Модели'), true);
-    const lines = JSON.parse(vk.mainMenu(10, '230706467')).buttons.flat().map(button => button.action.label);
-    assert.equal(lines.includes('Рейтинг'), true);
+test('три сообщества показывают рейтинг одним меню', async () => {
+    for (const id of ['230706467', '214554778', '233239057']) {
+        const labels = JSON.parse(vk.mainMenu(10, id)).buttons.flat().map(button => button.action.label);
+        assert.equal(labels.includes('Рейтинг'), true, id);
+        assert.equal(labels.includes('Баланс'), true, id);
+        assert.equal(labels.includes('Модели'), true, id);
+    }
     assert.equal(vk.isBananaCommunity('233239057'), true);
-    assert.equal(await vk.publishPrize('233239057', { start: new Date('2026-01-01T00:00:00Z') }, [{ name: 'А' }]), false);
     assert.equal(vk.isBananaCommunity('230706467'), false);
     assert.equal(vk.isBananaCommunity('214554778'), false);
+    const previous = process.env.VK_GROUP_TOKEN_3;
+    process.env.VK_GROUP_TOKEN_3 = '';
+    assert.equal(await vk.publishPrize('233239057', { start: new Date('2026-01-01T00:00:00Z') }, [{ name: 'А' }]), false);
+    if (previous == null) delete process.env.VK_GROUP_TOKEN_3;
+    else process.env.VK_GROUP_TOKEN_3 = previous;
+    const vkSrc = fs.readFileSync(path.join(__dirname, 'vk.js'), 'utf8');
+    function body(name) {
+        const mark = 'async function ' + name;
+        const start = vkSrc.indexOf(mark);
+        let depth = 0;
+        for (let i = vkSrc.indexOf('{', start); i < vkSrc.length; i++) {
+            if (vkSrc[i] === '{') depth++;
+            else if (vkSrc[i] === '}') {
+                depth--;
+                if (depth === 0) return vkSrc.slice(start, i + 1);
+            }
+        }
+        throw new Error(name);
+    }
+    for (const name of ['sealPreviousMonth', 'holdShop', 'publishWeeklyRatings', 'publishPrize', 'noteActivity']) {
+        assert.doesNotMatch(body(name), /isBananaCommunity/, name);
+    }
+    const server = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
+    const rating = server.slice(server.indexOf("app.get('/api/rating'"), server.indexOf("app.get('/api/shop'"));
+    const shopRoute = server.slice(server.indexOf("app.get('/api/shop'"), server.indexOf("app.get('/api/me'"));
+    assert.doesNotMatch(rating, /isBananaCommunity/);
+    assert.doesNotMatch(shopRoute, /isBananaCommunity/);
+    const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    assert.doesNotMatch(html, /body\.vkapp\.banana #tabrate/);
+    assert.doesNotMatch(html, /bananaApp\(\) && \(tab==='rate'/);
 });
 
 test('полный пересчёт стены идёт раз в 12 часов', () => {
