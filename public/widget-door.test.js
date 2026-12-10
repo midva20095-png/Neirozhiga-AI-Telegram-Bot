@@ -56,13 +56,15 @@ test('настройки сообщества открывают прежний 
     assert.ok(place.indexOf('communitySettings()') < place.indexOf('ny-widget-show'));
     assert.match(load, /keepWidgetInstall\(\)/);
     assert.match(load, /!coverPreview/);
-    assert.doesNotMatch(place, /Кнопки стоят на странице/);
+    assert.match(place, /publishCovers/);
+    assert.ok(place.indexOf('publishCovers') < place.indexOf('Кнопки стоят на странице'));
+    assert.ok(place.indexOf('Кнопки стоят на странице') < place.indexOf('status !== 404'));
     assert.doesNotMatch(place, /\/api\/vk\/widget'/);
     assert.doesNotMatch(place, /vk\.com/);
     assert.ok(place.indexOf('if (coverPreview)') < place.indexOf('askCommunityToken'));
     assert.match(finish, /Окно ВК открыто/);
     assert.match(finish, /на странице сообщества кнопок не будет/);
-    assert.doesNotMatch(finish, /Кнопки стоят на странице/);
+    assert.match(finish, /publishCovers/);
     const code = grab(html, 'coverCode');
     assert.match(code, /vk\.ru\/write-/);
     assert.match(code, /vk\.ru\/app54901511_-/);
@@ -179,7 +181,7 @@ test('черновик кнопок открывается на странице
     assert.deepEqual(page.state(), {
         tab: 'menu',
         showSetup: true,
-        coverPreview: { groupId: '233239057', code: 'return {"title":"НейроЯга"};', ids: {}, token: '', boxShown: false }
+        coverPreview: { groupId: '233239057', code: 'return {"title":"НейроЯга"};', ids: {}, token: '' }
     });
     store.ny_widget_install = draft;
     const other = run({ __nyApi: 'https://example.test' }, { search: '?vk_group_id=214554778', hash: '' }, sessionStorage);
@@ -202,14 +204,16 @@ test('первая установка идёт окном ВК, ключ пиш�
     assert.match(widgetRefresh, /if \(!id\) return;/);
     assert.doesNotMatch(widgetRefresh, /isBananaCommunity/);
     assert.doesNotMatch(widgetRefresh, /needsInstallPreview|status\(404\)|PreviewBox/);
-    const save = grab(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'), 'saveWidgetKey');
-    const place = grab(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'), 'placeCovers');
-    const finish = grab(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'), 'finishCoverPreview');
-    assert.match(save, /\/api\/vk\/widget'/);
-    assert.match(save, /status === 404/);
-    assert.ok(place.indexOf('boxShown') < place.indexOf('ny-widget-show'));
-    assert.doesNotMatch(finish, /\/api\/vk\/widget'/);
-    assert.doesNotMatch(finish, /Кнопки стоят на странице/);
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const publish = grab(html, 'publishCovers');
+    const place = grab(html, 'placeCovers');
+    const finish = grab(html, 'finishCoverPreview');
+    assert.match(publish, /\/api\/vk\/widget'/);
+    assert.match(place, /publishCovers/);
+    assert.match(place, /status !== 404/);
+    assert.match(finish, /publishCovers/);
+    assert.match(finish, /Окно ВК открыто/);
+    assert.doesNotMatch(finish, /boxShown/);
     const boot = refresh.slice(refresh.indexOf('async function startVk'), refresh.indexOf('function widgetSettingKey'));
     assert.match(boot, /ensureCommunityWidget\(item\.id\)\.catch/);
     assert.doesNotMatch(boot, /isBananaCommunity/);
@@ -231,7 +235,7 @@ test('ключ новой установки не попадает в адрес
         }
         throw new Error(name);
     }
-    const src = ['settingsRef', 'launchParam', 'vkGroupId', 'communitySettings', 'coverCode', 'clearCoverTimer', 'saveWidgetKey', 'placeCovers', 'keepWidgetInstall', 'finishCoverPreview']
+    const src = ['settingsRef', 'launchParam', 'vkGroupId', 'communitySettings', 'coverCode', 'clearCoverTimer', 'publishCovers', 'placeCovers', 'keepWidgetInstall', 'finishCoverPreview']
         .map(name => grabRunnable(name))
         .join('\n');
     const token = 'community-app-widget-token';
@@ -253,6 +257,9 @@ test('ключ новой установки не попадает в адрес
     };
     const fetch = async function(url, options){
         calls.push({ url: String(url), body: options && options.body });
+        if (String(url).indexOf('/api/vk/widget-image') >= 0) {
+            return { ok: true, status: 200, json: async function(){ return { id: '1_2' }; } };
+        }
         if (mode === 'deny') return { ok: false, status: 404, json: async function(){ return { error: 'Подтвердите кнопки в окне ВК.' }; } };
         return { ok: true, status: 200, json: async function(){ return { ok: true }; } };
     };
@@ -262,9 +269,11 @@ test('ключ новой установки не попадает в адрес
         let placingCovers = false;
         let coverPreview = null;
         let coverTimer = 0;
+        let coverFinishing = false;
         const widgetPics = { chat: '', rate: '', shop: '' };
-        function nyPost(){}
-        function askCommunityToken(){ return Promise.resolve(''); }
+        const posted = [];
+        function nyPost(msg){ posted.push(msg); }
+        function askCommunityToken(){ return Promise.resolve('community-app-widget-token'); }
         ${src}
         return {
             placeCovers: placeCovers,
@@ -272,7 +281,8 @@ test('ключ новой установки не попадает в адрес
             keepWidgetInstall: keepWidgetInstall,
             clearCoverTimer: clearCoverTimer,
             setPreview: function(value){ coverPreview = value; },
-            preview: function(){ return coverPreview; }
+            preview: function(){ return coverPreview; },
+            posted: function(){ return posted; }
         };
     `);
     const settingsWindow = {
@@ -298,30 +308,86 @@ test('ключ новой установки не попадает в адрес
     );
     assert.equal(page.keepWidgetInstall(), true);
     assert.equal(page.preview().token, token);
-    assert.equal(page.preview().boxShown, false);
     assert.equal(store.ny_widget_install, undefined);
+    const beforeWindow = calls.length;
     await page.placeCovers();
     page.clearCoverTimer();
-    assert.equal(calls.length, 0);
-    page.finishCoverPreview(true);
-    assert.equal(page.preview().boxShown, true);
-    assert.equal(calls.length, 0);
-    assert.match(els.submsg.textContent, /Окно ВК открыто/);
-    assert.doesNotMatch(els.submsg.textContent, /Кнопки стоят/);
+    assert.equal(calls.length, beforeWindow);
+    assert.equal(page.posted().length, 1);
+    assert.equal(page.posted()[0].type, 'ny-widget-show');
     mode = 'deny';
-    await page.placeCovers();
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, '/api/vk/widget');
-    const denied = JSON.parse(calls[0].body);
+    await page.finishCoverPreview(true);
+    const widgetCalls = calls.filter(function(call){ return call.url === '/api/vk/widget'; });
+    assert.equal(widgetCalls.length, 1);
+    const denied = JSON.parse(widgetCalls[0].body);
     assert.equal(denied.token, token);
     assert.equal(denied.group_id, '233239057');
     assert.equal(page.preview().token, token);
+    assert.match(els.submsg.textContent, /Окно ВК открыто/);
     assert.doesNotMatch(els.submsg.textContent, /Кнопки стоят/);
     assert.equal(els.submsg.textContent.includes(token), false);
+    await new Promise(function(resolve){ setTimeout(resolve, 0); });
+    assert.equal(calls.filter(function(call){ return call.url === '/api/vk/widget'; }).length, 1);
     mode = 'ok';
-    await page.placeCovers();
-    assert.equal(calls.length, 2);
+    await page.finishCoverPreview(true);
+    assert.equal(calls.filter(function(call){ return call.url === '/api/vk/widget'; }).length, 2);
     assert.equal(page.preview(), null);
     assert.match(els.submsg.textContent, /Кнопки стоят на странице сообщества/);
     assert.equal(els.submsg.textContent.includes(token), false);
+});
+
+test('уже установленный виджет сохраняет ключ одним обновлением и не открывает окно', async () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    function grabRunnable(name) {
+        const asyncMark = 'async function ' + name;
+        const mark = html.includes(asyncMark) ? asyncMark : 'function ' + name;
+        const start = html.indexOf(mark);
+        let depth = 0;
+        for (let i = html.indexOf('{', start); i < html.length; i++) {
+            if (html[i] === '{') depth++;
+            else if (html[i] === '}') {
+                depth--;
+                if (depth === 0) return html.slice(start, i + 1);
+            }
+        }
+        throw new Error(name);
+    }
+    const src = ['launchParam', 'vkGroupId', 'coverCode', 'clearCoverTimer', 'publishCovers', 'placeCovers'].map(name => grabRunnable(name)).join('\n');
+    const calls = [];
+    const posted = [];
+    const token = 'community-app-widget-token';
+    const fetch = async function(url, options){
+        calls.push({ url: String(url), body: options && options.body });
+        if (String(url).indexOf('/api/vk/widget-image') >= 0) return { ok: true, status: 200, json: async function(){ return { id: '1_2' }; } };
+        return { ok: true, status: 200, json: async function(){ return { ok: true }; } };
+    };
+    const run = new Function('window', 'location', 'document', 'fetch', 'posted', `
+        let placingCovers = false;
+        let coverPreview = null;
+        let coverTimer = 0;
+        const widgetPics = { chat: '', rate: '', shop: '' };
+        function nyPost(msg){ posted.push(msg); }
+        function askCommunityToken(){ return Promise.resolve('${token}'); }
+        ${src}
+        return { placeCovers: placeCovers, preview: function(){ return coverPreview; } };
+    `);
+    const els = {};
+    const document = {
+        getElementById: function(id){ return els[id] || (els[id] = { textContent: '', disabled: false }); },
+        body: { appendChild: function(){} }
+    };
+    const api = run({ __vkLaunch: { sign: 's', vk_user_id: '1', vk_group_id: '214554778' } }, { search: '?vk_group_id=214554778', hash: '' }, document, fetch, posted);
+    await api.placeCovers();
+    const saved = calls.filter(function(call){ return call.url === '/api/vk/widget'; });
+    assert.equal(saved.length, 1);
+    const body = JSON.parse(saved[0].body);
+    assert.equal(body.token, token);
+    assert.equal(body.group_id, '214554778');
+    assert.equal(body.ids.chat, '1_2');
+    assert.equal(api.preview(), null);
+    assert.equal(posted.length, 0);
+    assert.match(els.submsg.textContent, /Кнопки стоят на странице сообщества/);
+    assert.equal(els.submsg.textContent.includes(token), false);
+    await api.placeCovers();
+    assert.equal(calls.filter(function(call){ return call.url === '/api/vk/widget'; }).length, 2);
 });

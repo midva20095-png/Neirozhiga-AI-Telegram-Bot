@@ -1770,51 +1770,18 @@ function clearCoverTimer(){
   clearTimeout(coverTimer);
   coverTimer = 0;
 }
-async function saveWidgetKey(){
-  const preview = coverPreview;
-  const msg = document.getElementById('submsg');
-  const pin = document.getElementById('door-pin');
-  if (!preview || !preview.token || !preview.groupId || !preview.ids || !preview.ids.chat) {
-    if (msg) msg.textContent = 'Откройте кабинет из этого сообщества и поставьте кнопки ещё раз.';
-    return;
-  }
-  placingCovers = true;
-  if (pin) pin.disabled = true;
-  try {
-    const response = await fetch('/api/vk/widget', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: preview.token, group_id: preview.groupId, ids: preview.ids })
-    });
-    const body = await response.json().catch(function(){ return {}; });
-    if (response.ok && body.ok) {
-      coverPreview = null;
-      try { sessionStorage.removeItem('ny_widget_install'); } catch (e) {}
-      if (pin) pin.textContent = 'Поставить на страницу';
-      if (msg) msg.textContent = 'Кнопки стоят на странице сообщества.';
-      return;
-    }
-    if (response.status === 404) {
-      if (msg) msg.textContent = 'В окне ВК нажмите «Установить». Пока ВК не примет кнопки, разрешение не сохранится.';
-      return;
-    }
-    throw new Error(body.error || 'ВК не поставил кнопки.');
-  } catch (e) {
-    if (msg) msg.textContent = e.message || 'Не удалось поставить кнопки.';
-  } finally {
-    placingCovers = false;
-    if (pin) pin.disabled = false;
-  }
+function publishCovers(token, groupId, ids){
+  return fetch('/api/vk/widget', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: token, group_id: groupId, ids: ids })
+  });
 }
 async function placeCovers(){
   if (placingCovers) return;
   const msg = document.getElementById('submsg');
   const pin = document.getElementById('door-pin');
   if (coverPreview) {
-    if (coverPreview.boxShown) {
-      await saveWidgetKey();
-      return;
-    }
     if (communitySettings()) {
       try {
         sessionStorage.setItem('ny_widget_install', JSON.stringify({
@@ -1873,6 +1840,16 @@ async function placeCovers(){
       if (msg) msg.textContent = 'Откройте кабинет из этого сообщества и поставьте кнопки ещё раз.';
       return;
     }
+    const placed = await publishCovers(token, groupId, ids);
+    const placedBody = await placed.json().catch(function(){ return {}; });
+    if (placed.ok && placedBody.ok) {
+      coverPreview = null;
+      try { sessionStorage.removeItem('ny_widget_install'); } catch (e) {}
+      if (pin) pin.textContent = 'Поставить на страницу';
+      if (msg) msg.textContent = 'Кнопки стоят на странице сообщества.';
+      return;
+    }
+    if (placed.status !== 404) throw new Error(placedBody.error || 'ВК не поставил кнопки.');
     coverPreview = { token: token, groupId: groupId, ids: ids, code: coverCode(groupId, ids) };
     if (pin) pin.textContent = 'Установить';
     if (msg) msg.textContent = 'Нажмите «Установить». В окне ВК нажмите «Установить» ещё раз: только это ставит кнопки на страницу.';
@@ -1897,13 +1874,15 @@ function keepWidgetInstall(){
   if (id && id !== groupId) return false;
   try { sessionStorage.removeItem('ny_widget_install'); } catch (e) {}
   const ids = saved.ids && typeof saved.ids === 'object' ? saved.ids : {};
-  coverPreview = { groupId: groupId, code: String(saved.code), ids: ids, token: String(saved.token || ''), boxShown: false };
+  coverPreview = { groupId: groupId, code: String(saved.code), ids: ids, token: String(saved.token || '') };
   if (!window.__vkGroup) window.__vkGroup = groupId;
   tab = 'menu';
   showSetup = true;
   return true;
 }
-function finishCoverPreview(shown, reason){
+let coverFinishing = false;
+async function finishCoverPreview(shown, reason){
+  if (coverFinishing) return;
   clearCoverTimer();
   placingCovers = false;
   const msg = document.getElementById('submsg');
@@ -1917,8 +1896,32 @@ function finishCoverPreview(shown, reason){
     if (msg) msg.textContent = reason || 'ВК не открыл окно установки. Нажмите «Установить» ещё раз.';
     return;
   }
-  coverPreview.boxShown = true;
-  if (msg) msg.textContent = 'Окно ВК открыто. Нажмите в нём «Установить», затем ещё раз «Установить» здесь. Пока не нажмёте там, на странице сообщества кнопок не будет.';
+  const pending = coverPreview;
+  if (!pending.token || !pending.ids || !pending.ids.chat) {
+    if (msg) msg.textContent = 'Окно ВК открыто. Нажмите в нём «Установить». Пока не нажмёте там, на странице сообщества кнопок не будет.';
+    return;
+  }
+  coverFinishing = true;
+  placingCovers = true;
+  if (pin) pin.disabled = true;
+  try {
+    const placed = await publishCovers(pending.token, pending.groupId, pending.ids);
+    const placedBody = await placed.json().catch(function(){ return {}; });
+    if (placed.ok && placedBody.ok) {
+      coverPreview = null;
+      try { sessionStorage.removeItem('ny_widget_install'); } catch (e) {}
+      if (pin) pin.textContent = 'Поставить на страницу';
+      if (msg) msg.textContent = 'Кнопки стоят на странице сообщества.';
+      return;
+    }
+    if (msg) msg.textContent = 'Окно ВК открыто. Нажмите в нём «Установить». Пока не нажмёте там, на странице сообщества кнопок не будет.';
+  } catch (e) {
+    if (msg) msg.textContent = e.message || 'Не удалось поставить кнопки.';
+  } finally {
+    placingCovers = false;
+    if (pin) pin.disabled = false;
+    coverFinishing = false;
+  }
 }
 function openSharedTpl(id, paint){
   const num = String(id || '').replace(/^local:/, '').replace(/\D/g, '');
