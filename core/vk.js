@@ -4492,7 +4492,7 @@ async function startVk() {
         ensureLessonPin(item.token, item.id).catch(() => {
             console.error(`ВК ${item.id}: закреп уроков не подготовлен.`);
         });
-        if (!isBananaCommunity(item.id)) ensureCommunityWidget(item.id).catch(() => {});
+        ensureCommunityWidget(item.id).catch(() => {});
     }
 }
 
@@ -4502,7 +4502,7 @@ function widgetSettingKey(groupId) {
 
 async function ensureCommunityWidget(groupId) {
     const id = String(groupId || '').replace(/\D/g, '');
-    if (!id || isBananaCommunity(id)) return;
+    if (!id) return;
     try {
         const widget = require('./vk-widget');
         const saved = await db.getSettings([widgetSettingKey(id)]);
@@ -4529,5 +4529,5 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, isBananaCommunity, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, ensureCommunityWidget, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, isBananaCommunity, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };
