@@ -616,6 +616,33 @@ function startWebApp(options) {
         return signedCommunity(req, account).group;
     }
 
+    function launchRole(source) {
+        if (!source) return '';
+        if (typeof source === 'string') {
+            const match = /(?:^|&)vk_viewer_group_role=([^&]*)/.exec(String(source).replace(/^\?/, ''));
+            if (!match) return '';
+            try { return decodeURIComponent(match[1].replace(/\+/g, ' ')); }
+            catch (e) { return ''; }
+        }
+        const raw = source.vk_viewer_group_role;
+        return raw == null ? '' : String(Array.isArray(raw) ? raw[0] : raw);
+    }
+
+    // Подпись подтверждает параметры. Роль admin или editor и номер сообщества берутся только из неё.
+    function widgetAdmin(req, groupId) {
+        const wanted = String(groupId || '').replace(/\D/g, '');
+        if (!wanted) return false;
+        for (const source of launchSources(req)) {
+            if (!auth.verifyVkLaunch(source)) continue;
+            const role = launchRole(source);
+            if (role !== 'admin' && role !== 'editor') return false;
+            const signed = launchGroup(typeof source === 'string' ? { launch: source } : source);
+            if (signed !== wanted) return false;
+            return true;
+        }
+        return false;
+    }
+
     // Без подписи в этом запросе номер берётся только если этот человек уже подтвердил именно его.
     // Последнее сообщество не подменяет другое и не выбирается, когда номер не назван.
     async function openedCommunity(req, account) {
@@ -664,6 +691,11 @@ function startWebApp(options) {
             const name = String((req.body && req.body.name) || '');
             const token = String((req.body && req.body.token) || '');
             const image = String((req.body && req.body.image) || '');
+            const groupId = String((req.body && req.body.group_id) || '').replace(/\D/g, '');
+            if (!widgetAdmin(req, groupId)) {
+                return res.status(403).json({ error: 'Кнопки ставит администратор этого сообщества.' });
+            }
+            await vk.checkCommunityToken(token, groupId);
             let buffer;
             if (image) {
                 const match = image.match(/^data:image\/(?:jpeg|jpg|png|webp);base64,([a-z0-9+/=\s]+)$/i);
@@ -689,6 +721,9 @@ function startWebApp(options) {
             const ids = (req.body && req.body.ids) || {};
             const groupId = String((req.body && req.body.group_id) || '').replace(/\D/g, '');
             if (!groupId) return res.status(400).json({ error: 'Откройте кабинет из сообщества.' });
+            if (!widgetAdmin(req, groupId)) {
+                return res.status(403).json({ error: 'Кнопки ставит администратор этого сообщества.' });
+            }
             const checked = await vk.checkCommunityToken(token, groupId);
             const code = widget.coverWidgetCode(checked.id, ids, { chatOnly: vk.isBananaCommunity(checked.id) });
             await widget.publishCover(token, code);

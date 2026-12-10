@@ -1757,7 +1757,7 @@ async function placeCovers(){
       const r = await fetch('/api/vk/widget-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: key, token: token, image: widgetPics[key] || '' })
+        body: JSON.stringify(withCommunity({ name: key, token: token, image: widgetPics[key] || '', group_id: vkGroupId() }))
       });
       const d = await r.json();
       if (!r.ok || !d.id) throw new Error(d.error || 'Картинка не загрузилась');
@@ -1772,7 +1772,7 @@ async function placeCovers(){
     const placed = await fetch('/api/vk/widget', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: token, group_id: groupId, ids: ids })
+      body: JSON.stringify(withCommunity({ token: token, group_id: groupId, ids: ids }))
     });
     const placedBody = await placed.json().catch(function(){ return {}; });
     if (placed.status === 404) {
@@ -5757,7 +5757,8 @@ function viewCab(){
   if (vkAdmin()) rows.push(['menu', 'Кнопки сообщества']);
   if ((inVkApp() || isVk()) && !bananaApp()) rows.splice(1, 0, ['assist', 'Кафедра'], ['mine', 'Моё сообщество']);
   const install = inVkApp() ? '<button type="button" class="cabrow" id="door-install">Установить в сообщество</button>' : '';
-  return '<div class="card"><div class="kicker">Кабинет</div><div class="cabbal">'+balance+' кр</div><p class="now">Чат, шаблоны, рейтинг и магазин — внизу.</p></div>'+
+  const caption = bananaApp() ? 'Чат и шаблоны — внизу.' : 'Чат, шаблоны, рейтинг и магазин — внизу.';
+  return '<div class="card"><div class="kicker">Кабинет</div><div class="cabbal">'+balance+' кр</div><p class="now">'+caption+'</p></div>'+
     rows.map(function(row){ return '<button type="button" class="cabrow" data-go="'+row[0]+'">'+row[1]+'</button>'; }).join('')+
     install+'<p id="cabmsg" class="hint">'+(window.__cabNote ? esc(window.__cabNote) : '')+'</p>';
 }

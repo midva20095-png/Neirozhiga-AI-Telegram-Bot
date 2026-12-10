@@ -53,7 +53,8 @@ test('настройки виджетов читают роль из подпи�
     const cab = api.viewCab();
     assert.match(cab, /Установить в сообщество/);
     assert.match(cab, /Кнопки сообщества/);
-    assert.doesNotMatch(cab, /Кафедра|Моё сообщество/);
+    assert.match(cab, /Чат и шаблоны — внизу/);
+    assert.doesNotMatch(cab, /Кафедра|Моё сообщество|рейтинг и магазин/);
     const menu = api.viewMenu();
     assert.match(menu, /door-chat/);
     assert.match(menu, /Своя картинка для чата/);
@@ -83,6 +84,8 @@ test('в Точках и НейроЯге остаются три кнопки �
     assert.match(cab, /Кафедра/);
     assert.match(cab, /Моё сообщество/);
     assert.match(cab, /Кнопки сообщества/);
+    assert.match(cab, /Чат, шаблоны, рейтинг и магазин — внизу/);
+    assert.doesNotMatch(cab, /Чат и шаблоны — внизу/);
     const code = api.coverCode('214554778', { chat: '1_2', rate: '3_4', shop: '5_6' });
     assert.match(code, /Рейтинг/);
     assert.match(code, /Магазин/);
