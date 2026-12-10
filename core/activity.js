@@ -367,6 +367,62 @@ function withoutHidden(rows, hidden) {
     return (Array.isArray(rows) ? rows : []).filter(row => !skip.has(ratingAccount(row.user_id || row.userId)));
 }
 
+function activityAction(hit, postInMonth) {
+    if (!hit || !hit.kind || !hit.objectKey || !hit.vkId) return 'skip';
+    if (hit.remove) return 'remove';
+    if (!postInMonth) return 'skip';
+    return 'record';
+}
+
+function reactionListComplete(state) {
+    if (!state || state.failed) return false;
+    if (state.shortPage) return true;
+    const fetched = Number(state.fetched);
+    const total = Number(state.total);
+    return Number.isInteger(total) && total >= 0 && Number.isInteger(fetched) && fetched >= total;
+}
+
+function sameActivityPost(kind, objectKey, postId) {
+    const key = String(objectKey || '');
+    const post = String(postId || '').replace(/\D/g, '');
+    if (!post) return false;
+    if (kind === 'like') return key === `post:${post}`;
+    if (kind === 'comment') return key.startsWith(`comment:${post}:`);
+    if (kind === 'repost') return key.startsWith(`repost:${post}:`);
+    return false;
+}
+
+function activityIdentity(kind, value, objectKey) {
+    if (kind === 'comment') {
+        const parts = String(objectKey || value || '').split(':');
+        return parts.length > 2 ? parts[2].replace(/\D/g, '') : String(value || '').replace(/\D/g, '');
+    }
+    const digits = String(value || '').replace(/\D/g, '');
+    return digits || '';
+}
+
+function syncPost(rows, groupId, kind, postId, freshIds, complete) {
+    const group = String(groupId || '').replace(/\D/g, '');
+    const fresh = [];
+    const freshSet = new Set();
+    for (const id of freshIds || []) {
+        const key = activityIdentity(kind, id, kind === 'comment' ? `comment:${postId}:${id}` : '');
+        if (!key || freshSet.has(key)) continue;
+        freshSet.add(key);
+        fresh.push(key);
+    }
+    const mine = (Array.isArray(rows) ? rows : []).filter(row =>
+        String(row && row.groupId || '').replace(/\D/g, '') === group
+        && row.kind === kind
+        && sameActivityPost(kind, row.objectKey, postId)
+    );
+    const saved = new Set(mine.map(row => activityIdentity(kind, row.userId, row.objectKey)).filter(Boolean));
+    const add = fresh.filter(id => !saved.has(id));
+    if (!complete) return { add, remove: [] };
+    const remove = mine.filter(row => !freshSet.has(activityIdentity(kind, row.userId, row.objectKey)));
+    return { add, remove };
+}
+
 function freshIds(seen, ids) {
     const next = seen || new Set();
     const first = !seen;
@@ -385,5 +441,6 @@ module.exports = {
     monthRange, previousMonth, shouldPublishMonth, bonusGrants,
     parseCommunityActivity, readWallComment, wallCommentIssue, readWallPost,
     faceOf, present, formatRating, prizePost, wallSummary, mergeRating, ratingAccount, withoutHidden, freshIds,
+    activityAction, reactionListComplete, sameActivityPost, syncPost,
     CREDIT_RATE, quoteCredits, planSpend
 };

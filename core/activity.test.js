@@ -1,9 +1,35 @@
 require('./test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const activity = require('./activity');
 
 const GROUP = '230706467';
+const CLUB = '214554778';
+const BANANA = '233239057';
+
+function likeEvent(type, group, postId) {
+    return {
+        type,
+        object: { liker_id: 5, object_type: 'post', object_owner_id: -Number(group), object_id: postId }
+    };
+}
+
+function storedPoints(events, group, postInMonth) {
+    const rows = new Map();
+    for (const event of events) {
+        const hit = activity.parseCommunityActivity(event, group);
+        const step = activity.activityAction(hit, postInMonth);
+        if (!hit || step === 'skip') continue;
+        const key = [group, hit.kind, hit.objectKey, hit.vkId].join('|');
+        if (step === 'remove') rows.delete(key);
+        else if (!rows.has(key)) rows.set(key, activity.POINTS[hit.kind] || 0);
+    }
+    let points = 0;
+    for (const value of rows.values()) points += value;
+    return points;
+}
 
 test('рейтинг складывает лайки и комментарии со стены с баллами бота', () => {
     const rows = activity.mergeRating(
@@ -229,4 +255,125 @@ test('итог недели публикуется в понедельник у�
         object: { id: 12, owner_id: -230706467, from_id: -230706467, text: 'Новый урок по обложке' }
     }, GROUP);
     assert.equal(lesson.postId, 12);
+});
+
+test('поставленный и затем снятый лайк', () => {
+    const added = likeEvent('like_add', BANANA, 15);
+    const removed = likeEvent('like_remove', BANANA, 15);
+    assert.equal(storedPoints([added], BANANA, true), activity.POINTS.like);
+    assert.equal(storedPoints([added, removed], BANANA, true), 0);
+    const gone = activity.parseCommunityActivity(removed, BANANA);
+    assert.equal(activity.activityAction(gone, false), 'remove');
+    assert.equal(gone.objectKey, 'post:15');
+    const comment = activity.parseCommunityActivity({
+        type: 'wall_reply_delete',
+        object: { from_id: 5, id: 4, post_id: 15, owner_id: -Number(BANANA) }
+    }, BANANA);
+    assert.equal(activity.activityAction(comment, false), 'remove');
+    assert.equal(comment.objectKey, 'comment:15:4');
+    const saved = [
+        { userId: '-5', groupId: BANANA, kind: 'like', objectKey: 'post:15' },
+        { userId: '-5', groupId: BANANA, kind: 'comment', objectKey: 'comment:15:4' },
+        { userId: '-5', groupId: BANANA, kind: 'repost', objectKey: 'repost:15:5' }
+    ];
+    assert.equal(activity.syncPost(saved, BANANA, 'like', 15, [], true).remove[0].objectKey, 'post:15');
+    assert.equal(activity.syncPost(saved, BANANA, 'comment', 15, [], true).remove[0].objectKey, 'comment:15:4');
+    assert.equal(activity.syncPost(saved, BANANA, 'repost', 15, [], true).remove[0].objectKey, 'repost:15:5');
+    const vkSrc = fs.readFileSync(path.join(__dirname, 'vk.js'), 'utf8');
+    const start = vkSrc.indexOf('async function noteActivity');
+    const body = vkSrc.slice(start, vkSrc.indexOf('async function attachFaces'));
+    assert.match(body, /activityAction/);
+    assert.match(body, /step === 'remove'/);
+});
+
+test('пропущенное событие like_remove', () => {
+    const saved = [{ userId: '-5', groupId: BANANA, kind: 'like', objectKey: 'post:15' }];
+    const missed = activity.syncPost(saved, BANANA, 'like', 15, [], true);
+    assert.equal(missed.remove.length, 1);
+    assert.equal(missed.remove[0].userId, '-5');
+    assert.deepEqual(missed.add, []);
+    const shown = activity.mergeRating([], []);
+    assert.equal(shown.length, 0);
+});
+
+test('повторное событие без дублирования баллов', () => {
+    const added = likeEvent('like_add', BANANA, 15);
+    assert.equal(storedPoints([added, added, added], BANANA, true), activity.POINTS.like);
+    const again = activity.syncPost(
+        [{ userId: '-5', groupId: BANANA, kind: 'like', objectKey: 'post:15' }],
+        BANANA, 'like', 15, [5, 5, -5], true
+    );
+    assert.deepEqual(again.add, []);
+    assert.deepEqual(again.remove, []);
+    const shown = activity.mergeRating([], [{ user_id: '-5', likes: 1 }]);
+    assert.equal(shown[0].likes, 1);
+    assert.equal(shown[0].points, activity.POINTS.like);
+});
+
+test('ошибка VK API без потери данных', () => {
+    const saved = [
+        { userId: '-5', groupId: BANANA, kind: 'like', objectKey: 'post:15' },
+        { userId: '-5', groupId: BANANA, kind: 'comment', objectKey: 'comment:15:4' },
+        { userId: '-8', groupId: BANANA, kind: 'repost', objectKey: 'repost:15:8' }
+    ];
+    assert.deepEqual(activity.syncPost(saved, BANANA, 'like', 15, [], false).remove, []);
+    assert.deepEqual(activity.syncPost(saved, BANANA, 'comment', 15, [], false).remove, []);
+    assert.deepEqual(activity.syncPost(saved, BANANA, 'repost', 15, [], false).remove, []);
+    assert.equal(activity.reactionListComplete({ failed: true, shortPage: true, fetched: 0, total: 0 }), false);
+    assert.equal(activity.reactionListComplete({ failed: false, shortPage: false, fetched: 1000, total: 5000 }), false);
+    assert.equal(activity.reactionListComplete({ failed: false, shortPage: true, fetched: 0, total: 0 }), true);
+    assert.equal(activity.reactionListComplete({ failed: false, shortPage: false, fetched: 20, total: 20 }), true);
+    const partial = activity.syncPost(saved, BANANA, 'like', 15, [8], false);
+    assert.deepEqual(partial.remove, []);
+    assert.deepEqual(partial.add, ['8']);
+});
+
+test('один пользователь в трёх сообществах без смешивания активности', () => {
+    const rows = [
+        { userId: '-5', groupId: GROUP, kind: 'like', objectKey: 'post:9' },
+        { userId: '-5', groupId: CLUB, kind: 'like', objectKey: 'post:9' },
+        { userId: '-5', groupId: BANANA, kind: 'like', objectKey: 'post:15' },
+        { userId: '-5', groupId: BANANA, kind: 'like', objectKey: 'post:16' },
+        { userId: '-5', groupId: BANANA, kind: 'bot', objectKey: 'bot:1' }
+    ];
+    const banana = activity.syncPost(rows, BANANA, 'like', 15, [], true);
+    assert.equal(banana.remove.length, 1);
+    assert.equal(banana.remove[0].groupId, BANANA);
+    assert.equal(banana.remove[0].objectKey, 'post:15');
+    assert.equal(activity.syncPost(rows, GROUP, 'like', 9, [5], true).remove.length, 0);
+    assert.equal(activity.syncPost(rows, CLUB, 'like', 9, [], false).remove.length, 0);
+    assert.equal(activity.sameActivityPost('like', 'post:15', 150), false);
+    assert.equal(activity.sameActivityPost('comment', 'comment:150:4', 15), false);
+    assert.equal(activity.sameActivityPost('bot', 'bot:1', 15), false);
+});
+
+test('соответствие рейтинга данным для начисления призов', () => {
+    const saved = [
+        { userId: '-5', groupId: BANANA, kind: 'like', objectKey: 'post:15' },
+        { userId: '-5', groupId: BANANA, kind: 'bot', objectKey: 'bot:1' }
+    ];
+    const dropped = activity.syncPost(saved, BANANA, 'like', 15, [], true);
+    assert.equal(dropped.remove.length, 1);
+    const shown = activity.mergeRating([{ user_id: '-5', username: 'Аня', bot: 1 }], []).map(row => activity.present(row));
+    const grants = activity.bonusGrants(shown, [100, 50, 30], 0);
+    assert.equal(shown[0].likes, 0);
+    assert.equal(shown[0].bot, 1);
+    assert.equal(shown[0].points, activity.POINTS.bot);
+    assert.equal(grants.length, 1);
+    assert.equal(grants[0].userId, shown[0].userId);
+    assert.equal(grants[0].amount, 100);
+    const kept = activity.mergeRating(
+        [{ user_id: '-5', bot: 1 }],
+        [{ user_id: '-5', likes: 1, comments: 0, reposts: 0 }]
+    ).map(row => activity.present(row));
+    const keptGrants = activity.bonusGrants(kept, [100], 0);
+    assert.equal(kept[0].points, activity.POINTS.like + activity.POINTS.bot);
+    assert.equal(keptGrants[0].userId, kept[0].userId);
+    const server = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
+    const prize = server.slice(server.indexOf("app.post('/api/admin/vk/rating-bonus'"), server.indexOf("app.get('/api/admin/vk/shop'"));
+    assert.match(prize, /body\.period === 'current' \? \{ sync: true \}/);
+    const vkSrc = fs.readFileSync(path.join(__dirname, 'vk.js'), 'utf8');
+    assert.match(vkSrc.slice(vkSrc.indexOf('async function sealPreviousMonth'), vkSrc.indexOf('async function sendShop')), /reconcileClosedMonth/);
+    assert.match(vkSrc.slice(vkSrc.indexOf('async function sealPreviousMonth'), vkSrc.indexOf('async function sendShop')), /monthSealed/);
+    assert.match(vkSrc.slice(vkSrc.indexOf('async function publishWeeklyRatings'), vkSrc.indexOf('async function prepareCover')), /reconcileClosedMonth/);
 });

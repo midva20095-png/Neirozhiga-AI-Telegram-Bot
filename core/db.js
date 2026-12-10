@@ -1305,6 +1305,27 @@ async function removeActivity(userId, kind, objectKey, groupId) {
   );
 }
 
+async function listPostActivity(groupId, kind, postId) {
+  const group = activityGroup(groupId);
+  const post = String(postId || '').replace(/\D/g, '');
+  const sort = String(kind || '');
+  if (!group || group === '0' || !post || !['like', 'comment', 'repost'].includes(sort)) return [];
+  const key = sort === 'like' ? `post:${post}` : `${sort}:${post}:%`;
+  const match = sort === 'like' ? 'object_key = $3' : 'object_key LIKE $3';
+  const res = await pool.query(
+    `SELECT user_id::text AS user_id, kind, object_key, group_id::text AS group_id
+     FROM vk_activity
+     WHERE group_id = $1 AND kind = $2 AND ${match}`,
+    [group, sort, key]
+  );
+  return res.rows.map(row => ({
+    userId: row.user_id,
+    kind: row.kind,
+    objectKey: row.object_key,
+    groupId: row.group_id
+  }));
+}
+
 async function listVkProfiles(userIds) {
   const ids = [...new Set((userIds || []).map(id => String(id)).filter(Boolean))];
   if (!ids.length) return [];
@@ -2882,6 +2903,7 @@ module.exports = {
   supportInGroup,
   recordActivity,
   removeActivity,
+  listPostActivity,
   listVkProfiles,
   saveVkProfiles,
   listWeekActivity,

@@ -835,21 +835,34 @@ function cachedMonthPosts(groupId, range) {
     return saved && Array.isArray(saved.posts) ? saved.posts : [];
 }
 
-function storeMonthPosts(groupId, range, posts, ready) {
+function storeMonthPosts(groupId, range, posts, ready, wall) {
     const key = monthCacheKey(groupId, range);
-    const prev = cachedMonthPosts(groupId, range);
-    const map = new Map(prev.map(item => [item.id, item]));
+    const prev = monthPostCache.get(key) || {};
+    const prevPosts = Array.isArray(prev.posts) ? prev.posts : [];
+    const map = new Map(prevPosts.map(item => [item.id, item]));
     for (const post of posts || []) {
         if (post && post.id) map.set(post.id, post);
     }
-    const next = [...map.values()];
-    monthPostCache.set(key, { ready: ready || monthPostsReady(groupId, range), posts: next });
-    return next;
+    const entry = {
+        ready: !!(ready || prev.ready),
+        posts: [...map.values()],
+        wallOk: prev.wallOk === true,
+        truncated: prev.truncated === true
+    };
+    if (wall && typeof wall.ok === 'boolean') entry.wallOk = wall.ok;
+    if (wall && typeof wall.truncated === 'boolean') entry.truncated = wall.truncated;
+    monthPostCache.set(key, entry);
+    return entry.posts;
 }
 
 function monthPostsReady(groupId, range) {
     const saved = monthPostCache.get(monthCacheKey(groupId, range));
     return !!(saved && saved.ready);
+}
+
+function monthWallReady(groupId, range) {
+    const saved = monthPostCache.get(monthCacheKey(groupId, range));
+    return !!(saved && saved.wallOk && !saved.truncated);
 }
 
 function monthHasPost(groupId, range, postId) {
@@ -882,6 +895,7 @@ async function fetchMonthPosts(token, groupId, range) {
     const collected = [];
     let offset = 0;
     let code = 0;
+    let truncated = false;
     for (let page = 0; page < 4; page++) {
         const pack = await readWallPage(token, owner, offset);
         code = pack.code || code;
@@ -895,24 +909,28 @@ async function fetchMonthPosts(token, groupId, range) {
             return date && date < min ? date : min;
         }, Number.MAX_SAFE_INTEGER);
         if (oldest < start || items.length < 100) break;
+        if (page === 3) truncated = true;
     }
-    return { posts: activity.postsInRange(collected, range.start, range.end), raw: collected.length, code };
+    return { posts: activity.postsInRange(collected, range.start, range.end), raw: collected.length, code, truncated };
 }
 
 async function loadMonthPosts(token, groupId, range) {
     let found = [];
     let raw = 0;
     let code = 0;
+    let truncated = false;
+    let sawOk = false;
     for (const item of readTokens(token)) {
         try {
             const pack = await fetchMonthPosts(item, groupId, range);
             raw = Math.max(raw, pack.raw);
             if (pack.code) code = pack.code;
-            if (pack.posts.length) {
-                found = pack.posts;
-                code = 0;
-                break;
-            }
+            if (pack.code !== 0) continue;
+            sawOk = true;
+            code = 0;
+            truncated = !!pack.truncated;
+            found = pack.posts;
+            if (pack.posts.length) break;
         } catch (error) {
             code = Number(error && error.code) || code || -1;
         }
@@ -921,7 +939,10 @@ async function loadMonthPosts(token, groupId, range) {
         const mark = code ? `, код ${code}` : '';
         console.error(`ВК ${groupId}: посты ${range.label} не найдены, стена отдала ${raw} записей${mark}.`);
     }
-    return storeMonthPosts(groupId, range, found, found.length > 0 || raw > 0);
+    return storeMonthPosts(groupId, range, found, found.length > 0 || raw > 0, {
+        ok: sawOk && !truncated,
+        truncated
+    });
 }
 
 async function monthActivity(groupId, range, limit, options) {
@@ -1047,7 +1068,9 @@ async function listReactionIds(token, owner, postId, filter) {
     const ids = [];
     const seen = new Set();
     let offset = 0;
-    let ok = false;
+    let pages = 0;
+    let complete = false;
+    const pageSize = 1000;
     for (let page = 0; page < 3; page++) {
         await pause(80);
         let pack;
@@ -1056,40 +1079,63 @@ async function listReactionIds(token, owner, postId, filter) {
                 type: 'post',
                 owner_id: String(owner),
                 item_id: String(postId),
-                count: '1000',
+                count: String(pageSize),
                 offset: String(offset),
                 filter
             });
-            ok = true;
+            pages += 1;
         } catch (error) {
-            break;
+            return { ids, ok: pages > 0, complete: false };
         }
         const items = (pack && pack.items) || [];
-        if (!items.length) break;
         for (const item of items) {
             const id = Number(item && item.id ? item.id : item);
             if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
             seen.add(id);
             ids.push(id);
         }
-        offset += items.length;
-        const count = Number(pack && pack.count) || 0;
-        if (items.length < 1000 || (count && offset >= count)) break;
+        const reached = offset + items.length;
+        if (activity.reactionListComplete({
+            fetched: reached,
+            total: Number(pack && pack.count),
+            shortPage: items.length < pageSize,
+            failed: false
+        })) {
+            complete = true;
+            break;
+        }
+        offset = reached;
     }
-    return { ids, ok };
+    return { ids, ok: pages > 0, complete };
 }
 
-async function scanCommunityActivityNow(token, groupId) {
+async function applyFresh(groupId, kind, postId, freshIds, complete) {
+    if (!complete) return false;
+    const saved = await db.listPostActivity(groupId, kind, postId);
+    const decision = activity.syncPost(saved, groupId, kind, postId, freshIds, true);
+    for (const row of decision.remove) {
+        await db.removeActivity(row.userId, row.kind, row.objectKey, groupId);
+    }
+    return true;
+}
+
+async function scanCommunityActivityNow(token, groupId, range) {
     const owner = -Number(String(groupId || '').replace(/\D/g, ''));
     if (!owner) return null;
-    const range = activity.monthRange(new Date());
+    const month = range && range.start instanceof Date && range.end instanceof Date ? range : activity.monthRange(new Date());
     let posts = [];
-    try { posts = await loadMonthPosts(token, groupId, range); } catch (error) { return null; }
-    if (!posts.length) return null;
+    try { posts = await loadMonthPosts(token, groupId, month); } catch (error) { return null; }
+    if (!monthWallReady(groupId, month)) return null;
+    if (!posts.length) {
+        const empty = [];
+        empty.reconciled = true;
+        return empty;
+    }
     const score = new Map();
     const humans = new Set();
     let humanComments = 0;
     let sawWall = false;
+    let reconciled = true;
     function bump(vkId, field) {
         const id = Number(vkId);
         if (!Number.isInteger(id) || id <= 0) return;
@@ -1106,17 +1152,37 @@ async function scanCommunityActivityNow(token, groupId) {
             bump(id, 'likes');
             await awardReaction(groupId, 'like', `post:${post.id}`, id);
         }
+        try {
+            if (!await applyFresh(groupId, 'like', post.id, likers.ids, likers.complete)) reconciled = false;
+        } catch (error) {
+            reconciled = false;
+        }
 
         let comments = [];
-        try { comments = await listPostComments(token, owner, post.id); } catch (e) { comments = []; }
+        let commentsComplete = false;
+        try {
+            const pack = await listPostComments(token, owner, post.id);
+            comments = (pack && pack.comments) || [];
+            commentsComplete = !!(pack && pack.complete);
+        } catch (e) {
+            comments = [];
+            commentsComplete = false;
+        }
+        const humanIds = [];
         for (const comment of comments) {
             const fromId = Number(comment && (comment.from_id || comment.user_id));
             if (!Number.isInteger(fromId) || fromId <= 0 || !comment.id) continue;
+            humanIds.push(comment.id);
             humanComments += 1;
             humans.add(fromId);
             sawWall = true;
             bump(fromId, 'comments');
             await awardReaction(groupId, 'comment', `comment:${post.id}:${comment.id}`, fromId);
+        }
+        try {
+            if (!await applyFresh(groupId, 'comment', post.id, humanIds, commentsComplete)) reconciled = false;
+        } catch (error) {
+            reconciled = false;
         }
 
         const copies = await listReactionIds(token, owner, post.id, 'copies');
@@ -1125,18 +1191,41 @@ async function scanCommunityActivityNow(token, groupId) {
             bump(id, 'reposts');
             await awardReaction(groupId, 'repost', `repost:${post.id}:${id}`, id);
         }
+        try {
+            if (!await applyFresh(groupId, 'repost', post.id, copies.ids, copies.complete)) reconciled = false;
+        } catch (error) {
+            reconciled = false;
+        }
     }
-    console.log(`ВК ${groupId}: рейтинг ${range.label}, постов ${posts.length}, комментарии людей ${humanComments}, человек ${humans.size}, в зачёте ${score.size}.`);
-    return sawWall ? [...score.values()] : null;
+    console.log(`ВК ${groupId}: рейтинг ${month.label}, постов ${posts.length}, комментарии людей ${humanComments}, человек ${humans.size}, в зачёте ${score.size}.`);
+    if (!sawWall) return null;
+    const rows = [...score.values()];
+    rows.reconciled = reconciled;
+    return rows;
 }
 
-async function scanCommunityActivity(token, groupId) {
-    const key = String(groupId || '').replace(/\D/g, '');
-    if (!key) return;
+async function scanCommunityActivity(token, groupId, range) {
+    const id = String(groupId || '').replace(/\D/g, '');
+    if (!id) return;
+    const month = range && range.start instanceof Date ? range : activity.monthRange(new Date());
+    const key = `${id}:${month.start.toISOString()}`;
     if (reactionFlight.has(key)) return reactionFlight.get(key);
-    const job = scanCommunityActivityNow(token, groupId).finally(() => reactionFlight.delete(key));
+    const job = scanCommunityActivityNow(token, groupId, month).finally(() => reactionFlight.delete(key));
     reactionFlight.set(key, job);
     return job;
+}
+
+async function reconcileClosedMonth(groupId, range) {
+    const id = String(groupId || '').replace(/\D/g, '');
+    const item = communityList().find(entry => entry.id === id);
+    if (!item || !item.token || !range || !(range.end instanceof Date) || range.end.getTime() > Date.now()) return false;
+    let posts = [];
+    try { posts = await loadMonthPosts(item.token, id, range); } catch (error) { return false; }
+    if (!monthWallReady(id, range)) return false;
+    if (!posts.length) return true;
+    let wall = null;
+    try { wall = await scanCommunityActivity(item.token, id, range); } catch (error) { return false; }
+    return !!(wall && wall.reconciled);
 }
 
 function keepComment(list, seen, comment) {
@@ -1151,6 +1240,7 @@ async function listPostComments(token, owner, postId) {
     const list = [];
     const seen = new Set();
     let offset = 0;
+    let complete = true;
     for (let page = 0; page < 6; page++) {
         await pause(80);
         let pack;
@@ -1163,6 +1253,7 @@ async function listPostComments(token, owner, postId) {
                 thread_items_count: '10'
             });
         } catch (error) {
+            complete = false;
             break;
         }
         const items = (pack && pack.items) || [];
@@ -1175,6 +1266,7 @@ async function listPostComments(token, owner, postId) {
             const total = Number(thread && thread.count) || 0;
             if (comment && comment.id && total > replies.length) {
                 let threadOffset = 0;
+                let threadDone = false;
                 for (let deepPage = 0; deepPage < 4; deepPage++) {
                     await pause(80);
                     try {
@@ -1188,18 +1280,25 @@ async function listPostComments(token, owner, postId) {
                         const more = (deep && deep.items) || [];
                         more.forEach(reply => keepComment(list, seen, reply));
                         threadOffset += more.length;
-                        if (more.length < 100) break;
+                        if (more.length < 100) {
+                            threadDone = true;
+                            break;
+                        }
                     } catch (error) {
+                        complete = false;
                         break;
                     }
                 }
+                if (!threadDone) complete = false;
             }
         }
+        if (!complete) break;
         offset += items.length;
         const count = Number(pack && pack.count) || 0;
         if (items.length < 100 || (count && offset >= count)) break;
+        if (page === 5) complete = false;
     }
-    return list;
+    return { comments: list, complete };
 }
 
 const WALL_RECOUNT_MS = 12 * 60 * 60 * 1000;
@@ -3008,10 +3107,12 @@ async function noteActivity(update, groupId) {
             try { await loadMonthPosts(item.token, groupId, range); } catch (error) {}
         }
     }
-    if (!postId || !monthHasPost(groupId, range, postId)) return;
+    const postInMonth = !!(postId && monthHasPost(groupId, range, postId));
+    const step = activity.activityAction(hit, postInMonth);
+    if (step === 'skip') return;
     const account = accountId(hit.vkId);
     if (!account) return;
-    if (hit.remove) {
+    if (step === 'remove') {
         await db.removeActivity(account, hit.kind, hit.objectKey, groupId);
         return;
     }
@@ -3085,8 +3186,24 @@ function shopKeyboard(items) {
 
 async function sealPreviousMonth(groupId) {
     const range = activity.previousMonth(new Date());
-    const rows = await attachFaces((await monthActivity(groupId, range, 200)).rows);
-    return shop.closeMonth(groupId, range, rows);
+    const id = String(groupId || '').replace(/\D/g, '');
+    if (!id || !(range.end instanceof Date) || range.end.getTime() > Date.now()) return null;
+    const day = range.start.toISOString().slice(0, 10);
+    const key = `vk_month_${id}_${day}`;
+    if (await wallMarked(key)) return null;
+    if (await shop.monthSealed(id, day)) {
+        await wallFinish(key);
+        return null;
+    }
+    if (!await reconcileClosedMonth(id, range)) return null;
+    const rows = await attachFaces((await monthActivity(id, range, 200)).rows);
+    if (!rows.length) return null;
+    const closed = await shop.closeMonth(id, range, rows);
+    if (closed && closed.closed) {
+        await wallFinish(key);
+        db.note('sys', `ВК ${id}: месяц закрыт, бонусы и десятка учеников сохранены`).catch(() => {});
+    }
+    return closed;
 }
 
 async function sendShop(token, peerId, account, groupId) {
@@ -3886,7 +4003,12 @@ async function publishWeeklyRatings(now) {
                 wallDone.add(key);
                 continue;
             }
-            const rows = await attachFaces((await monthActivity(item.id, prev)).rows);
+            if (await shop.monthSealed(item.id, day)) {
+                await wallFinish(key);
+                continue;
+            }
+            if (!await reconcileClosedMonth(item.id, prev)) continue;
+            const rows = await attachFaces((await monthActivity(item.id, prev, 200)).rows);
             if (!rows.length) continue;
             await shop.closeMonth(item.id, prev, rows);
             await wallFinish(key);
