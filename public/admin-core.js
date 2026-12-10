@@ -67,6 +67,7 @@
     ['Финансы', ['financeDesk', 'packages']],
     ['Нейросети', ['models', 'tpl']],
     ['Коммуникации', ['tickets', 'broadcast']],
+    ['Сообщество', ['rate', 'shop']],
     ['Система', SYSTEM]
   ];
 

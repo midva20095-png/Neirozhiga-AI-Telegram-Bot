@@ -347,8 +347,7 @@ function isBananaCommunity(groupId) {
 }
 
 function textRows(groupId) {
-    const help = [textButton('Справка', { a: 'help' }, 'secondary')];
-    if (!isBananaCommunity(groupId)) help.push(textButton('Рейтинг', { a: 'rate' }, 'secondary'));
+    const help = [textButton('Справка', { a: 'help' }, 'secondary'), textButton('Рейтинг', { a: 'rate' }, 'secondary')];
     return [
         [textButton('Баланс', { a: 'balance' }, 'primary'), textButton('Модели', { a: 'models' }, 'primary')],
         [textButton('Пополнить', { a: 'pay' }, 'positive'), textButton('Перенос', { a: 'move' }, 'primary')],
@@ -431,8 +430,7 @@ function emailOk(value) {
 }
 
 function moreKeyboard(groupId) {
-    const row = [textButton('Справка', { a: 'help' }, 'primary')];
-    if (!isBananaCommunity(groupId)) row.push(textButton('Рейтинг', { a: 'rate' }, 'secondary'));
+    const row = [textButton('Справка', { a: 'help' }, 'primary'), textButton('Рейтинг', { a: 'rate' }, 'secondary')];
     return asBoard([
         row,
         [textButton('← Меню', { a: 'pay_back' }, 'secondary')]
@@ -1961,7 +1959,7 @@ async function sendStatus(token, peerId, account, groupId) {
     const model = catalog.getModel((await db.getCurrentModel(account)) || catalog.defaultModelKey('vk'), { audience: 'vk' });
     const empty = Number(balance) > 0 ? '' : '\n\nСейчас 0 кредитов. Нажмите «Пополнить» или откройте «Баланс» в кабинете. После оплаты они придут в этот чат.';
     await sendText(token, peerId,
-        `${communityTitle(groupId)}.\n\nБаланс: ${balance} кр.\nМодель: ${model ? model.name : 'текст'}.${empty}\n\n«Модели» — что генерировать. «Пополнить» — оплата в этот чат. «Кабинет» — история, баланс и помощь. «Шаблоны» и «Справка» — отдельные кнопки внизу.${isBananaCommunity(groupId) ? '' : ' «Рейтинг» тоже.'}`
+        `${communityTitle(groupId)}.\n\nБаланс: ${balance} кр.\nМодель: ${model ? model.name : 'текст'}.${empty}\n\n«Модели» — что генерировать. «Пополнить» — оплата в этот чат. «Кабинет» — история, баланс и помощь. «Шаблоны» и «Справка» — отдельные кнопки внизу. «Рейтинг» тоже.`
     );
 }
 
@@ -1972,12 +1970,9 @@ async function sendHelp(token, peerId, groupId) {
 
 async function openMenu(token, peerId, account, action, groupId) {
     if (action === 'hello' || action === 'balance') return sendStatus(token, peerId, account, groupId);
-    if (action === 'more') return sendText(token, peerId, isBananaCommunity(groupId) ? 'Справка.' : 'Справка или рейтинг.', moreKeyboard(groupId));
+    if (action === 'more') return sendText(token, peerId, 'Справка или рейтинг.', moreKeyboard(groupId));
     if (action === 'help') return sendHelp(token, peerId, groupId);
-    if (action === 'rate') {
-        if (isBananaCommunity(groupId)) return sendText(token, peerId, 'В бананаПапе нет рейтинга.', mainMenu(peerId, groupId));
-        return sendRating(token, peerId, account, groupId);
-    }
+    if (action === 'rate') return sendRating(token, peerId, account, groupId);
     if (action === 'models') {
         const board = JSON.parse(sectionKeyboard());
         if (board.buttons.length < 2) return sendText(token, peerId, 'Сейчас нет доступных моделей.');
@@ -3089,7 +3084,6 @@ function shopKeyboard(items) {
 }
 
 async function sealPreviousMonth(groupId) {
-    if (isBananaCommunity(groupId)) return null;
     const range = activity.previousMonth(new Date());
     const rows = await attachFaces((await monthActivity(groupId, range, 200)).rows);
     return shop.closeMonth(groupId, range, rows);
@@ -3138,12 +3132,6 @@ async function sendHonor(token, peerId, groupId) {
 
 async function holdShop(token, peerId, account, text, action, payload, groupId) {
     const key = String(account);
-    const shopAction = action === 'shop' || action === 'honor' || action === 'shop_buy' || action === 'promo' || action === 'promo_pkg' || action === 'promo_buy' || action === 'shop_credit';
-    if (isBananaCommunity(groupId) && (shopAction || pendingShop.has(key))) {
-        pendingShop.delete(key);
-        await sendText(token, peerId, 'В бананаПапе нет магазина, рейтинга и учеников. Промокод для оплаты пакета по-прежнему пишется при пополнении.', mainMenu(peerId, groupId));
-        return true;
-    }
     if (action === 'shop') {
         pendingShop.delete(key);
         await sendShop(token, peerId, account, groupId);
@@ -3890,7 +3878,6 @@ async function publishWeeklyRatings(now) {
     const prev = activity.previousMonth(moment);
     const day = prev.start.toISOString().slice(0, 10);
     for (const item of communityList()) {
-        if (isBananaCommunity(item.id)) continue;
         const key = `vk_month_${item.id}_${day}`;
         if (wallDone.has(key)) continue;
         try {
@@ -3950,7 +3937,6 @@ async function templateCoverFile(image) {
 
 async function publishPrize(groupId, range, winners) {
     const id = String(groupId || '').replace(/\D/g, '');
-    if (isBananaCommunity(id)) return false;
     const item = communityList().find(entry => entry.id === id);
     const list = (Array.isArray(winners) ? winners : []).filter(row => row && row.name).slice(0, 3);
     if (!item || !item.token || !list.length || !range || !(range.start instanceof Date)) return false;

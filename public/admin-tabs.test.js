@@ -43,12 +43,13 @@ test('вкладки админки стоят согласованными гр
         ['Финансы', ['financeDesk', 'packages']],
         ['Нейросети', ['models', 'tpl']],
         ['Коммуникации', ['tickets', 'broadcast']],
+        ['Сообщество', ['rate', 'shop']],
         ['Система', system]
     ]);
     assert.equal(admin.tabsFor('vk', '233239057').includes('donut'), false);
-    assert.equal(admin.tabsFor('vk', '233239057').includes('shop'), false);
+    assert.equal(admin.tabsFor('vk', '233239057').includes('shop'), true);
     assert.equal(admin.tabsFor('vk', '233239057').includes('assist'), false);
-    assert.equal(admin.tabsFor('vk', '233239057').includes('rate'), false);
+    assert.equal(admin.tabsFor('vk', '233239057').includes('rate'), true);
     assert.equal(admin.tabsFor('vk', '233239057').includes('broadcast'), true);
     assert.equal(admin.tabsFor('vk', '233239057').includes('models'), true);
     assert.equal(admin.tabFromHash('#donut', 'vk', '233239057'), 'home');
@@ -89,7 +90,7 @@ test('донат оставляет свои карточки, общие ост
     assert.equal(html.includes('Продолжение отключено, чтобы не отправить сообщения повторно'), true);
     assert.equal(html.includes('background:#f4f1ea'), true);
     const bananaHome = home.slice(home.indexOf("home.id === '233239057'"), home.indexOf('Смотрю сообщество'));
-    ['Участники', 'Доны', 'рейтинг', 'аудит', 'клуб'].forEach(label => {
+    ['Участники', 'Доны', 'аудит', 'клуб'].forEach(label => {
         assert.equal(bananaHome.includes(label), false, label);
     });
 });
