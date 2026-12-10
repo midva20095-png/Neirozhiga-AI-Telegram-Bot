@@ -194,8 +194,15 @@ test('первая установка идёт окном ВК, ключ пиш�
     assert.match(route, /status\(404\)/);
     assert.ok(route.indexOf('publishCover') < route.indexOf('needsInstallPreview'));
     assert.ok(route.indexOf('needsInstallPreview') < route.indexOf('setSetting'));
+    assert.doesNotMatch(route, /isBananaCommunity/);
+    assert.match(route, /communityList\(\)\.some\(item => item\.id === checked\.id\)/);
+    assert.match(route, /setSetting\(`vk_widget_\$\{checked\.id\}`, \{ token \}\)/);
     const refresh = fs.readFileSync(path.join(__dirname, '../core/vk.js'), 'utf8');
     const widgetRefresh = refresh.slice(refresh.indexOf('async function ensureCommunityWidget'), refresh.indexOf('module.exports'));
-    assert.match(widgetRefresh, /if \(!id \|\| isBananaCommunity\(id\)\) return;/);
+    assert.match(widgetRefresh, /if \(!id\) return;/);
+    assert.doesNotMatch(widgetRefresh, /isBananaCommunity/);
     assert.doesNotMatch(widgetRefresh, /needsInstallPreview|status\(404\)|PreviewBox/);
+    const boot = refresh.slice(refresh.indexOf('async function startVk'), refresh.indexOf('function widgetSettingKey'));
+    assert.match(boot, /ensureCommunityWidget\(item\.id\)\.catch/);
+    assert.doesNotMatch(boot, /isBananaCommunity/);
 });

@@ -699,7 +699,7 @@ function startWebApp(options) {
                 }
                 throw error;
             }
-            if (vk.communityList().some(item => item.id === checked.id) && !vk.isBananaCommunity(checked.id)) {
+            if (vk.communityList().some(item => item.id === checked.id)) {
                 await db.setSetting(`vk_widget_${checked.id}`, { token });
             }
             res.json({ ok: true });

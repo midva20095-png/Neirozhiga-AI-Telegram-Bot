@@ -4492,7 +4492,7 @@ async function startVk() {
         ensureLessonPin(item.token, item.id).catch(() => {
             console.error(`ВК ${item.id}: закреп уроков не подготовлен.`);
         });
-        if (!isBananaCommunity(item.id)) ensureCommunityWidget(item.id).catch(() => {});
+        ensureCommunityWidget(item.id).catch(() => {});
     }
 }
 
@@ -4502,7 +4502,7 @@ function widgetSettingKey(groupId) {
 
 async function ensureCommunityWidget(groupId) {
     const id = String(groupId || '').replace(/\D/g, '');
-    if (!id || isBananaCommunity(id)) return;
+    if (!id) return;
     try {
         const widget = require('./vk-widget');
         const saved = await db.getSettings([widgetSettingKey(id)]);
