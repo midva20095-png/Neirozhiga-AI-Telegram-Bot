@@ -71,7 +71,17 @@ window.__nyHost = function(msg){
     const id = String(msg.group_id || '').replace(/\D/g, '');
     const body = String(msg.code || '');
     if (!id || body.indexOf('cover_id') < 0 || body.length > 12000) { vkTell({ type: 'ny-widget-fail' }); return; }
-    vkSend('VKWebAppShowCommunityWidgetPreviewBox', { group_id: Number(id), type: 'cover_list', code: body });
+    const box = { group_id: Number(id), type: 'cover_list', code: body };
+    const sent = window.vkBridge && vkBridge.send
+      ? vkBridge.send('VKWebAppShowCommunityWidgetPreviewBox', box)
+      : Promise.reject(new Error('Нет окна ВК'));
+    Promise.resolve(sent).then(function(data){
+      if (data && data.result === false) vkTell({ type: 'ny-widget-fail' });
+      else vkTell({ type: 'ny-widget-shown' });
+    }).catch(function(error){
+      const reason = error && (error.error_reason || (error.error_data && error.error_data.error_reason) || error.message) || '';
+      vkTell({ type: 'ny-widget-fail', reason: String(reason).replace(/access_token=[^&\s]+/g, '').slice(0, 180) });
+    });
     return;
   }
   if (msg.type === 'ny-user-ask') {
@@ -129,6 +139,10 @@ window.addEventListener('message', function(event){
     return;
   }
   if (bridgeType === 'VKWebAppGetAuthTokenFailed') vkTell({ type: 'ny-user-token-fail' });
+  if (bridgeType === 'VKWebAppShowCommunityWidgetPreviewBoxResult') {
+    vkTell({ type: 'ny-widget-shown' });
+    return;
+  }
   if (String(bridgeType).indexOf('WidgetPreviewBoxFailed') >= 0) {
     const reason = bridgeData && (bridgeData.error_reason || (bridgeData.error_data && bridgeData.error_data.error_reason) || '');
     vkTell({ type: 'ny-widget-fail', reason: String(reason || '').replace(/access_token=[^&\s]+/g, '').slice(0, 180) });
@@ -1667,13 +1681,16 @@ function vkAdmin(){
   return role === 'admin' || role === 'editor';
 }
 function settingsRef(value){
-  return String(value || '').indexOf('community_installed_app_settings') === 0;
+  return String(value || '').indexOf('community_installed_app_settings') >= 0;
 }
 function communitySettings(){
-  return settingsRef(launchParam('vk_ref')) || settingsRef(launchParam('ref'));
+  const hash = String(location.hash || '').replace(/^#/, '').split('&')[0].split('?')[0];
+  return settingsRef(launchParam('vk_ref')) || settingsRef(launchParam('ref')) || settingsRef(hash);
 }
 function openCommunitySettings(){
-  if (!communitySettings() || !vkAdmin()) return false;
+  if (!communitySettings()) return false;
+  const role = launchParam('vk_viewer_group_role');
+  if (role === 'member' || role === 'none' || role === 'advertiser') return false;
   tab = 'menu';
   showSetup = true;
   return true;
@@ -1733,8 +1750,8 @@ function paintVkBot(){
 }
 function coverCode(groupId, ids){
   const group = String(groupId).replace(/\D/g, '');
-  const chat = 'https://vk.com/write-' + group;
-  const app = 'https://vk.com/app54901511_-' + group;
+  const chat = 'https://vk.ru/write-' + group;
+  const app = 'https://vk.ru/app54901511_-' + group;
   const rows = [
     { title: 'Чат ИИ', button: 'Написать', cover_id: ids.chat, url: chat, button_url: chat, title_url: chat },
     { title: 'Рейтинг', button: 'Открыть', cover_id: ids.rate, url: app, button_url: app, title_url: app },
@@ -1742,11 +1759,42 @@ function coverCode(groupId, ids){
   ];
   return 'return ' + JSON.stringify({ title: 'НейроЯга', rows }) + ';';
 }
+let coverPreview = null;
+let coverTimer = 0;
+function clearCoverTimer(){
+  if (!coverTimer) return;
+  clearTimeout(coverTimer);
+  coverTimer = 0;
+}
+function publishCovers(token, groupId, ids){
+  return fetch('/api/vk/widget', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: token, group_id: groupId, ids: ids })
+  });
+}
 async function placeCovers(){
   if (placingCovers) return;
-  placingCovers = true;
   const msg = document.getElementById('submsg');
   const pin = document.getElementById('door-pin');
+  if (coverPreview) {
+    placingCovers = true;
+    if (pin) pin.disabled = true;
+    if (msg) msg.textContent = 'Открываю окно ВК…';
+    nyPost({ type: 'ny-widget-show', group_id: Number(coverPreview.groupId), code: coverPreview.code });
+    clearCoverTimer();
+    coverTimer = setTimeout(function(){
+      coverTimer = 0;
+      if (!placingCovers) return;
+      placingCovers = false;
+      const latePin = document.getElementById('door-pin');
+      const lateMsg = document.getElementById('submsg');
+      if (latePin) latePin.disabled = false;
+      if (lateMsg && lateMsg.textContent === 'Открываю окно ВК…') lateMsg.textContent = 'Если окно ВК не открылось, нажмите «Подтвердить в окне ВК» ещё раз.';
+    }, 20000);
+    return;
+  }
+  placingCovers = true;
   if (pin) pin.disabled = true;
   if (msg) msg.textContent = 'Загружаю картинки…';
   try {
@@ -1767,20 +1815,18 @@ async function placeCovers(){
     const groupId = vkGroupId();
     if (!groupId) {
       if (msg) msg.textContent = 'Откройте кабинет из этого сообщества и поставьте кнопки ещё раз.';
-      if (pin) pin.disabled = false;
       return;
     }
-    const placed = await fetch('/api/vk/widget', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: token, group_id: groupId, ids: ids })
-    });
+    const placed = await publishCovers(token, groupId, ids);
     const placedBody = await placed.json().catch(function(){ return {}; });
     if (placed.status === 404) {
-      nyPost({ type: 'ny-widget-show', group_id: Number(groupId), code: coverCode(groupId, ids) });
-      if (msg) msg.textContent = 'Подтвердите кнопки в окне ВК.';
+      coverPreview = { token: token, groupId: groupId, ids: ids, code: coverCode(groupId, ids) };
+      if (pin) pin.textContent = 'Подтвердить в окне ВК';
+      if (msg) msg.textContent = 'Нажмите «Подтвердить в окне ВК». Подтвердите кнопки в окне ВК.';
       return;
     }
+    coverPreview = null;
+    if (pin) pin.textContent = 'Поставить на страницу';
     if (!placed.ok || !placedBody.ok) throw new Error(placedBody.error || 'ВК не поставил кнопки.');
     if (msg) msg.textContent = 'Кнопки стоят на странице сообщества.';
   } catch (e) {
@@ -1788,6 +1834,45 @@ async function placeCovers(){
   } finally {
     placingCovers = false;
     if (pin) pin.disabled = false;
+  }
+}
+let coverFinishing = false;
+async function finishCoverPreview(ok, reason){
+  if (coverFinishing) return;
+  coverFinishing = true;
+  clearCoverTimer();
+  const pending = coverPreview;
+  const msg = document.getElementById('submsg');
+  const pin = document.getElementById('door-pin');
+  placingCovers = false;
+  if (pin) pin.disabled = false;
+  if (!ok || !pending) {
+    if (msg) msg.textContent = reason || 'ВК не открыл окно кнопок. Откройте кабинет из сообщества ещё раз.';
+    coverFinishing = false;
+    return;
+  }
+  placingCovers = true;
+  if (pin) pin.disabled = true;
+  try {
+    const placed = await publishCovers(pending.token, pending.groupId, pending.ids);
+    const placedBody = await placed.json().catch(function(){ return {}; });
+    if (placed.ok && placedBody.ok) {
+      coverPreview = null;
+      if (pin) pin.textContent = 'Поставить на страницу';
+      if (msg) msg.textContent = 'Кнопки стоят на странице сообщества.';
+      return;
+    }
+    if (placed.status === 404) {
+      if (msg) msg.textContent = 'Подтвердите кнопки в окне ВК и нажмите «Подтвердить в окне ВК» ещё раз.';
+      return;
+    }
+    if (msg) msg.textContent = placedBody.error || 'ВК не поставил кнопки.';
+  } catch (e) {
+    if (msg) msg.textContent = e.message || 'ВК не поставил кнопки.';
+  } finally {
+    placingCovers = false;
+    if (pin) pin.disabled = false;
+    coverFinishing = false;
   }
 }
 function openSharedTpl(id, paint){
@@ -1850,9 +1935,11 @@ window.addEventListener('message', function(event){
   }
   if (data.type === 'ny-goal') { applyGoal(data.goal); return; }
   if (data.type === 'ny-tpl') { openSharedTpl(data.id); return; }
+  if (data.type === 'ny-widget-shown') { finishCoverPreview(true); return; }
   if (data.type !== 'ny-widget-fail') return;
   const note = document.getElementById('submsg');
-  if (note && vkAdmin()) note.textContent = (data.reason && String(data.reason)) || 'ВК не открыл окно кнопок. Откройте кабинет из сообщества ещё раз.';
+  if (note && vkAdmin()) finishCoverPreview(false, (data.reason && String(data.reason)) || 'ВК не открыл окно кнопок. Откройте кабинет из сообщества ещё раз.');
+  else finishCoverPreview(false, (data.reason && String(data.reason)) || '');
 });
 function viewMenu(){
   const mail = !!(me && me.mail);
@@ -6590,18 +6677,35 @@ function bindPlain(){
 }
 function bind(){
   const pin = document.getElementById('door-pin');
-  if (pin) pin.onclick = placeCovers;
+  if (pin) {
+    pin.onclick = placeCovers;
+    if (coverPreview) pin.textContent = 'Подтвердить в окне ВК';
+  }
   const gear = document.getElementById('door-setup');
   if (gear) gear.onclick = function(){ if (!vkAdmin()) return; showSetup = !showSetup; draw(); };
   document.querySelectorAll('[data-cover]').forEach(function(input){
     input.onchange = function(){ onCoverFile(input); };
   });
   const chat = document.getElementById('door-chat');
-  if (chat) chat.onclick = function(){ const url = chatLink(); if (url) openOut(url); };
+  if (chat) chat.onclick = function(){
+    if (showSetup || communitySettings()) { showSetup = true; tab = 'menu'; draw(); return; }
+    const url = chatLink();
+    if (url) openOut(url);
+  };
   const rate = document.getElementById('door-rate');
-  if (rate) rate.onclick = function(){ tab = 'rate'; wantMenu = false; draw(); };
+  if (rate) rate.onclick = function(){
+    if (showSetup || communitySettings()) { showSetup = true; tab = 'menu'; draw(); return; }
+    tab = 'rate';
+    wantMenu = false;
+    draw();
+  };
   const shopDoor = document.getElementById('door-shop');
-  if (shopDoor) shopDoor.onclick = function(){ tab = 'shop'; wantMenu = false; draw(); };
+  if (shopDoor) shopDoor.onclick = function(){
+    if (showSetup || communitySettings()) { showSetup = true; tab = 'menu'; draw(); return; }
+    tab = 'shop';
+    wantMenu = false;
+    draw();
+  };
   document.querySelectorAll('[data-go]').forEach(function(button){
     button.onclick = function(){ tab = button.dataset.go; draw(); };
   });

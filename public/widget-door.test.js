@@ -50,6 +50,13 @@ test('настройки сообщества открывают прежний 
     assert.match(place, /status === 404/);
     assert.match(place, /ny-widget-show/);
     assert.match(place, /Подтвердите кнопки в окне ВК/);
+    assert.match(place, /Подтвердить в окне ВК/);
+    assert.doesNotMatch(place, /vk\.com/);
+    assert.ok(place.indexOf('if (coverPreview)') < place.indexOf('askCommunityToken'));
+    const code = grab(html, 'coverCode');
+    assert.match(code, /vk\.ru\/write-/);
+    assert.match(code, /vk\.ru\/app54901511_-/);
+    assert.doesNotMatch(code, /vk\.com/);
 
     const location = { search: '', hash: '' };
     const window = { __nyApi: 'https://example.test' };
@@ -85,6 +92,19 @@ test('настройки сообщества открывают прежний 
     window.__vkLaunch.vk_viewer_group_role = 'member';
     assert.equal(api.communitySettings(), true);
     assert.equal(api.openCommunitySettings(), false);
+
+    window.__vkLaunch.vk_viewer_group_role = '';
+    assert.equal(api.openCommunitySettings(), true);
+    assert.deepEqual(api.state(), { tab: 'menu', showSetup: true });
+
+    window.__vkLaunch = {
+        sign: 'bridge-sign',
+        vk_user_id: '82156740',
+        vk_group_id: '230706467'
+    };
+    const hashed = cabinet(html)(window, { search: '', hash: '#community_installed_app_settings' });
+    assert.equal(hashed.communitySettings(), true);
+    assert.equal(hashed.openCommunitySettings(), true);
 
     window.__vkLaunch.vk_viewer_group_role = 'admin';
     window.__vkLaunch.vk_ref = 'community_installed_app_settings"+hrefparams';

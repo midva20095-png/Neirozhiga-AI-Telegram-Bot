@@ -13,11 +13,11 @@ function groupNumber(groupId) {
 }
 
 function chatLink(groupId) {
-    return `https://vk.com/write-${groupNumber(groupId)}`;
+    return `https://vk.ru/write-${groupNumber(groupId)}`;
 }
 
 function appLink(groupId) {
-    return `https://vk.com/app54901511_-${groupNumber(groupId)}`;
+    return `https://vk.ru/app54901511_-${groupNumber(groupId)}`;
 }
 
 function coverWidgetCode(groupId, ids) {
