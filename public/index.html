@@ -1042,7 +1042,7 @@ async function load(){
     draw();
     return;
   }
-  if (!userId) { if (!window.__vkGoal) openCommunitySettings(); draw(); return; }
+  if (!userId) { if (!window.__vkGoal) openCommunitySettings(); keepWidgetInstall(); draw(); return; }
   try {
     let r;
     try { r = await fetchT('/api/me', {headers: authHeaders()}, 18000); }
@@ -1051,7 +1051,7 @@ async function load(){
       r = await fetchT('/api/me', {headers: authHeaders()}, 18000);
     }
     if (!live()) return;
-    if (r.status === 401) { me = null; draw(); return; }
+    if (r.status === 401) { me = null; keepWidgetInstall(); draw(); return; }
     if (r.status === 503) {
       const closed = await r.json().catch(function(){ return {}; });
       if (closed.maintenance) { me = { maintenance: true }; draw(); return; }
@@ -1076,12 +1076,13 @@ async function load(){
   markVkChrome();
   if (!isVk() && (tab==='rate' || tab==='shop' || tab==='menu' || tab==='cab' || tab==='assist' || tab==='mine')) tab = 'gen';
   if (bananaApp() && (tab==='rate' || tab==='shop')) tab = 'gen';
-  if (isVk() && tab === 'menu' && !window.__vkGoal && !communitySettings()) tab = 'gen';
+  if (isVk() && tab === 'menu' && !window.__vkGoal && !communitySettings() && !coverPreview) tab = 'gen';
   if (window.__vkGoal === 'rate' && !bananaApp()) tab = 'rate';
   if (window.__vkGoal === 'shop' && !bananaApp()) tab = 'shop';
   if (window.__vkGoal === 'help') tab = 'help';
   if (pendingPkg) tab = 'top';
   if (!window.__vkGoal) openCommunitySettings();
+  keepWidgetInstall();
   draw();
   await Promise.all([loadConfig(), loadTemplates()]);
   if (!live()) return;
@@ -1674,6 +1675,10 @@ function draw(){
   if (tab === 'hist' || document.querySelector('[data-iosimage]')) watchWorkImages();
   pinSupportBar();
   pinChatBar();
+  if (coverPreview && !communitySettings()) {
+    const installNote = document.getElementById('submsg');
+    if (installNote && !installNote.textContent) installNote.textContent = 'Нажмите «Установить». В окне ВК подтвердите кнопки.';
+  }
 }
 function vkAdmin(){
   const role = launchParam('vk_viewer_group_role');
@@ -1770,6 +1775,23 @@ async function placeCovers(){
   const msg = document.getElementById('submsg');
   const pin = document.getElementById('door-pin');
   if (coverPreview) {
+    if (communitySettings()) {
+      try {
+        sessionStorage.setItem('ny_widget_install', JSON.stringify({
+          groupId: String(coverPreview.groupId),
+          code: coverPreview.code,
+          at: Date.now()
+        }));
+      } catch (e) {}
+      const url = 'https://vk.ru/app54901511_-' + coverPreview.groupId + '#widget-install';
+      if (msg) msg.textContent = 'Открываю приложение, чтобы ВК показал окно установки.';
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_top';
+      document.body.appendChild(link);
+      link.click();
+      return;
+    }
     placingCovers = true;
     if (pin) pin.disabled = true;
     if (msg) msg.textContent = 'Открываю окно ВК…';
@@ -1818,6 +1840,25 @@ async function placeCovers(){
     placingCovers = false;
     if (pin) pin.disabled = false;
   }
+}
+function keepWidgetInstall(){
+  if (window.__vkGoal || communitySettings()) return false;
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('ny_widget_install') || 'null'); } catch (e) { saved = null; }
+  if (!saved || !saved.code || !saved.groupId) return false;
+  if (saved.at && Date.now() - Number(saved.at) > 10 * 60 * 1000) {
+    try { sessionStorage.removeItem('ny_widget_install'); } catch (e) {}
+    return false;
+  }
+  const id = vkGroupId();
+  const groupId = String(saved.groupId).replace(/\D/g, '');
+  if (id && id !== groupId) return false;
+  try { sessionStorage.removeItem('ny_widget_install'); } catch (e) {}
+  coverPreview = { groupId: groupId, code: String(saved.code), ids: {}, token: '' };
+  if (!window.__vkGroup) window.__vkGroup = groupId;
+  tab = 'menu';
+  showSetup = true;
+  return true;
 }
 function finishCoverPreview(shown, reason){
   clearCoverTimer();
@@ -1909,10 +1950,11 @@ function viewMenu(){
     const src = widgetPics[row[0]] || ('/widget/' + row[0] + '.jpg');
     return '<button type="button" class="banner" id="door-'+row[0]+'"><img alt="'+row[1]+'" src="'+src+'"><span>'+row[2]+'</span></button>';
   }).join('');
-  const gear = vkAdmin()
+  const canPin = vkAdmin() || (typeof coverPreview !== 'undefined' && !!coverPreview);
+  const gear = canPin
     ? '<button type="button" class="sub" id="door-setup">'+(showSetup?'Скрыть настройки':'Настройки')+'</button>'
     : '';
-  const setup = vkAdmin() && showSetup
+  const setup = canPin && showSetup
     ? '<div class="setup"><p class="hint">Чат открывает переписку. Рейтинг и магазин открывают это приложение.</p>'+
       '<label class="filebtn">Своя картинка для чата<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="chat"></label>'+
       '<label class="filebtn">Своя картинка для рейтинга<input type="file" accept="image/jpeg,image/png,image/webp" data-cover="rate"></label>'+

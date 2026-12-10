@@ -51,6 +51,11 @@ test('настройки сообщества открывают прежний 
     assert.match(place, /ny-widget-show/);
     assert.match(place, /Установить/);
     assert.match(place, /только это ставит кнопки на страницу/);
+    assert.match(place, /ny_widget_install/);
+    assert.match(place, /target = '_top'/);
+    assert.ok(place.indexOf('communitySettings()') < place.indexOf('ny-widget-show'));
+    assert.match(load, /keepWidgetInstall\(\)/);
+    assert.match(load, /!coverPreview/);
     assert.doesNotMatch(place, /Кнопки стоят на странице/);
     assert.doesNotMatch(place, /\/api\/vk\/widget'/);
     assert.doesNotMatch(place, /vk\.com/);
@@ -145,6 +150,41 @@ test('обычный вход администратора остаётся ча
     assert.match(banana, /door-rate/);
     assert.match(banana, /door-shop/);
     assert.match(banana, /Поставить на страницу/);
+});
+
+test('черновик кнопок открывается на странице приложения и не в панели настроек', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const src = ['launchParam', 'vkGroupId', 'settingsRef', 'communitySettings', 'keepWidgetInstall'].map(name => grab(html, name)).join('\n');
+    const run = new Function('window', 'location', 'sessionStorage', `
+        let tab = 'gen';
+        let showSetup = false;
+        let coverPreview = null;
+        ${src}
+        return { keepWidgetInstall, state: function(){ return { tab: tab, showSetup: showSetup, coverPreview: coverPreview }; } };
+    `);
+    const store = {};
+    const sessionStorage = {
+        getItem: function(key){ return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null; },
+        setItem: function(key, value){ store[key] = String(value); },
+        removeItem: function(key){ delete store[key]; }
+    };
+    const draft = JSON.stringify({ groupId: '233239057', code: 'return {"title":"НейроЯга"};', at: Date.now() });
+    store.ny_widget_install = draft;
+    const settings = run({ __nyApi: 'https://example.test' }, { search: '?vk_group_id=233239057&vk_ref=community_installed_app_settings', hash: '' }, sessionStorage);
+    assert.equal(settings.keepWidgetInstall(), false);
+    assert.equal(store.ny_widget_install, draft);
+    const page = run({ __nyApi: 'https://example.test' }, { search: '?vk_group_id=233239057', hash: '' }, sessionStorage);
+    assert.equal(page.keepWidgetInstall(), true);
+    assert.equal(store.ny_widget_install, undefined);
+    assert.deepEqual(page.state(), {
+        tab: 'menu',
+        showSetup: true,
+        coverPreview: { groupId: '233239057', code: 'return {"title":"НейроЯга"};', ids: {}, token: '' }
+    });
+    store.ny_widget_install = draft;
+    const other = run({ __nyApi: 'https://example.test' }, { search: '?vk_group_id=214554778', hash: '' }, sessionStorage);
+    assert.equal(other.keepWidgetInstall(), false);
+    assert.equal(store.ny_widget_install, draft);
 });
 
 test('первая установка идёт окном ВК, ключ пишется после обновления', () => {
