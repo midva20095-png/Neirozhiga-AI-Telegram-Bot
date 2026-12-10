@@ -147,7 +147,7 @@ window.addEventListener('message', function(event){
     [bridgeData, bridgeData && bridgeData.params, bridgeData && bridgeData.data].forEach(function(level){
       if (!level || typeof level !== 'object') return;
       Object.keys(level).forEach(function(key){
-        if (key === 'sign' || key.indexOf('vk_') === 0) bag[key] = level[key];
+        if (key === 'sign' || key === 'ref' || key.indexOf('vk_') === 0) bag[key] = level[key];
       });
     });
     const id = String(bag.vk_group_id || (bridgeData && bridgeData.group_id) || '').replace(/\\D/g, '');
@@ -181,6 +181,10 @@ window.addEventListener('message', function(event){
     tell({ type: 'ny-user-token-fail' });
     return;
   }
+  if (bridgeType === 'VKWebAppShowCommunityWidgetPreviewBoxResult') {
+    tell({ type: 'ny-widget-result', result: !!(bridgeData && bridgeData.result === true) });
+    return;
+  }
   if (String(bridgeType).indexOf('WidgetPreviewBoxFailed') >= 0) {
     const reason = bridgeData && (bridgeData.error_reason || (bridgeData.error_data && bridgeData.error_data.error_reason) || '');
     tell({ type: 'ny-widget-fail', reason: String(reason || '').replace(/access_token=[^&\\s]+/g, '').slice(0, 180) });
@@ -195,7 +199,7 @@ html = html.replace(/<link href="https:\/\/fonts\.googleapis\.com[^"]*" rel="sty
 const saver = fs.readFileSync(path.join(root, 'save-work.js'), 'utf8');
 if (!html.includes('<script src="/save-work.js"></script>')) throw new Error('В кабинете нет сохранения работ');
 html = html.replace('<script src="/save-work.js"></script>', '<script>\n' + saver + '\n</script>');
-for (const name of ['trades.js', 'gen-client.js', 'chat-ui.js']) {
+for (const name of ['trades.js', 'gen-client.js', 'chat-ui.js', 'widget-desk.js']) {
     const tag = '<script src="' + (name === 'trades.js' ? '' : '/') + name + '"></script>';
     if (!html.includes(tag)) throw new Error('В кабинете нет скрипта ' + name);
     const code = fs.readFileSync(path.join(root, name), 'utf8');
