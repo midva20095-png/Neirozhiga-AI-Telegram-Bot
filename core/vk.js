@@ -410,6 +410,25 @@ const pendingJob = new Map();
 const pendingAudit = new Set();
 const pendingClub = new Set();
 const pendingAdmin = new Set();
+
+function chatKey(account, groupId) {
+    const user = String(account);
+    const group = String(groupId || '').replace(/\D/g, '');
+    return group ? `${group}:${user}` : user;
+}
+
+function chatHolds(account, groupId) {
+    const key = chatKey(account, groupId);
+    return {
+        pay: pendingPay.has(key),
+        move: pendingMove.has(key),
+        shop: pendingShop.has(key),
+        job: pendingJob.has(key),
+        audit: pendingAudit.has(key),
+        club: pendingClub.has(key),
+        admin: pendingAdmin.has(key)
+    };
+}
 const runningAudit = new Set();
 let tellTelegram = async () => {};
 
@@ -625,16 +644,15 @@ function modeHolds(mode, action) {
     return action !== 'pay_back' && action !== 'opt_cancel';
 }
 
-function dialogKind(account) {
-    const key = String(account);
+function dialogKind(key) {
     if (pendingAudit.has(key)) return 'audit';
     if (pendingClub.has(key)) return 'club';
     if (pendingAdmin.has(key)) return 'admin';
     return '';
 }
 
-async function rememberDialog(account, mode) {
-    const key = String(account);
+async function rememberDialog(account, mode, groupId) {
+    const key = chatKey(account, groupId);
     pendingAudit.delete(key);
     pendingClub.delete(key);
     pendingAdmin.delete(key);
@@ -642,19 +660,22 @@ async function rememberDialog(account, mode) {
     if (mode === 'club') pendingClub.add(key);
     if (mode === 'admin') pendingAdmin.add(key);
     const kept = mode === 'audit' || mode === 'club' || mode === 'admin' ? mode : '';
-    try { await db.setVkMode(account, kept); } catch (error) {}
+    try { await db.setVkDialog(account, groupId, kept); } catch (error) {}
 }
 
-async function restoreDialog(account) {
-    const live = dialogKind(account);
+async function restoreDialog(account, groupId) {
+    const key = chatKey(account, groupId);
+    const live = dialogKind(key);
     if (live) return live;
     let mode = '';
-    try { mode = await db.getVkMode(account); } catch (error) { return ''; }
-    const key = String(account);
+    try { mode = await db.getVkDialog(account, groupId); } catch (error) { return ''; }
+    if (!mode) {
+        try { mode = await db.claimLegacyVkMode(account, groupId); } catch (error) { mode = ''; }
+    }
     if (mode === 'audit') pendingAudit.add(key);
     if (mode === 'club') pendingClub.add(key);
     if (mode === 'admin') pendingAdmin.add(key);
-    return dialogKind(account);
+    return dialogKind(key);
 }
 
 function knownVkCode(error) {
@@ -2013,11 +2034,12 @@ async function chooseModel(token, peerId, account, key) {
 async function askOrRun(token, peerId, account, job) {
     const model = catalog.getModel(job.modelKey, { audience: 'vk' });
     const step = model && choiceKeyboard(model, job);
+    const key = chatKey(account, job && job.groupId);
     if (step) {
-        pendingJob.set(String(account), job);
+        pendingJob.set(key, job);
         return sendText(token, peerId, step.text, step.keyboard);
     }
-    pendingJob.delete(String(account));
+    pendingJob.delete(key);
     runJob(token, peerId, account, job).catch(() => {
         console.error('ВК: генерация не завершилась.');
     });
@@ -2039,16 +2061,16 @@ async function loadPhotoBuffers(urls) {
     return buffers;
 }
 
-function takeReferencePhotos(account, fresh) {
-    const key = String(account);
+function takeReferencePhotos(account, fresh, groupId) {
+    const key = chatKey(account, groupId);
     const held = heldPhotos.get(key);
     heldPhotos.delete(key);
     const age = held ? Date.now() - held.at : PHOTO_HOLD_MS;
     return keepPhotos(held && held.buffers, fresh, age);
 }
 
-function stashPhotos(account, fresh, prompt) {
-    const key = String(account);
+function stashPhotos(account, fresh, prompt, groupId) {
+    const key = chatKey(account, groupId);
     const held = heldPhotos.get(key);
     const age = held ? Date.now() - held.at : PHOTO_HOLD_MS;
     const older = held && age < PHOTO_HOLD_MS ? held.buffers : [];
@@ -2058,8 +2080,8 @@ function stashPhotos(account, fresh, prompt) {
     return buffers;
 }
 
-function takeHeldPrompt(account) {
-    const held = heldPhotos.get(String(account));
+function takeHeldPrompt(account, groupId) {
+    const held = heldPhotos.get(chatKey(account, groupId));
     return held && held.prompt ? String(held.prompt) : '';
 }
 
@@ -2079,16 +2101,17 @@ async function loadVoiceBuffer(voice) {
 
 async function beginAvatar(token, peerId, account, pack) {
     const modelKey = (await db.getCurrentModel(account)) || catalog.defaultModelKey('vk');
-    const remembered = takeHeldPrompt(account);
+    const groupId = pack.groupId || '';
+    const remembered = takeHeldPrompt(account, groupId);
     if (pack.fresh.length && !pack.voice) {
-        stashPhotos(account, pack.fresh, pack.text || remembered);
+        stashPhotos(account, pack.fresh, pack.text || remembered, groupId);
         await sendText(token, peerId, 'Фото получил. Теперь отправьте голосовое — человек на фото его произнесёт.');
         return;
     }
-    const photos = pack.fresh.length ? takeReferencePhotos(account, pack.fresh) : takeReferencePhotos(account, []);
+    const photos = pack.fresh.length ? takeReferencePhotos(account, pack.fresh, groupId) : takeReferencePhotos(account, [], groupId);
     const prompt = pack.text || remembered;
     if (!pack.voice) {
-        if (photos.length) stashPhotos(account, photos, prompt);
+        if (photos.length) stashPhotos(account, photos, prompt, groupId);
         await sendText(token, peerId, 'Говорящее фото: отправьте фото, затем голосовое сообщение.');
         return;
     }
@@ -2098,7 +2121,7 @@ async function beginAvatar(token, peerId, account, pack) {
     }
     const audio = await loadVoiceBuffer(pack.voice);
     if (!audio) {
-        stashPhotos(account, photos, prompt);
+        stashPhotos(account, photos, prompt, groupId);
         await sendText(token, peerId, 'Голосовое не прочиталось. Отправьте его ещё раз.');
         return;
     }
@@ -2488,7 +2511,7 @@ async function runJob(token, peerId, account, job) {
 }
 
 async function holdPayment(token, peerId, account, text, action, groupId) {
-    const key = String(account);
+    const key = chatKey(account, groupId);
     const pending = pendingPay.get(key);
     if (!pending) return false;
     if (pending.stage === 'link') {
@@ -2562,8 +2585,8 @@ async function holdPayment(token, peerId, account, text, action, groupId) {
     return true;
 }
 
-async function holdMove(token, peerId, account, text, action) {
-    const key = String(account);
+async function holdMove(token, peerId, account, text, action, groupId) {
+    const key = chatKey(account, groupId);
     const pending = pendingMove.get(key);
     if (!pending) return false;
     if (action === 'move_yes') {
@@ -2632,8 +2655,8 @@ async function holdMove(token, peerId, account, text, action) {
 }
 
 async function goBack(token, peerId, account, groupId) {
-    const key = String(account);
-    if (runningJob.has(key) || gen.isBusy(account)) {
+    const key = chatKey(account, groupId);
+    if (runningJob.has(String(account)) || gen.isBusy(account)) {
         return sendText(token, peerId, 'Ответ ещё готовится.', payLockKeyboard());
     }
     const job = pendingJob.get(key);
@@ -2662,7 +2685,7 @@ async function goBack(token, peerId, account, groupId) {
     }
     pendingMove.delete(key);
     pendingShop.delete(key);
-    await rememberDialog(account, '');
+    await rememberDialog(account, '', groupId);
     return sendText(token, peerId, 'Вы в меню.', mainMenu(peerId, groupId));
 }
 
@@ -2690,7 +2713,7 @@ async function sendParts(token, peerId, text, keyboard, between) {
 }
 
 async function holdAudit(token, peerId, account, text, action, groupId) {
-    const key = String(account);
+    const key = chatKey(account, groupId);
     if (!pendingAudit.has(key)) return false;
     if (action) return false;
     const raw = String(text || '').trim();
@@ -2705,7 +2728,7 @@ async function holdAudit(token, peerId, account, text, action, groupId) {
     runningAudit.add(key);
     await sendText(token, peerId, waitLine('Аудит', 'Смотрю сообщество. Отчёт придёт в этот чат. После него можно сразу прислать следующую ссылку.'), menuBackKeyboard());
     audit.run(raw, token).then(async report => {
-        const still = dialogKind(account) === 'audit';
+        const still = dialogKind(key) === 'audit';
         const board = still ? menuBackKeyboard() : mainMenu(peerId, groupId);
         await sendParts(token, peerId, report, board);
         if (!still) return;
@@ -2714,7 +2737,7 @@ async function holdAudit(token, peerId, account, text, action, groupId) {
         const shown = error && error.audit
             ? error.message
             : 'Не получилось разобрать это сообщество. Проверьте, что оно открытое и ссылка верная.';
-        const stillAudit = dialogKind(account) === 'audit';
+        const stillAudit = dialogKind(key) === 'audit';
         const board = stillAudit ? menuBackKeyboard() : mainMenu(peerId, groupId);
         try { await sendText(token, peerId, stillAudit ? waitLine('Аудит', shown) : shown, board); } catch (e) {}
     }).finally(() => runningAudit.delete(key));
@@ -2786,7 +2809,7 @@ async function holdAdmin(token, peerId, account, text, action) {
 }
 
 async function holdClub(token, peerId, account, text, action, groupId) {
-    const key = String(account);
+    const key = chatKey(account, groupId);
     if (!pendingClub.has(key)) return false;
     if (action) return false;
     const raw = String(text || '').trim();
@@ -2801,14 +2824,15 @@ async function holdClub(token, peerId, account, text, action, groupId) {
 }
 
 async function reply(token, peerId, account, text, payload, groupId, photoUrls, voice) {
+    const key = chatKey(account, groupId);
     let action = menuAction(text, payload);
     if (action === 'audit' && !auditHere(groupId) && !(payload && payload.a === 'audit')) action = '';
     if (action === 'opt_cancel') {
-        pendingPay.delete(String(account));
-        pendingMove.delete(String(account));
-        pendingJob.delete(String(account));
-        pendingShop.delete(String(account));
-        await rememberDialog(account, '');
+        pendingPay.delete(key);
+        pendingMove.delete(key);
+        pendingJob.delete(key);
+        pendingShop.delete(key);
+        await rememberDialog(account, '', groupId);
         try { await db.clearDonutSurvey(account, groupId); } catch (error) {}
         return sendText(token, peerId, 'Запрос отменён.', mainMenu(peerId, groupId));
     }
@@ -2816,12 +2840,12 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         try { await db.clearDonutSurvey(account, groupId); } catch (error) {}
         return goBack(token, peerId, account, groupId);
     }
-    const mode = await restoreDialog(account);
+    const mode = await restoreDialog(account, groupId);
     if (mode === 'admin' && modeHolds(mode, action)) return holdAdmin(token, peerId, account, text, action);
     if (modeHolds(mode, action) && auditHere(groupId)) return holdDialog(token, peerId, account, text, action, groupId, mode);
     if (await holdDonutSurvey(token, peerId, account, text, action, payload, groupId)) return;
     if (action === 'quality' || action === 'duration' || action === 'size') {
-        const job = pendingJob.get(String(account));
+        const job = pendingJob.get(key);
         if (!job) return sendText(token, peerId, 'Запрос устарел. Напишите его ещё раз.', mainMenu(peerId));
         if (action === 'quality') job.quality = payload.q;
         if (action === 'duration') job.duration = Number(payload.d);
@@ -2829,14 +2853,14 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         return askOrRun(token, peerId, account, job);
     }
     if (action === 'pack') {
-        pendingJob.delete(String(account));
-        pendingAudit.delete(String(account));
-        pendingClub.delete(String(account));
-        pendingAdmin.delete(String(account));
+        pendingJob.delete(key);
+        pendingAudit.delete(key);
+        pendingClub.delete(key);
+        pendingAdmin.delete(key);
         const pkg = catalog.getPackage(payload && payload.p);
         if (!pkg) return sendText(token, peerId, 'Пакет недоступен.');
-        pendingMove.delete(String(account));
-        pendingPay.set(String(account), { stage: 'email', pkgId: pkg.id, groupId: String(groupId || '').replace(/\D/g, ''), attemptId: crypto.randomUUID() });
+        pendingMove.delete(key);
+        pendingPay.set(key, { stage: 'email', pkgId: pkg.id, groupId: String(groupId || '').replace(/\D/g, ''), attemptId: crypto.randomUUID() });
         return sendText(
             token,
             peerId,
@@ -2845,12 +2869,12 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         );
     }
     if (action === 'move') {
-        pendingJob.delete(String(account));
-        pendingPay.delete(String(account));
-        pendingAudit.delete(String(account));
-        pendingClub.delete(String(account));
-        pendingAdmin.delete(String(account));
-        pendingMove.set(String(account), { stage: 'who' });
+        pendingJob.delete(key);
+        pendingPay.delete(key);
+        pendingAudit.delete(key);
+        pendingClub.delete(key);
+        pendingAdmin.delete(key);
+        pendingMove.set(key, { stage: 'who' });
         const shown = String(account).replace(/^-/, '');
         return sendText(
             token,
@@ -2860,14 +2884,14 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         );
     }
     if (await holdPayment(token, peerId, account, text, action, groupId)) return;
-    if (await holdMove(token, peerId, account, text, action)) return;
+    if (await holdMove(token, peerId, account, text, action, groupId)) return;
     if (await holdShop(token, peerId, account, text, action, payload, groupId)) return;
     if (action === 'audit') {
-        pendingJob.delete(String(account));
-        pendingPay.delete(String(account));
-        pendingMove.delete(String(account));
+        pendingJob.delete(key);
+        pendingPay.delete(key);
+        pendingMove.delete(key);
         if (!auditHere(groupId)) return sendText(token, peerId, 'Вы в меню.', mainMenu(peerId, groupId));
-        await rememberDialog(account, 'audit');
+        await rememberDialog(account, 'audit', groupId);
         return sendText(
             token,
             peerId,
@@ -2877,44 +2901,44 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
     }
     if (await holdAudit(token, peerId, account, text, action, groupId)) return;
     if (action === 'club') {
-        pendingJob.delete(String(account));
-        pendingPay.delete(String(account));
-        pendingMove.delete(String(account));
+        pendingJob.delete(key);
+        pendingPay.delete(key);
+        pendingMove.delete(key);
         if (!auditHere(groupId)) return sendText(token, peerId, 'Вы в меню.', mainMenu(peerId, groupId));
-        await rememberDialog(account, 'club');
+        await rememberDialog(account, 'club', groupId);
         return sendText(token, peerId, waitLine('Клуб', club.overview()), menuBackKeyboard());
     }
     if (await holdClub(token, peerId, account, text, action, groupId)) return;
     if (action === 'admin') {
-        pendingJob.delete(String(account));
-        pendingPay.delete(String(account));
-        pendingMove.delete(String(account));
-        pendingShop.delete(String(account));
-        await rememberDialog(account, 'admin');
+        pendingJob.delete(key);
+        pendingPay.delete(key);
+        pendingMove.delete(key);
+        pendingShop.delete(key);
+        await rememberDialog(account, 'admin', groupId);
         return holdAdmin(token, peerId, account, '', 'admin');
     }
     if (action) {
-        pendingAudit.delete(String(account));
-        pendingClub.delete(String(account));
-        pendingAdmin.delete(String(account));
+        pendingAudit.delete(key);
+        pendingClub.delete(key);
+        pendingAdmin.delete(key);
     }
     if (action === 'group') {
-        pendingJob.delete(String(account));
+        pendingJob.delete(key);
         if (!payload || !catalog.GROUPS[payload.g]) return sendText(token, peerId, 'Раздел недоступен.');
         const savedModel = await db.getCurrentModel(account);
         const groupName = catalog.GROUPS[payload.g];
         return sendText(token, peerId, screenLine(`${groupName}. Выберите модель внизу.`, 'Модели', groupName), modelKeyboard(payload.g, savedModel || ''));
     }
     if (action === 'model') {
-        pendingJob.delete(String(account));
+        pendingJob.delete(key);
         return chooseModel(token, peerId, account, payload && payload.m);
     }
     if (action) {
-        pendingJob.delete(String(account));
+        pendingJob.delete(key);
         return openMenu(token, peerId, account, action, groupId);
     }
     const fresh = await loadPhotoBuffers(photoUrls);
-    if (photoBursts.has(String(account)) || fresh.length) {
+    if (photoBursts.has(key) || fresh.length) {
         return queuePhotoTurn(token, peerId, account, { prompt: text, photos: fresh, groupId, voice });
     }
     const modelKeyNow = (await db.getCurrentModel(account)) || catalog.defaultModelKey('vk');
@@ -2926,7 +2950,7 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         await sendText(token, peerId, 'Напишите запрос или нажмите кнопку внизу.');
         return;
     }
-    const photos = takeReferencePhotos(account, fresh);
+    const photos = takeReferencePhotos(account, fresh, groupId);
     if (photos.length) console.log(`ВК: в запрос взято фото, ${photos.length} шт.`);
     return askOrRun(token, peerId, account, { prompt: text, modelKey: modelKeyNow, quality: '', duration: 0, aspect: '', groupId: groupId || '', photos });
 }
@@ -2934,7 +2958,7 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
 const photoBursts = new Map();
 
 function queuePhotoTurn(token, peerId, account, pack) {
-    const key = String(account);
+    const key = chatKey(account, pack && pack.groupId);
     const burst = photoBursts.get(key);
     const joined = joinPhotoBurst(burst, pack);
     const next = { token, peerId, account, ...joined };
@@ -2963,14 +2987,14 @@ async function finishPhotoBurst(key) {
     }
     if (!burst.prompt) {
         if (!burst.photos.length) return;
-        const saved = stashPhotos(burst.account, burst.photos);
+        const saved = stashPhotos(burst.account, burst.photos, '', burst.groupId);
         const line = saved.length > 1
             ? `Фото получил: ${saved.length}. Напишите, что сделать с этими кадрами.`
             : 'Фото получил. Напишите, что сделать с этим человеком или кадром.';
         await sendText(burst.token, burst.peerId, line);
         return;
     }
-    const photos = takeReferencePhotos(burst.account, burst.photos);
+    const photos = takeReferencePhotos(burst.account, burst.photos, burst.groupId);
     if (photos.length) console.log(`ВК: в запрос взято фото, ${photos.length} шт.`);
     return askOrRun(burst.token, burst.peerId, burst.account, {
         prompt: burst.prompt,
@@ -3137,7 +3161,7 @@ async function sendHonor(token, peerId, groupId) {
 }
 
 async function holdShop(token, peerId, account, text, action, payload, groupId) {
-    const key = String(account);
+    const key = chatKey(account, groupId);
     const shopAction = action === 'shop' || action === 'honor' || action === 'shop_buy' || action === 'promo' || action === 'promo_pkg' || action === 'promo_buy' || action === 'shop_credit';
     if (isBananaCommunity(groupId) && (shopAction || pendingShop.has(key))) {
         pendingShop.delete(key);
@@ -3996,7 +4020,7 @@ function surveyHolds(action, busy) {
 
 async function holdDonutSurvey(token, peerId, account, text, action, payload, groupId) {
     if (!auditHere(groupId)) return false;
-    const key = String(account);
+    const key = chatKey(account, groupId);
     if (!surveyHolds(action, {
         audit: pendingAudit.has(key),
         club: pendingClub.has(key),
@@ -4529,5 +4553,6 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, isBananaCommunity, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, isBananaCommunity, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount,
+    chatKey, chatHolds, reply
 };
