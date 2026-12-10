@@ -726,10 +726,21 @@ function startWebApp(options) {
             }
             const checked = await vk.checkCommunityToken(token, groupId);
             const code = widget.coverWidgetCode(checked.id, ids, { chatOnly: vk.isBananaCommunity(checked.id) });
-            await widget.publishCover(token, code);
-            if (vk.communityList().some(item => item.id === checked.id) && !vk.isBananaCommunity(checked.id)) {
-                await db.setSetting(`vk_widget_${checked.id}`, { token });
+            const remember = async () => {
+                if (vk.communityList().some(item => item.id === checked.id)) {
+                    await db.setSetting(`vk_widget_${checked.id}`, { token });
+                }
+            };
+            try {
+                await widget.publishCover(token, code);
+            } catch (error) {
+                if (vk.isBananaCommunity(checked.id) && widget.needsInstallPreview(error)) {
+                    await remember();
+                    return res.status(404).json({ error: 'Подтвердите кнопки в окне ВК.' });
+                }
+                throw error;
             }
+            await remember();
             res.json({ ok: true });
         } catch (e) {
             res.status(400).json({ error: e.message || 'ВК не поставил кнопки.' });
