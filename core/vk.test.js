@@ -2846,3 +2846,29 @@ test('неизвестный исход не переключает сообще
         assert.equal(id >= 1 && id <= 2147483646, true);
     }
 });
+
+test('скрытие человека в рейтинге пишется одним обновлением списка', async () => {
+    const db = require('./db');
+    const calls = [];
+    const previous = db.toggleSettingIds;
+    const previousSet = db.setSetting;
+    const previousGet = db.getSettings;
+    db.toggleSettingIds = async (key, id, hide) => {
+        calls.push({ key, id, hide });
+        return ['-15', '-16'];
+    };
+    db.setSetting = async () => { throw new Error('полный список перезаписан'); };
+    db.getSettings = async () => ({ vk_rate_hide_214554778: { ids: ['-15'] } });
+    try {
+        const ids = await vk.setRatingHidden('214554778', '16', true);
+        assert.deepEqual(calls, [{ key: 'vk_rate_hide_214554778', id: '-16', hide: true }]);
+        assert.deepEqual(ids, ['-15', '-16']);
+        db.toggleSettingIds = async () => { throw new Error('пустой номер не пишется'); };
+        const kept = await vk.setRatingHidden('214554778', 'нет', true);
+        assert.deepEqual(kept, ['-15']);
+    } finally {
+        db.toggleSettingIds = previous;
+        db.setSetting = previousSet;
+        db.getSettings = previousGet;
+    }
+});

@@ -121,6 +121,11 @@ test('лайк, комментарий и репост считаются тол
         { user_id: '-8', points: 1 }
     ], ['5', '-5']);
     assert.deepEqual(hidden.map(row => row.user_id), ['-8']);
+    assert.deepEqual(activity.toggleHiddenIds(['-5', '-8'], '-9', true), ['-5', '-8', '-9']);
+    assert.deepEqual(activity.toggleHiddenIds(['-5', '-8', '-9'], '-8', false), ['-5', '-9']);
+    assert.deepEqual(activity.toggleHiddenIds(['-5', '-5'], '-8', true), ['-5', '-8']);
+    const kept = activity.toggleHiddenIds(['-5', '-8'], '-9', true);
+    assert.deepEqual(activity.toggleHiddenIds(kept, '-4', true), ['-5', '-8', '-9', '-4']);
     const first = activity.freshIds(null, [5, 5, -1]);
     assert.deepEqual(first.fresh, []);
     const second = activity.freshIds(first.seen, [5, 6]);

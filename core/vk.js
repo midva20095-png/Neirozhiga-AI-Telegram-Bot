@@ -961,14 +961,8 @@ async function ratingHidden(groupId) {
 
 async function setRatingHidden(groupId, userId, hide) {
     const account = activity.ratingAccount(userId);
-    const ids = new Set(await ratingHidden(groupId));
-    if (account) {
-        if (hide) ids.add(account);
-        else ids.delete(account);
-    }
-    const next = [...ids];
-    await db.setSetting(ratingHideKey(groupId), { ids: next });
-    return next;
+    if (!account) return ratingHidden(groupId);
+    return db.toggleSettingIds(ratingHideKey(groupId), account, !!hide);
 }
 
 function rememberLivePost(update, groupId) {
