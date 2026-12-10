@@ -2396,7 +2396,7 @@ function startWebApp(options) {
             const period = range.start.toISOString().slice(0, 10);
             const key = `vk_rate_bonus_${group}_${period}`;
             const saved = await db.getSettings([key]);
-            const rows = await vk.attachFaces((await vk.monthActivity(group, range, 200)).rows);
+            const rows = await vk.attachFaces((await vk.monthActivity(group, range, 200, body.period === 'current' ? { sync: true } : undefined)).rows);
             const places = (Array.isArray(body.places) ? body.places : []).slice(0, 3);
             const grants = activity.bonusGrants(rows, places, 0).filter(grant => grant.place <= 3);
             if (!grants.length) return res.json({ ok: false, error: 'Укажите сумму для первых трёх мест.' });

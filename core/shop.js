@@ -27,6 +27,20 @@ async function withTx(work) {
     }
 }
 
+async function monthSealed(groupId, month) {
+    const group = groupOf(groupId);
+    const day = String(month || '').slice(0, 10);
+    if (!group || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+    const res = await database().pool.query(
+        `SELECT 1 FROM vk_bonus WHERE group_id = $1 AND month = $2::date
+         UNION ALL
+         SELECT 1 FROM vk_honor WHERE group_id = $1 AND month = $2::date
+         LIMIT 1`,
+        [group, day]
+    );
+    return res.rows.length > 0;
+}
+
 async function closeMonth(groupId, range, rows) {
     const group = groupOf(groupId);
     if (!group || !range || !(range.end instanceof Date) || range.end.getTime() > Date.now()) return { closed: false };
@@ -340,6 +354,6 @@ async function reopenOrder(orderId) {
 }
 
 module.exports = {
-    closeMonth, listHonor, bonusBalance, listItems, saveItem, buyItem, askCredits, listOrders,
+    closeMonth, monthSealed, listHonor, bonusBalance, listItems, saveItem, buyItem, askCredits, listOrders,
     cancelOrder, finishOrder, takeCreditOrder, reopenOrder
 };
