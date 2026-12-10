@@ -367,6 +367,20 @@ function withoutHidden(rows, hidden) {
     return (Array.isArray(rows) ? rows : []).filter(row => !skip.has(ratingAccount(row.user_id || row.userId)));
 }
 
+function toggleHiddenIds(ids, id, hide) {
+    const target = String(id || '');
+    const next = [];
+    const seen = new Set();
+    for (const item of Array.isArray(ids) ? ids : []) {
+        const value = String(item || '');
+        if (!value || seen.has(value) || (value === target && !hide)) continue;
+        seen.add(value);
+        next.push(value);
+    }
+    if (hide && target && !seen.has(target)) next.push(target);
+    return next;
+}
+
 function freshIds(seen, ids) {
     const next = seen || new Set();
     const first = !seen;
@@ -384,6 +398,6 @@ module.exports = {
     POINTS, rulesText, postIdFromKey, postsInRange, weekRange, previousWeek, shouldPublishWeek,
     monthRange, previousMonth, shouldPublishMonth, bonusGrants,
     parseCommunityActivity, readWallComment, wallCommentIssue, readWallPost,
-    faceOf, present, formatRating, prizePost, wallSummary, mergeRating, ratingAccount, withoutHidden, freshIds,
+    faceOf, present, formatRating, prizePost, wallSummary, mergeRating, ratingAccount, withoutHidden, toggleHiddenIds, freshIds,
     CREDIT_RATE, quoteCredits, planSpend
 };

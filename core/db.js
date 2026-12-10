@@ -993,6 +993,30 @@ async function setSetting(key, value) {
   );
 }
 
+async function toggleSettingIds(key, id, hide) {
+  const toggle = require('./activity').toggleHiddenIds;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const res = await client.query('SELECT value FROM settings WHERE key = $1 FOR UPDATE', [key]);
+    const stored = res.rows[0] && res.rows[0].value;
+    const ids = stored && Array.isArray(stored.ids) ? stored.ids : [];
+    const next = toggle(ids, id, !!hide);
+    await client.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = NOW()`,
+      [key, JSON.stringify({ ids: next })]
+    );
+    await client.query('COMMIT');
+    return next;
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch (rollbackError) {}
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function rememberLesson(groupId, postId, userId, role, body) {
   await pool.query(
     `INSERT INTO vk_lesson_memory (group_id, post_id, user_id, role, body) VALUES ($1,$2,$3,$4,$5)`,
@@ -2845,6 +2869,7 @@ module.exports = {
   ensureUser,
   getSettings,
   setSetting,
+  toggleSettingIds,
   rememberLesson,
   listLessonMemory,
   note,
