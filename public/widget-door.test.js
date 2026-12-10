@@ -51,6 +51,13 @@ test('настройки сообщества открывают прежний 
     assert.match(place, /ny-widget-show/);
     assert.match(place, /Подтвердите кнопки в окне ВК/);
     assert.match(place, /Подтвердить в окне ВК/);
+    const widgetHost = html.slice(html.indexOf('if (msg.type === \'ny-widget-show\')'), html.indexOf('if (msg.type === \'ny-user-ask\')'));
+    assert.doesNotMatch(widgetHost, /ny-widget-shown/);
+    const widgetBridge = html.slice(html.indexOf('if (bridgeType === \'VKWebAppShowCommunityWidgetPreviewBoxResult\')'), html.indexOf('if (String(bridgeType).indexOf(\'WidgetPreviewBoxFailed\')'));
+    assert.match(widgetBridge, /ny-widget-result/);
+    assert.doesNotMatch(widgetBridge, /ny-widget-shown/);
+    const widgetDone = html.slice(html.indexOf('if (data.type === \'ny-widget-result\')'), html.indexOf('if (data.type !== \'ny-widget-fail\')'));
+    assert.match(widgetDone, /finishCoverPreview/);
     assert.doesNotMatch(place, /vk\.com/);
     assert.ok(place.indexOf('if (coverPreview)') < place.indexOf('askCommunityToken'));
     const code = grab(html, 'coverCode');

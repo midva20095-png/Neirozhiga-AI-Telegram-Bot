@@ -113,7 +113,6 @@ window.__nyHost = function(msg){
       : Promise.reject(new Error('Нет окна ВК'));
     Promise.resolve(sent).then(function(data){
       if (data && data.result === false) tell({ type: 'ny-widget-fail' });
-      else tell({ type: 'ny-widget-shown' });
     }).catch(function(error){
       const reason = error && (error.error_reason || (error.error_data && error.error_data.error_reason) || error.message) || '';
       tell({ type: 'ny-widget-fail', reason: String(reason).replace(/access_token=[^&\\s]+/g, '').slice(0, 180) });
@@ -180,7 +179,7 @@ window.addEventListener('message', function(event){
     return;
   }
   if (bridgeType === 'VKWebAppShowCommunityWidgetPreviewBoxResult') {
-    tell({ type: 'ny-widget-shown' });
+    tell({ type: 'ny-widget-result', result: !!(bridgeData && bridgeData.result === true) });
     return;
   }
   if (String(bridgeType).indexOf('WidgetPreviewBoxFailed') >= 0) {
