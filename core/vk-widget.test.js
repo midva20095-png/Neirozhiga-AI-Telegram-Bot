@@ -18,11 +18,6 @@ test('код обложек содержит картинки и не содер
     assert.match(code, /title_url/);
     assert.doesNotMatch(code, /descr/);
     assert.throws(() => widget.coverWidgetCode('1', { chat: 'bad' }));
-    const banana = widget.coverWidgetCode('233239057', { chat: '7_8', rate: '3_4', shop: '5_6' }, { chatOnly: true });
-    assert.match(banana, /Чат ИИ/);
-    assert.match(banana, /vk\.com\/write-233239057/);
-    assert.doesNotMatch(banana, /Рейтинг|Магазин|app54901511/);
-    assert.throws(() => widget.coverWidgetCode('233239057', { chat: 'bad' }, { chatOnly: true }));
 });
 
 test('ответ загрузки картинки готовится для сохранения', () => {

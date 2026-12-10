@@ -1134,7 +1134,7 @@ async function scanCommunityActivityNow(token, groupId) {
 
 async function scanCommunityActivity(token, groupId) {
     const key = String(groupId || '').replace(/\D/g, '');
-    if (!key || isBananaCommunity(key)) return;
+    if (!key) return;
     if (reactionFlight.has(key)) return reactionFlight.get(key);
     const job = scanCommunityActivityNow(token, groupId).finally(() => reactionFlight.delete(key));
     reactionFlight.set(key, job);
@@ -3003,7 +3003,6 @@ async function handleEvent(token, event, groupId) {
 }
 
 async function noteActivity(update, groupId) {
-    if (isBananaCommunity(groupId)) return;
     const hit = activity.parseCommunityActivity(update, groupId);
     if (!hit) return;
     const postId = activity.postIdFromKey(hit.objectKey);
