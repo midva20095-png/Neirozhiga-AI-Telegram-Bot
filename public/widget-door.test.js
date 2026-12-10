@@ -55,9 +55,16 @@ test('настройки сообщества открывают прежний 
     assert.doesNotMatch(place, /\/api\/vk\/widget'/);
     assert.doesNotMatch(place, /vk\.com/);
     assert.ok(place.indexOf('if (coverPreview)') < place.indexOf('askCommunityToken'));
-    assert.match(finish, /Окно ВК открыто/);
+    assert.match(finish, /data\.installed === true/);
+    assert.match(finish, /Кнопки стоят на странице сообщества/);
+    assert.match(finish, /data\.opened === true/);
     assert.match(finish, /на странице сообщества кнопок не будет/);
-    assert.doesNotMatch(finish, /Кнопки стоят на странице/);
+    const widgetHost = html.slice(html.indexOf('if (msg.type === \'ny-widget-show\')'), html.indexOf('if (msg.type === \'ny-user-ask\')'));
+    assert.match(widgetHost, /opened: true/);
+    assert.doesNotMatch(widgetHost, /shown:/);
+    const widgetBridge = html.slice(html.indexOf('if (bridgeType === \'VKWebAppShowCommunityWidgetPreviewBoxResult\')'), html.indexOf('if (String(bridgeType).indexOf(\'WidgetPreviewBoxFailed\')'));
+    assert.match(widgetBridge, /installed:/);
+    assert.doesNotMatch(widgetBridge, /shown:/);
     const code = grab(html, 'coverCode');
     assert.match(code, /vk\.ru\/write-/);
     assert.match(code, /vk\.ru\/app54901511_-/);

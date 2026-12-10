@@ -76,7 +76,8 @@ window.__nyHost = function(msg){
       ? vkBridge.send('VKWebAppShowCommunityWidgetPreviewBox', box)
       : Promise.reject(new Error('Нет окна ВК'));
     Promise.resolve(sent).then(function(data){
-      vkTell({ type: 'ny-widget-preview', shown: !!(data && data.result === true) });
+      if (data && data.result === false) vkTell({ type: 'ny-widget-fail' });
+      else vkTell({ type: 'ny-widget-preview', opened: true });
     }).catch(function(error){
       const reason = error && (error.error_reason || (error.error_data && error.error_data.error_reason) || error.message) || '';
       vkTell({ type: 'ny-widget-fail', reason: String(reason).replace(/access_token=[^&\s]+/g, '').slice(0, 180) });
@@ -139,7 +140,7 @@ window.addEventListener('message', function(event){
   }
   if (bridgeType === 'VKWebAppGetAuthTokenFailed') vkTell({ type: 'ny-user-token-fail' });
   if (bridgeType === 'VKWebAppShowCommunityWidgetPreviewBoxResult') {
-    vkTell({ type: 'ny-widget-preview', shown: !!(bridgeData && bridgeData.result === true) });
+    vkTell({ type: 'ny-widget-preview', installed: !!(bridgeData && bridgeData.result === true) });
     return;
   }
   if (String(bridgeType).indexOf('WidgetPreviewBoxFailed') >= 0) {
@@ -1819,7 +1820,16 @@ async function placeCovers(){
     if (pin) pin.disabled = false;
   }
 }
-function finishCoverPreview(shown, reason){
+function storeWidgetAccess(pending){
+  if (!pending || !pending.token) return;
+  fetch('/api/vk/widget', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: pending.token, group_id: pending.groupId, ids: pending.ids })
+  }).catch(function(){});
+}
+function finishCoverPreview(event){
+  const data = event && typeof event === 'object' ? event : { reason: String(event || '') };
   clearCoverTimer();
   placingCovers = false;
   const msg = document.getElementById('submsg');
@@ -1829,11 +1839,23 @@ function finishCoverPreview(shown, reason){
     if (coverPreview) pin.textContent = 'Установить';
   }
   if (!coverPreview) return;
-  if (!shown) {
-    if (msg) msg.textContent = reason || 'ВК не открыл окно установки. Нажмите «Установить» ещё раз.';
+  if (data.installed === true) {
+    const pending = coverPreview;
+    coverPreview = null;
+    if (pin) pin.textContent = 'Поставить на страницу';
+    if (msg) msg.textContent = 'Кнопки стоят на странице сообщества.';
+    storeWidgetAccess(pending);
     return;
   }
-  if (msg) msg.textContent = 'Окно ВК открыто. Нажмите в нём «Установить». Пока не нажмёте там, на странице сообщества кнопок не будет.';
+  if (data.installed === false) {
+    if (msg) msg.textContent = 'Установка кнопок отменена.';
+    return;
+  }
+  if (data.opened === true) {
+    if (msg) msg.textContent = 'Окно ВК открыто. Нажмите в нём «Установить». Пока не нажмёте там, на странице сообщества кнопок не будет.';
+    return;
+  }
+  if (msg) msg.textContent = data.reason || 'ВК не открыл окно установки. Нажмите «Установить» ещё раз.';
 }
 function openSharedTpl(id, paint){
   const num = String(id || '').replace(/^local:/, '').replace(/\D/g, '');
@@ -1895,9 +1917,9 @@ window.addEventListener('message', function(event){
   }
   if (data.type === 'ny-goal') { applyGoal(data.goal); return; }
   if (data.type === 'ny-tpl') { openSharedTpl(data.id); return; }
-  if (data.type === 'ny-widget-preview') { finishCoverPreview(data.shown === true); return; }
+  if (data.type === 'ny-widget-preview') { finishCoverPreview(data); return; }
   if (data.type !== 'ny-widget-fail') return;
-  finishCoverPreview(false, (data.reason && String(data.reason)) || 'ВК не открыл окно установки. Нажмите «Установить» ещё раз.');
+  finishCoverPreview({ reason: (data.reason && String(data.reason)) || 'ВК не открыл окно установки. Нажмите «Установить» ещё раз.' });
 });
 function viewMenu(){
   const mail = !!(me && me.mail);
