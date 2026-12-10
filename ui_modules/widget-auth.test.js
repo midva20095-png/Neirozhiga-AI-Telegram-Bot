@@ -92,12 +92,6 @@ test('кнопки сообщества принимает только подп
         assert.equal(editor.status, 400);
         assert.match(editor.body.error, /ключ/i);
 
-        const keptMember = await post(server, '/api/vk/widget', Object.assign({ group_id: GROUP, token: key, ids: { chat: '1_2' }, keep: true }, launch('member')));
-        assert.equal(keptMember.status, 403);
-        const kept = await post(server, '/api/vk/widget', Object.assign({ group_id: GROUP, token: key, ids: { chat: '1_2' }, keep: true }, launch('editor')));
-        assert.equal(kept.status, 400);
-        assert.match(kept.body.error, /ключ/i);
-
         const picture = await post(server, '/api/vk/widget-image', { name: 'chat', token: key, group_id: GROUP });
         assert.equal(picture.status, 403);
         const pictureAdmin = await post(server, '/api/vk/widget-image', Object.assign({ name: 'chat', token: key, group_id: GROUP }, launch('admin')));

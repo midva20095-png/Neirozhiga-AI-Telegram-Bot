@@ -46,9 +46,8 @@ test('приложение ВК остаётся на своём адресе и
     assert.equal(local.includes('/gen-client.js'), false);
     assert.equal(local.includes('/chat-ui.js'), false);
     assert.equal(local.includes('/save-work.js'), false);
-    assert.equal(local.includes('/widget-desk.js'), false);
     assert.equal(local.includes('trades.js'), false);
-    for (const name of ['trades.js', 'gen-client.js', 'chat-ui.js', 'save-work.js', 'widget-desk.js']) {
+    for (const name of ['trades.js', 'gen-client.js', 'chat-ui.js', 'save-work.js']) {
         const code = fs.readFileSync(path.join(__dirname, '../public', name), 'utf8');
         assert.equal(html.includes(code), true, name);
     }

@@ -220,9 +220,6 @@ test('бананаПапа не получает баллы за стену, п�
     assert.doesNotMatch(route, /!vk\.isBananaCommunity\(checked\.id\)/);
     assert.match(route, /needsInstallPreview\(error\)/);
     assert.match(route, /status\(404\)/);
-    assert.ok(route.indexOf('keep === true') > 0);
-    assert.ok(route.indexOf('keep === true') < route.indexOf('publishCover'));
-    assert.ok(route.indexOf('checkCommunityToken') < route.indexOf('keep === true'));
     assert.match(activity, /like_add: '1'/);
     assert.match(activity, /wall_post_new: '1'/);
     assert.doesNotMatch(activity, /isBananaCommunity/);

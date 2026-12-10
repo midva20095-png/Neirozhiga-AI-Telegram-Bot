@@ -731,10 +731,6 @@ function startWebApp(options) {
                     await db.setSetting(`vk_widget_${checked.id}`, { token });
                 }
             };
-            if (req.body && req.body.keep === true) {
-                await remember();
-                return res.json({ ok: true });
-            }
             try {
                 await widget.publishCover(token, code);
             } catch (error) {
