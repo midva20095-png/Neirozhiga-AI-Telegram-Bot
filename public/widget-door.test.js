@@ -179,7 +179,7 @@ test('черновик кнопок открывается на странице
     assert.deepEqual(page.state(), {
         tab: 'menu',
         showSetup: true,
-        coverPreview: { groupId: '233239057', code: 'return {"title":"НейроЯга"};', ids: {}, token: '' }
+        coverPreview: { groupId: '233239057', code: 'return {"title":"НейроЯга"};', ids: {}, token: '', boxShown: false }
     });
     store.ny_widget_install = draft;
     const other = run({ __nyApi: 'https://example.test' }, { search: '?vk_group_id=214554778', hash: '' }, sessionStorage);
@@ -202,7 +202,126 @@ test('первая установка идёт окном ВК, ключ пиш�
     assert.match(widgetRefresh, /if \(!id\) return;/);
     assert.doesNotMatch(widgetRefresh, /isBananaCommunity/);
     assert.doesNotMatch(widgetRefresh, /needsInstallPreview|status\(404\)|PreviewBox/);
+    const save = grab(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'), 'saveWidgetKey');
+    const place = grab(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'), 'placeCovers');
+    const finish = grab(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'), 'finishCoverPreview');
+    assert.match(save, /\/api\/vk\/widget'/);
+    assert.match(save, /status === 404/);
+    assert.ok(place.indexOf('boxShown') < place.indexOf('ny-widget-show'));
+    assert.doesNotMatch(finish, /\/api\/vk\/widget'/);
+    assert.doesNotMatch(finish, /Кнопки стоят на странице/);
     const boot = refresh.slice(refresh.indexOf('async function startVk'), refresh.indexOf('function widgetSettingKey'));
     assert.match(boot, /ensureCommunityWidget\(item\.id\)\.catch/);
     assert.doesNotMatch(boot, /isBananaCommunity/);
+});
+
+test('ключ новой установки не попадает в адрес и сохраняется после обновления, не после окна', async () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    function grabRunnable(name) {
+        const asyncMark = 'async function ' + name;
+        const mark = html.includes(asyncMark) ? asyncMark : 'function ' + name;
+        const start = html.indexOf(mark);
+        let depth = 0;
+        for (let i = html.indexOf('{', start); i < html.length; i++) {
+            if (html[i] === '{') depth++;
+            else if (html[i] === '}') {
+                depth--;
+                if (depth === 0) return html.slice(start, i + 1);
+            }
+        }
+        throw new Error(name);
+    }
+    const src = ['settingsRef', 'launchParam', 'vkGroupId', 'communitySettings', 'coverCode', 'clearCoverTimer', 'saveWidgetKey', 'placeCovers', 'keepWidgetInstall', 'finishCoverPreview']
+        .map(name => grabRunnable(name))
+        .join('\n');
+    const token = 'community-app-widget-token';
+    const ids = { chat: '1_2', rate: '3_4', shop: '5_6' };
+    const calls = [];
+    let mode = 'ok';
+    const store = {};
+    const sessionStorage = {
+        getItem: function(key){ return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null; },
+        setItem: function(key, value){ store[key] = String(value); },
+        removeItem: function(key){ delete store[key]; }
+    };
+    const els = {};
+    let href = '';
+    const document = {
+        getElementById: function(id){ return els[id] || (els[id] = { textContent: '', disabled: false }); },
+        createElement: function(){ return { set href(value){ href = value; }, get href(){ return href; }, target: '', click: function(){} }; },
+        body: { appendChild: function(){} }
+    };
+    const fetch = async function(url, options){
+        calls.push({ url: String(url), body: options && options.body });
+        if (mode === 'deny') return { ok: false, status: 404, json: async function(){ return { error: 'Подтвердите кнопки в окне ВК.' }; } };
+        return { ok: true, status: 200, json: async function(){ return { ok: true }; } };
+    };
+    const run = new Function('window', 'location', 'sessionStorage', 'document', 'fetch', `
+        let tab = 'menu';
+        let showSetup = true;
+        let placingCovers = false;
+        let coverPreview = null;
+        let coverTimer = 0;
+        const widgetPics = { chat: '', rate: '', shop: '' };
+        function nyPost(){}
+        function askCommunityToken(){ return Promise.resolve(''); }
+        ${src}
+        return {
+            placeCovers: placeCovers,
+            finishCoverPreview: finishCoverPreview,
+            keepWidgetInstall: keepWidgetInstall,
+            clearCoverTimer: clearCoverTimer,
+            setPreview: function(value){ coverPreview = value; },
+            preview: function(){ return coverPreview; }
+        };
+    `);
+    const settingsWindow = {
+        __nyApi: 'https://example.test',
+        __vkLaunch: { sign: 's', vk_user_id: '1', vk_group_id: '233239057', vk_ref: 'community_installed_app_settings', vk_viewer_group_role: 'admin' }
+    };
+    const settings = run(settingsWindow, { search: '?vk_group_id=233239057&vk_ref=community_installed_app_settings', hash: '' }, sessionStorage, document, fetch);
+    settings.setPreview({ token: token, groupId: '233239057', ids: ids, code: 'return {"title":"НейроЯга"};' });
+    await settings.placeCovers();
+    assert.equal(href, 'https://vk.ru/app54901511_-233239057#widget-install');
+    assert.equal(href.includes(token), false);
+    const draft = JSON.parse(store.ny_widget_install);
+    assert.equal(draft.token, token);
+    assert.deepEqual(draft.ids, ids);
+    assert.equal(calls.length, 0);
+
+    const page = run(
+        { __nyApi: 'https://example.test', __vkLaunch: { sign: 's', vk_user_id: '1', vk_group_id: '233239057' } },
+        { search: '?vk_group_id=233239057', hash: '' },
+        sessionStorage,
+        document,
+        fetch
+    );
+    assert.equal(page.keepWidgetInstall(), true);
+    assert.equal(page.preview().token, token);
+    assert.equal(page.preview().boxShown, false);
+    assert.equal(store.ny_widget_install, undefined);
+    await page.placeCovers();
+    page.clearCoverTimer();
+    assert.equal(calls.length, 0);
+    page.finishCoverPreview(true);
+    assert.equal(page.preview().boxShown, true);
+    assert.equal(calls.length, 0);
+    assert.match(els.submsg.textContent, /Окно ВК открыто/);
+    assert.doesNotMatch(els.submsg.textContent, /Кнопки стоят/);
+    mode = 'deny';
+    await page.placeCovers();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '/api/vk/widget');
+    const denied = JSON.parse(calls[0].body);
+    assert.equal(denied.token, token);
+    assert.equal(denied.group_id, '233239057');
+    assert.equal(page.preview().token, token);
+    assert.doesNotMatch(els.submsg.textContent, /Кнопки стоят/);
+    assert.equal(els.submsg.textContent.includes(token), false);
+    mode = 'ok';
+    await page.placeCovers();
+    assert.equal(calls.length, 2);
+    assert.equal(page.preview(), null);
+    assert.match(els.submsg.textContent, /Кнопки стоят на странице сообщества/);
+    assert.equal(els.submsg.textContent.includes(token), false);
 });
