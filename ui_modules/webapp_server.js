@@ -691,7 +691,14 @@ function startWebApp(options) {
             if (!groupId) return res.status(400).json({ error: 'Откройте кабинет из сообщества.' });
             const checked = await vk.checkCommunityToken(token, groupId);
             const code = widget.coverWidgetCode(checked.id, ids);
-            await widget.publishCover(token, code);
+            try {
+                await widget.publishCover(token, code);
+            } catch (error) {
+                if (widget.needsInstallPreview(error)) {
+                    return res.status(404).json({ error: 'Подтвердите кнопки в окне ВК.' });
+                }
+                throw error;
+            }
             if (vk.communityList().some(item => item.id === checked.id) && !vk.isBananaCommunity(checked.id)) {
                 await db.setSetting(`vk_widget_${checked.id}`, { token });
             }

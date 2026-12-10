@@ -98,7 +98,7 @@ window.__nyHost = function(msg){
     return;
   }
   if (msg.type === 'ny-community-token') {
-    const id = new URLSearchParams(location.search).get('vk_group_id') || '';
+    const id = String(msg.group_id || new URLSearchParams(location.search).get('vk_group_id') || '').replace(/\\D/g, '');
     if (!id) { tell({ type: 'ny-community-token-fail' }); return; }
     vkSend('VKWebAppGetCommunityToken', { app_id: 54901511, group_id: Number(id), scope: 'app_widget' });
     return;
@@ -143,7 +143,7 @@ window.addEventListener('message', function(event){
     [bridgeData, bridgeData && bridgeData.params, bridgeData && bridgeData.data].forEach(function(level){
       if (!level || typeof level !== 'object') return;
       Object.keys(level).forEach(function(key){
-        if (key === 'sign' || key.indexOf('vk_') === 0) bag[key] = level[key];
+        if (key === 'sign' || key === 'ref' || key.indexOf('vk_') === 0) bag[key] = level[key];
       });
     });
     const id = String(bag.vk_group_id || (bridgeData && bridgeData.group_id) || '').replace(/\\D/g, '');

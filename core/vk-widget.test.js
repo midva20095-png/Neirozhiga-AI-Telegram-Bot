@@ -18,6 +18,11 @@ test('код обложек содержит картинки и не содер
     assert.match(code, /title_url/);
     assert.doesNotMatch(code, /descr/);
     assert.throws(() => widget.coverWidgetCode('1', { chat: 'bad' }));
+    const denied = new Error('Разрешите приложению кнопки сообщества.');
+    denied.vkCode = 15;
+    assert.equal(widget.needsInstallPreview(denied), true);
+    assert.equal(widget.needsInstallPreview({ vkCode: 100 }), false);
+    assert.equal(widget.needsInstallPreview(new Error('ВК не поставил кнопки на страницу.')), false);
 });
 
 test('ответ загрузки картинки готовится для сохранения', () => {
