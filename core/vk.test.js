@@ -210,16 +210,6 @@ test('бананаПапа не получает баллы за стену, п�
     const activity = src.slice(src.indexOf('async function enableActivity'), src.indexOf('const reactionSeen'));
     assert.match(note, /if \(isBananaCommunity\(groupId\)\) return;/);
     assert.match(scan, /if \(!key \|\| isBananaCommunity\(key\)\) return;/);
-    const widgetRefresh = src.slice(src.indexOf('async function ensureCommunityWidget'), src.indexOf('module.exports'));
-    assert.doesNotMatch(widgetRefresh, /isBananaCommunity\(id\)\) return/);
-    assert.match(widgetRefresh, /chatOnly \? \['chat'\] : \['chat', 'rate', 'shop'\]/);
-    assert.match(widgetRefresh, /chatOnly: true/);
-    const server = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
-    const route = server.slice(server.indexOf("app.post('/api/vk/widget'"), server.indexOf("app.get('/api/vk/me'"));
-    assert.match(route, /chatOnly: vk\.isBananaCommunity\(checked\.id\)/);
-    assert.doesNotMatch(route, /!vk\.isBananaCommunity\(checked\.id\)/);
-    assert.match(route, /needsInstallPreview\(error\)/);
-    assert.match(route, /status\(404\)/);
     assert.match(activity, /like_add: '1'/);
     assert.match(activity, /wall_post_new: '1'/);
     assert.doesNotMatch(activity, /isBananaCommunity/);

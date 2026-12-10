@@ -4493,7 +4493,7 @@ async function startVk() {
         ensureLessonPin(item.token, item.id).catch(() => {
             console.error(`ВК ${item.id}: закреп уроков не подготовлен.`);
         });
-        ensureCommunityWidget(item.id).catch(() => {});
+        if (!isBananaCommunity(item.id)) ensureCommunityWidget(item.id).catch(() => {});
     }
 }
 
@@ -4503,8 +4503,7 @@ function widgetSettingKey(groupId) {
 
 async function ensureCommunityWidget(groupId) {
     const id = String(groupId || '').replace(/\D/g, '');
-    if (!id) return;
-    const chatOnly = isBananaCommunity(id);
+    if (!id || isBananaCommunity(id)) return;
     try {
         const widget = require('./vk-widget');
         const saved = await db.getSettings([widgetSettingKey(id)]);
@@ -4515,11 +4514,10 @@ async function ensureCommunityWidget(groupId) {
             return;
         }
         const ids = {};
-        const names = chatOnly ? ['chat'] : ['chat', 'rate', 'shop'];
-        for (const name of names) {
+        for (const name of ['chat', 'rate', 'shop']) {
             ids[name] = await widget.uploadCover(token, await widget.defaultCover(name));
         }
-        await widget.publishCover(token, widget.coverWidgetCode(id, ids, chatOnly ? { chatOnly: true } : undefined));
+        await widget.publishCover(token, widget.coverWidgetCode(id, ids));
         console.log(`ВК ${id}: кнопки сообщества обновлены.`);
     } catch (error) {
         const code = Number(error && error.vkCode);
