@@ -1681,13 +1681,16 @@ function vkAdmin(){
   return role === 'admin' || role === 'editor';
 }
 function settingsRef(value){
-  return String(value || '').indexOf('community_installed_app_settings') === 0;
+  return String(value || '').indexOf('community_installed_app_settings') >= 0;
 }
 function communitySettings(){
-  return settingsRef(launchParam('vk_ref')) || settingsRef(launchParam('ref'));
+  const hash = String(location.hash || '').replace(/^#/, '').split('&')[0].split('?')[0];
+  return settingsRef(launchParam('vk_ref')) || settingsRef(launchParam('ref')) || settingsRef(hash);
 }
 function openCommunitySettings(){
-  if (!communitySettings() || !vkAdmin()) return false;
+  if (!communitySettings()) return false;
+  const role = launchParam('vk_viewer_group_role');
+  if (role === 'member' || role === 'none' || role === 'advertiser') return false;
   tab = 'menu';
   showSetup = true;
   return true;
@@ -6684,11 +6687,25 @@ function bind(){
     input.onchange = function(){ onCoverFile(input); };
   });
   const chat = document.getElementById('door-chat');
-  if (chat) chat.onclick = function(){ const url = chatLink(); if (url) openOut(url); };
+  if (chat) chat.onclick = function(){
+    if (showSetup || communitySettings()) { showSetup = true; tab = 'menu'; draw(); return; }
+    const url = chatLink();
+    if (url) openOut(url);
+  };
   const rate = document.getElementById('door-rate');
-  if (rate) rate.onclick = function(){ tab = 'rate'; wantMenu = false; draw(); };
+  if (rate) rate.onclick = function(){
+    if (showSetup || communitySettings()) { showSetup = true; tab = 'menu'; draw(); return; }
+    tab = 'rate';
+    wantMenu = false;
+    draw();
+  };
   const shopDoor = document.getElementById('door-shop');
-  if (shopDoor) shopDoor.onclick = function(){ tab = 'shop'; wantMenu = false; draw(); };
+  if (shopDoor) shopDoor.onclick = function(){
+    if (showSetup || communitySettings()) { showSetup = true; tab = 'menu'; draw(); return; }
+    tab = 'shop';
+    wantMenu = false;
+    draw();
+  };
   document.querySelectorAll('[data-go]').forEach(function(button){
     button.onclick = function(){ tab = button.dataset.go; draw(); };
   });

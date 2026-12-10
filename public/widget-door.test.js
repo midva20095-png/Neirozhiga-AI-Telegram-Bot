@@ -93,6 +93,19 @@ test('настройки сообщества открывают прежний 
     assert.equal(api.communitySettings(), true);
     assert.equal(api.openCommunitySettings(), false);
 
+    window.__vkLaunch.vk_viewer_group_role = '';
+    assert.equal(api.openCommunitySettings(), true);
+    assert.deepEqual(api.state(), { tab: 'menu', showSetup: true });
+
+    window.__vkLaunch = {
+        sign: 'bridge-sign',
+        vk_user_id: '82156740',
+        vk_group_id: '230706467'
+    };
+    const hashed = cabinet(html)(window, { search: '', hash: '#community_installed_app_settings' });
+    assert.equal(hashed.communitySettings(), true);
+    assert.equal(hashed.openCommunitySettings(), true);
+
     window.__vkLaunch.vk_viewer_group_role = 'admin';
     window.__vkLaunch.vk_ref = 'community_installed_app_settings"+hrefparams';
     assert.equal(api.communitySettings(), true);
