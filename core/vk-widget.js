@@ -20,9 +20,8 @@ function appLink(groupId) {
     return `https://vk.com/app54901511_-${groupNumber(groupId)}`;
 }
 
-function coverWidgetCode(groupId, ids, options) {
-    const keys = options && options.chatOnly ? ['chat'] : Object.keys(COVERS);
-    const rows = keys.map(key => {
+function coverWidgetCode(groupId, ids) {
+    const rows = Object.keys(COVERS).map(key => {
         const item = COVERS[key];
         const cover = String((ids && ids[key]) || '');
         if (!/^-?\d+_\d+$/.test(cover)) throw new Error('Нет картинки для кнопки.');
@@ -61,10 +60,6 @@ function vkFail(error, fallback) {
     const err = new Error(vkMessage(error, fallback));
     if (code) err.vkCode = code;
     return err;
-}
-
-function needsInstallPreview(error) {
-    return Number(error && error.vkCode) === 15;
 }
 
 const LOOKS = {
@@ -155,4 +150,4 @@ async function publishCover(token, code) {
     return true;
 }
 
-module.exports = { COVERS, coverWidgetCode, chatLink, appLink, uploadFields, fitCover, paintCover, coverSvg, defaultCover, uploadCover, publishCover, needsInstallPreview };
+module.exports = { COVERS, coverWidgetCode, chatLink, appLink, uploadFields, fitCover, paintCover, coverSvg, defaultCover, uploadCover, publishCover };

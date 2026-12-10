@@ -203,31 +203,6 @@ test('бананаПапа не показывает рейтинг, два др
     assert.equal(vk.isBananaCommunity('214554778'), false);
 });
 
-test('бананаПапа не получает баллы за стену, приём событий остаётся', () => {
-    const src = fs.readFileSync(path.join(__dirname, 'vk.js'), 'utf8');
-    const note = src.slice(src.indexOf('async function noteActivity'), src.indexOf('async function attachFaces'));
-    const scan = src.slice(src.indexOf('async function scanCommunityActivity'), src.indexOf('function keepComment'));
-    const activity = src.slice(src.indexOf('async function enableActivity'), src.indexOf('const reactionSeen'));
-    assert.match(note, /if \(isBananaCommunity\(groupId\)\) return;/);
-    assert.match(scan, /if \(!key \|\| isBananaCommunity\(key\)\) return;/);
-    const widgetRefresh = src.slice(src.indexOf('async function ensureCommunityWidget'), src.indexOf('module.exports'));
-    assert.doesNotMatch(widgetRefresh, /isBananaCommunity\(id\)\) return/);
-    assert.match(widgetRefresh, /chatOnly \? \['chat'\] : \['chat', 'rate', 'shop'\]/);
-    assert.match(widgetRefresh, /chatOnly: true/);
-    const server = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
-    const route = server.slice(server.indexOf("app.post('/api/vk/widget'"), server.indexOf("app.get('/api/vk/me'"));
-    assert.match(route, /chatOnly: vk\.isBananaCommunity\(checked\.id\)/);
-    assert.doesNotMatch(route, /!vk\.isBananaCommunity\(checked\.id\)/);
-    assert.match(route, /needsInstallPreview\(error\)/);
-    assert.match(route, /status\(404\)/);
-    assert.ok(route.indexOf('keep === true') > 0);
-    assert.ok(route.indexOf('keep === true') < route.indexOf('publishCover'));
-    assert.ok(route.indexOf('checkCommunityToken') < route.indexOf('keep === true'));
-    assert.match(activity, /like_add: '1'/);
-    assert.match(activity, /wall_post_new: '1'/);
-    assert.doesNotMatch(activity, /isBananaCommunity/);
-});
-
 test('полный пересчёт стены идёт раз в 12 часов', () => {
     assert.equal(vk.WALL_RECOUNT_MS, 12 * 60 * 60 * 1000);
 });

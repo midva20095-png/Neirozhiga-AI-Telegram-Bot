@@ -98,13 +98,9 @@ window.__nyHost = function(msg){
     return;
   }
   if (msg.type === 'ny-community-token') {
-    const id = String(msg.group_id || new URLSearchParams(location.search).get('vk_group_id') || '').replace(/\\D/g, '');
+    const id = new URLSearchParams(location.search).get('vk_group_id') || '';
     if (!id) { tell({ type: 'ny-community-token-fail' }); return; }
     vkSend('VKWebAppGetCommunityToken', { app_id: 54901511, group_id: Number(id), scope: 'app_widget' });
-    return;
-  }
-  if (msg.type === 'ny-add-community') {
-    vkSend('VKWebAppAddToCommunity', {});
     return;
   }
   if (msg.type === 'ny-widget-show') {
@@ -147,7 +143,7 @@ window.addEventListener('message', function(event){
     [bridgeData, bridgeData && bridgeData.params, bridgeData && bridgeData.data].forEach(function(level){
       if (!level || typeof level !== 'object') return;
       Object.keys(level).forEach(function(key){
-        if (key === 'sign' || key === 'ref' || key.indexOf('vk_') === 0) bag[key] = level[key];
+        if (key === 'sign' || key.indexOf('vk_') === 0) bag[key] = level[key];
       });
     });
     const id = String(bag.vk_group_id || (bridgeData && bridgeData.group_id) || '').replace(/\\D/g, '');
@@ -165,24 +161,12 @@ window.addEventListener('message', function(event){
     tell({ type: 'ny-community-token-fail' });
     return;
   }
-  if (bridgeType === 'VKWebAppAddToCommunityResult') {
-    tell({ type: 'ny-added', group_id: String((bridgeData && bridgeData.group_id) || '').replace(/\\D/g, '') });
-    return;
-  }
-  if (bridgeType === 'VKWebAppAddToCommunityFailed') {
-    tell({ type: 'ny-add-fail' });
-    return;
-  }
   if (bridgeType === 'VKWebAppGetAuthTokenResult' && bridgeData.access_token) {
     tell({ type: 'ny-user-token', token: bridgeData.access_token });
     return;
   }
   if (bridgeType === 'VKWebAppGetAuthTokenFailed') {
     tell({ type: 'ny-user-token-fail' });
-    return;
-  }
-  if (bridgeType === 'VKWebAppShowCommunityWidgetPreviewBoxResult') {
-    tell({ type: 'ny-widget-result', result: !!(bridgeData && bridgeData.result === true) });
     return;
   }
   if (String(bridgeType).indexOf('WidgetPreviewBoxFailed') >= 0) {
@@ -199,7 +183,7 @@ html = html.replace(/<link href="https:\/\/fonts\.googleapis\.com[^"]*" rel="sty
 const saver = fs.readFileSync(path.join(root, 'save-work.js'), 'utf8');
 if (!html.includes('<script src="/save-work.js"></script>')) throw new Error('В кабинете нет сохранения работ');
 html = html.replace('<script src="/save-work.js"></script>', '<script>\n' + saver + '\n</script>');
-for (const name of ['trades.js', 'gen-client.js', 'chat-ui.js', 'widget-desk.js']) {
+for (const name of ['trades.js', 'gen-client.js', 'chat-ui.js']) {
     const tag = '<script src="' + (name === 'trades.js' ? '' : '/') + name + '"></script>';
     if (!html.includes(tag)) throw new Error('В кабинете нет скрипта ' + name);
     const code = fs.readFileSync(path.join(root, name), 'utf8');

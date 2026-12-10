@@ -1134,7 +1134,7 @@ async function scanCommunityActivityNow(token, groupId) {
 
 async function scanCommunityActivity(token, groupId) {
     const key = String(groupId || '').replace(/\D/g, '');
-    if (!key || isBananaCommunity(key)) return;
+    if (!key) return;
     if (reactionFlight.has(key)) return reactionFlight.get(key);
     const job = scanCommunityActivityNow(token, groupId).finally(() => reactionFlight.delete(key));
     reactionFlight.set(key, job);
@@ -3003,7 +3003,6 @@ async function handleEvent(token, event, groupId) {
 }
 
 async function noteActivity(update, groupId) {
-    if (isBananaCommunity(groupId)) return;
     const hit = activity.parseCommunityActivity(update, groupId);
     if (!hit) return;
     const postId = activity.postIdFromKey(hit.objectKey);
@@ -4493,7 +4492,7 @@ async function startVk() {
         ensureLessonPin(item.token, item.id).catch(() => {
             console.error(`ВК ${item.id}: закреп уроков не подготовлен.`);
         });
-        ensureCommunityWidget(item.id).catch(() => {});
+        if (!isBananaCommunity(item.id)) ensureCommunityWidget(item.id).catch(() => {});
     }
 }
 
@@ -4503,8 +4502,7 @@ function widgetSettingKey(groupId) {
 
 async function ensureCommunityWidget(groupId) {
     const id = String(groupId || '').replace(/\D/g, '');
-    if (!id) return;
-    const chatOnly = isBananaCommunity(id);
+    if (!id || isBananaCommunity(id)) return;
     try {
         const widget = require('./vk-widget');
         const saved = await db.getSettings([widgetSettingKey(id)]);
@@ -4515,11 +4513,10 @@ async function ensureCommunityWidget(groupId) {
             return;
         }
         const ids = {};
-        const names = chatOnly ? ['chat'] : ['chat', 'rate', 'shop'];
-        for (const name of names) {
+        for (const name of ['chat', 'rate', 'shop']) {
             ids[name] = await widget.uploadCover(token, await widget.defaultCover(name));
         }
-        await widget.publishCover(token, widget.coverWidgetCode(id, ids, chatOnly ? { chatOnly: true } : undefined));
+        await widget.publishCover(token, widget.coverWidgetCode(id, ids));
         console.log(`ВК ${id}: кнопки сообщества обновлены.`);
     } catch (error) {
         const code = Number(error && error.vkCode);
