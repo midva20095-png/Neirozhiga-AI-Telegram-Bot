@@ -4,6 +4,7 @@
   let setupOpen = false;
   let opened = false;
   let note = '';
+  let placing = false;
 
   function param(name){
     const search = new URLSearchParams(location.search).get(name);
@@ -94,7 +95,7 @@
           '<label class="filebtn">Своя картинка для чата<input type="file" accept="image/jpeg,image/png,image/webp" data-desk-cover="chat"></label>'+
           '<label class="filebtn">Своя картинка для рейтинга<input type="file" accept="image/jpeg,image/png,image/webp" data-desk-cover="rate"></label>'+
           '<label class="filebtn">Своя картинка для магазина<input type="file" accept="image/jpeg,image/png,image/webp" data-desk-cover="shop"></label>')+
-        '<button class="btn" id="desk-pin" type="button">Поставить на страницу</button></div>'
+        '<button class="btn" id="desk-pin" type="button"'+(placing ? ' disabled' : '')+'>Поставить на страницу</button></div>'
       : '';
     const mail = mailOn();
     return '<button type="button" class="back" id="desk-back">Кабинет</button>'+
@@ -242,7 +243,7 @@
   function askWidgetPreview(groupId, code){
     return new Promise(function(resolve){
       let settled = false;
-      const timer = setTimeout(function(){ finish({ ok: false, reason: 'ВК не открыл окно кнопок.' }); }, 120000);
+      const timer = setTimeout(function(){ finish({ shown: false, reason: 'ВК не открыл окно кнопок.' }); }, 120000);
       function finish(outcome){
         if (settled) return;
         settled = true;
@@ -252,10 +253,10 @@
       }
       function onMsg(event){
         const data = event.data || {};
-        if (data.type === 'ny-widget-fail') finish({ ok: false, reason: data.reason || 'ВК не установил кнопки.' });
+        if (data.type === 'ny-widget-fail') finish({ shown: false, reason: data.reason || 'ВК не установил кнопки.' });
         if (data.type === 'ny-widget-result') {
-          if (data.result === true) finish({ ok: true });
-          else finish({ ok: false, reason: 'Установка кнопок отменена.' });
+          if (data.result === true) finish({ shown: true });
+          else finish({ shown: false, reason: 'Установка кнопок отменена.' });
         }
       }
       window.addEventListener('message', onMsg);
@@ -263,6 +264,8 @@
     });
   }
   async function placeCovers(){
+    if (placing) return;
+    placing = true;
     const pin = document.getElementById('desk-pin');
     if (pin) pin.disabled = true;
     say('Загружаю картинки…');
@@ -289,8 +292,8 @@
       const code = coverCode(id, ids);
       say('Подтвердите кнопки в окне ВК.');
       const preview = await askWidgetPreview(id, code);
-      if (!preview.ok) {
-        say(preview.reason || 'ВК не установил кнопки.');
+      if (!preview.shown) {
+        say(preview.reason || 'ВК не открыл окно кнопок.');
         return;
       }
       const placed = await fetch('/api/vk/widget', {
@@ -300,10 +303,11 @@
       });
       const placedBody = await placed.json().catch(function(){ return {}; });
       if (!placed.ok || !placedBody.ok) throw new Error(placedBody.error || 'Ключ сообщества не сохранился.');
-      say('Кнопки установлены.');
+      say('Окно ВК показано. Кнопки на странице появятся после подтверждения в этом окне.');
     } catch (e) {
       say(e.message || 'Не удалось поставить кнопки.');
     } finally {
+      placing = false;
       const live = document.getElementById('desk-pin');
       if (live) live.disabled = false;
     }

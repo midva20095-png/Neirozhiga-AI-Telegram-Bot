@@ -227,6 +227,10 @@ test('первая установка открывает окно ВК и не �
     assert.doesNotMatch(place, /status === 404|needsInstallPreview/);
     assert.doesNotMatch(desk, /ensureCommunityWidget|appWidgets\.update|chatItems|viewGen/);
     assert.match(ask, /data\.result === true/);
+    assert.match(ask, /shown: true/);
+    assert.match(place, /if \(placing\) return/);
+    assert.match(place, /Окно ВК показано/);
+    assert.doesNotMatch(place, /Кнопки установлены/);
     assert.match(ask, /Установка кнопок отменена/);
     assert.match(ask, /ny-widget-fail/);
     assert.equal(html.includes('function placeCovers'), false);
