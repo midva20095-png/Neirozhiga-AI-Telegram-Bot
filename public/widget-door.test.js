@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const vm = require('node:vm');
 
 function grab(html, name) {
     const mark = 'function ' + name;
@@ -46,18 +47,28 @@ test('настройки сообщества открывают прежний 
     assert.match(load, /!communitySettings\(\)/);
     assert.match(load, /openCommunitySettings\(\)/);
     const place = grab(html, 'placeCovers');
-    const finish = grab(html, 'finishCoverPreview');
+    const host = html.slice(html.indexOf("if (msg.type === 'ny-widget-show')"), html.indexOf("if (msg.type === 'ny-user-ask')"));
+    const result = html.slice(html.indexOf("VKWebAppShowCommunityWidgetPreviewBoxResult"), html.indexOf('WidgetPreviewBoxFailed'));
     assert.match(place, /placingCovers/);
     assert.match(place, /ny-widget-show/);
     assert.match(place, /Установить/);
-    assert.match(place, /только это ставит кнопки на страницу/);
     assert.doesNotMatch(place, /Кнопки стоят на странице/);
+    assert.doesNotMatch(place, /Окно ВК открыто/);
     assert.doesNotMatch(place, /\/api\/vk\/widget'/);
     assert.doesNotMatch(place, /vk\.com/);
+    assert.ok(place.indexOf('nyPost({ type: \'ny-widget-show\'') < place.indexOf('pin.disabled = true'));
     assert.ok(place.indexOf('if (coverPreview)') < place.indexOf('askCommunityToken'));
-    assert.match(finish, /Окно ВК открыто/);
-    assert.match(finish, /на странице сообщества кнопок не будет/);
-    assert.doesNotMatch(finish, /Кнопки стоят на странице/);
+    assert.match(host, /window\.top/);
+    assert.match(host, /VKWebAppShowCommunityWidgetPreviewBox/);
+    assert.match(host, /type: 'cover_list'/);
+    assert.match(host, /type: 'vk-connect'/);
+    assert.match(host, /sendTime: Date\.now\(\)/);
+    assert.match(host, /postMessage/);
+    assert.doesNotMatch(host, /vkBridge\.send/);
+    assert.doesNotMatch(host, /result === true/);
+    assert.match(result, /ny-widget-result/);
+    assert.doesNotMatch(result, /ny-widget-preview/);
+    assert.doesNotMatch(html, /Окно ВК открыто/);
     const code = grab(html, 'coverCode');
     assert.match(code, /vk\.ru\/write-/);
     assert.match(code, /vk\.ru\/app54901511_-/);
@@ -158,4 +169,70 @@ test('первая установка идёт окном ВК, ключ пиш�
     const widgetRefresh = refresh.slice(refresh.indexOf('async function ensureCommunityWidget'), refresh.indexOf('module.exports'));
     assert.match(widgetRefresh, /if \(!id \|\| isBananaCommunity\(id\)\) return;/);
     assert.doesNotMatch(widgetRefresh, /needsInstallPreview|status\(404\)|PreviewBox/);
+});
+
+test('команда установки уходит в окно ВК и result true не считается установкой', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const start = html.indexOf('function vkSend');
+    const script = html.slice(start, html.indexOf('</script>', start));
+    const packets = [];
+    const told = [];
+    const parent = { postMessage(data){ packets.push(['parent', data]); } };
+    const top = { postMessage(data){ packets.push(['top', data]); } };
+    const listeners = [];
+    const sandbox = {
+        window: {
+            parent: parent,
+            top: top,
+            dispatchEvent(event){ told.push(event && event.data); },
+            addEventListener(type, fn){ listeners.push([type, fn]); },
+            vkBridge: { send(){ return Promise.resolve({ result: true }); } }
+        },
+        location: { search: '?vk_group_id=233239057', hash: '', href: 'https://vk.ru/app54901511' },
+        URLSearchParams,
+        MessageEvent
+    };
+    sandbox.vkBridge = sandbox.window.vkBridge;
+    sandbox.window.window = sandbox.window;
+    vm.runInNewContext(script, sandbox);
+    sandbox.window.__nyHost({
+        type: 'ny-widget-show',
+        group_id: 233239057,
+        code: 'return {"title":"НейроЯга","rows":[{"cover_id":"233239057_1","button":"Написать","button_url":"https://vk.ru/write-233239057"}]};'
+    });
+    assert.deepEqual(packets.map(item => item[0]), ['top']);
+    const packet = packets[0][1];
+    assert.equal(packet.handler, 'VKWebAppShowCommunityWidgetPreviewBox');
+    assert.equal(packet.type, 'vk-connect');
+    assert.equal(packet.params.group_id, 233239057);
+    assert.equal(packet.params.type, 'cover_list');
+    assert.match(packet.params.code, /cover_id/);
+    assert.equal(typeof packet.sendTime, 'number');
+    assert.equal(told.length, 0);
+
+    const nested = { postMessage(data){ packets.push(['nested', data]); } };
+    sandbox.window.top = nested;
+    sandbox.window.__nyHost({ type: 'ny-widget-show', group_id: '214554778', code: 'return {"rows":[{"cover_id":"1_2"}]};' });
+    assert.equal(packets[1][0], 'nested');
+    assert.equal(packets[1][1].params.group_id, 214554778);
+
+    listeners.filter(item => item[0] === 'message').forEach(item => item[1]({
+        data: {
+            type: 'VKWebAppShowCommunityWidgetPreviewBoxResult',
+            data: { result: true }
+        }
+    }));
+    assert.equal(told.at(-1).type, 'ny-widget-result');
+    assert.equal(told.at(-1).result, true);
+
+    listeners.filter(item => item[0] === 'message').forEach(item => item[1]({
+        data: {
+            type: 'VKWebAppShowCommunityWidgetPreviewBoxFailed',
+            data: { error_type: 'client_error', error_data: { error_code: 4, error_reason: 'user denied' } }
+        }
+    }));
+    assert.equal(told.at(-1).type, 'ny-widget-fail');
+    assert.equal(told.at(-1).error_type, 'client_error');
+    assert.equal(told.at(-1).error_code, 4);
+    assert.equal(told.at(-1).reason, 'user denied');
 });

@@ -106,17 +106,25 @@ window.__nyHost = function(msg){
   if (msg.type === 'ny-widget-show') {
     const id = String(msg.group_id || '').replace(/\\D/g, '');
     const body = String(msg.code || '');
-    if (!id || body.indexOf('cover_id') < 0 || body.length > 12000) { tell({ type: 'ny-widget-fail' }); return; }
-    const box = { group_id: Number(id), type: 'cover_list', code: body };
-    const sent = window.vkBridge && vkBridge.send
-      ? vkBridge.send('VKWebAppShowCommunityWidgetPreviewBox', box)
-      : Promise.reject(new Error('Нет окна ВК'));
-    Promise.resolve(sent).then(function(data){
-      tell({ type: 'ny-widget-preview', shown: !!(data && data.result === true) });
-    }).catch(function(error){
-      const reason = error && (error.error_reason || (error.error_data && error.error_data.error_reason) || error.message) || '';
-      tell({ type: 'ny-widget-fail', reason: String(reason).replace(/access_token=[^&\\s]+/g, '').slice(0, 180) });
-    });
+    if (!id || body.indexOf('cover_id') < 0 || body.length > 12000) {
+      tell({ type: 'ny-widget-fail', error_type: 'client_error', reason: 'ВК не принял код кнопок.' });
+      return;
+    }
+    let frame = null;
+    try {
+      if (window.top && window.top !== window && window.top.postMessage) frame = window.top;
+    } catch (e) { frame = null; }
+    if (!frame && window.parent && window.parent !== window && window.parent.postMessage) frame = window.parent;
+    if (!frame) {
+      tell({ type: 'ny-widget-fail', error_type: 'client_error', reason: 'Нет окна ВК.' });
+      return;
+    }
+    frame.postMessage({
+      handler: 'VKWebAppShowCommunityWidgetPreviewBox',
+      params: { group_id: Number(id), type: 'cover_list', code: body },
+      type: 'vk-connect',
+      sendTime: Date.now()
+    }, '*');
     return;
   }
   if (msg.type === 'ny-user-ask') {
@@ -179,12 +187,18 @@ window.addEventListener('message', function(event){
     return;
   }
   if (bridgeType === 'VKWebAppShowCommunityWidgetPreviewBoxResult') {
-    tell({ type: 'ny-widget-preview', shown: !!(bridgeData && bridgeData.result === true) });
+    tell({ type: 'ny-widget-result', result: !!(bridgeData && bridgeData.result === true) });
     return;
   }
   if (String(bridgeType).indexOf('WidgetPreviewBoxFailed') >= 0) {
-    const reason = bridgeData && (bridgeData.error_reason || (bridgeData.error_data && bridgeData.error_data.error_reason) || '');
-    tell({ type: 'ny-widget-fail', reason: String(reason || '').replace(/access_token=[^&\\s]+/g, '').slice(0, 180) });
+    const nested = bridgeData && bridgeData.error_data || {};
+    const reason = (bridgeData && (bridgeData.error_reason || nested.error_reason)) || '';
+    tell({
+      type: 'ny-widget-fail',
+      error_type: String((bridgeData && bridgeData.error_type) || nested.error_type || ''),
+      error_code: (bridgeData && bridgeData.error_code) || nested.error_code || '',
+      reason: String(reason || '').replace(/access_token=[^&\\s]+/g, '').slice(0, 180)
+    });
   }
 });
 </script>
