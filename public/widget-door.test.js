@@ -20,17 +20,18 @@ function grab(html, name) {
 }
 
 function cabinet(html) {
-    const src = ['esc', 'launchParam', 'vkGroupId', 'inVkApp', 'isVk', 'bananaApp', 'vkAdmin', 'coverCode', 'viewMenu', 'viewCab']
+    const src = ['esc', 'launchParam', 'vkGroupId', 'inVkApp', 'isVk', 'bananaApp', 'vkAdmin', 'communitySettings', 'openCommunitySettings', 'coverCode', 'viewMenu', 'viewCab']
         .map(name => grab(html, name))
         .join('\n');
     return new Function('window', 'location', `
         let token = '';
         let userId = '';
+        let tab = 'gen';
         let me = { balance: 12 };
         let widgetPics = {};
         let showSetup = true;
         ${src}
-        return { vkAdmin, bananaApp, coverCode, viewMenu, viewCab };
+        return { vkAdmin, bananaApp, communitySettings, openCommunitySettings, coverCode, viewMenu, viewCab, state: function(){ return { tab: tab, showSetup: showSetup }; } };
     `);
 }
 
@@ -38,7 +39,12 @@ test('настройки виджетов читают роль из подпи�
     const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
     const launch = html.slice(html.indexOf("if (data.type === 'ny-launch')"), html.indexOf("if (data.type === 'ny-group'"));
     assert.match(launch, /window\.__vkLaunch = launchBag/);
-    assert.match(launch, /if \(tab === 'cab' \|\| tab === 'menu'\) draw\(\)/);
+    assert.match(launch, /openCommunitySettings\(\)/);
+    assert.match(launch, /if \(settings \|\| tab === 'cab' \|\| tab === 'menu'\) draw\(\)/);
+    const loadAt = html.indexOf('async function load()');
+    const load = html.slice(loadAt, html.indexOf('function applyGoal', loadAt));
+    assert.match(load, /!communitySettings\(\)/);
+    assert.match(load, /openCommunitySettings\(\)/);
     const location = { search: '', hash: '' };
     const window = { __nyApi: 'https://example.test' };
     const api = cabinet(html)(window, location);
@@ -90,4 +96,43 @@ test('в Точках и НейроЯге остаются три кнопки �
     assert.match(code, /Рейтинг/);
     assert.match(code, /Магазин/);
     assert.match(code, /app54901511_-214554778/);
+});
+
+test('панель управления сообщества открывает прежние настройки виджетов', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const location = { search: '', hash: '' };
+    const window = { __nyApi: 'https://example.test' };
+    const api = cabinet(html)(window, location);
+    window.__vkLaunch = {
+        sign: 'bridge-sign',
+        vk_user_id: '82156740',
+        vk_group_id: '230706467',
+        vk_viewer_group_role: 'admin',
+        vk_ref: 'community_installed_app_settings'
+    };
+    assert.equal(api.communitySettings(), true);
+    assert.equal(api.openCommunitySettings(), true);
+    assert.deepEqual(api.state(), { tab: 'menu', showSetup: true });
+    const menu = api.viewMenu();
+    assert.match(menu, /door-chat/);
+    assert.match(menu, /door-rate/);
+    assert.match(menu, /door-shop/);
+    assert.match(menu, /Поставить на страницу/);
+
+    window.__vkLaunch.vk_group_id = '233239057';
+    assert.equal(api.openCommunitySettings(), true);
+    const banana = api.viewMenu();
+    assert.match(banana, /door-chat/);
+    assert.match(banana, /Поставить на страницу/);
+    assert.doesNotMatch(banana, /door-rate|door-shop|Рейтинг|Магазин/);
+
+    window.__vkLaunch.vk_ref = 'group_menu';
+    window.__vkLaunch.vk_group_id = '214554778';
+    assert.equal(api.communitySettings(), false);
+    assert.equal(api.openCommunitySettings(), false);
+
+    window.__vkLaunch.vk_ref = 'community_installed_app_settings';
+    window.__vkLaunch.vk_viewer_group_role = 'member';
+    assert.equal(api.communitySettings(), true);
+    assert.equal(api.openCommunitySettings(), false);
 });

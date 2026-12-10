@@ -1040,7 +1040,7 @@ async function load(){
     draw();
     return;
   }
-  if (!userId) { draw(); return; }
+  if (!userId) { if (!window.__vkGoal) openCommunitySettings(); draw(); return; }
   try {
     let r;
     try { r = await fetchT('/api/me', {headers: authHeaders()}, 18000); }
@@ -1074,11 +1074,12 @@ async function load(){
   markVkChrome();
   if (!isVk() && (tab==='rate' || tab==='shop' || tab==='menu' || tab==='cab' || tab==='assist' || tab==='mine')) tab = 'gen';
   if (bananaApp() && (tab==='rate' || tab==='shop' || tab==='assist' || tab==='mine')) tab = 'gen';
-  if (isVk() && tab === 'menu' && !window.__vkGoal) tab = 'gen';
+  if (isVk() && tab === 'menu' && !window.__vkGoal && !communitySettings()) tab = 'gen';
   if (window.__vkGoal === 'rate' && !bananaApp()) tab = 'rate';
   if (window.__vkGoal === 'shop' && !bananaApp()) tab = 'shop';
   if (window.__vkGoal === 'help') tab = 'help';
   if (pendingPkg) tab = 'top';
+  if (!window.__vkGoal) openCommunitySettings();
   draw();
   await Promise.all([loadConfig(), loadTemplates()]);
   if (!live()) return;
@@ -1677,6 +1678,15 @@ function vkAdmin(){
   const role = launchParam('vk_viewer_group_role');
   return role === 'admin' || role === 'editor';
 }
+function communitySettings(){
+  return launchParam('vk_ref') === 'community_installed_app_settings';
+}
+function openCommunitySettings(){
+  if (!communitySettings() || !vkAdmin()) return false;
+  tab = 'menu';
+  showSetup = true;
+  return true;
+}
 function askCommunityToken(){
   return new Promise(function(resolve, reject){
     const timer = setTimeout(function(){
@@ -1828,8 +1838,9 @@ window.addEventListener('message', function(event){
     window.__vkLaunchSeen = true;
     const launchBag = data.params || {};
     if (launchBag.sign && launchBag.vk_user_id) window.__vkLaunch = launchBag;
+    const settings = !window.__vkGoal && openCommunitySettings();
     if (userId && me && me.user_id && !me.error) {
-      if (tab === 'cab' || tab === 'menu') draw();
+      if (settings || tab === 'cab' || tab === 'menu') draw();
       return;
     }
     const had = !!userId;
