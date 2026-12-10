@@ -62,7 +62,7 @@ window.__nyHost = function(msg){
     return;
   }
   if (msg.type === 'ny-community-token') {
-    const id = new URLSearchParams(location.search).get('vk_group_id') || '';
+    const id = String(msg.group_id || new URLSearchParams(location.search).get('vk_group_id') || '').replace(/\D/g, '');
     if (!id) { vkTell({ type: 'ny-community-token-fail' }); return; }
     vkSend('VKWebAppGetCommunityToken', { app_id: 54901511, group_id: Number(id), scope: 'app_widget' });
     return;
@@ -105,7 +105,7 @@ window.addEventListener('message', function(event){
     [bridgeData, bridgeData && bridgeData.params, bridgeData && bridgeData.data].forEach(function(level){
       if (!level || typeof level !== 'object') return;
       Object.keys(level).forEach(function(key){
-        if (key === 'sign' || key.indexOf('vk_') === 0) bag[key] = level[key];
+        if (key === 'sign' || key === 'ref' || key.indexOf('vk_') === 0) bag[key] = level[key];
       });
     });
     const id = String(bag.vk_group_id || (bridgeData && bridgeData.group_id) || '').replace(/\D/g, '');
@@ -709,6 +709,7 @@ const TMARK = {image:'🪄', fix:'✨', chat:'✍️', video:'🎬', audio:'🎙
 let pickedQuality=null, pickedDuration=null, pickedAspect=null;
 const widgetPics = { chat: '', rate: '', shop: '' };
 let showSetup = false;
+let placingCovers = false;
 let shopNote = '';
 
 function tg(){ return window.Telegram && window.Telegram.WebApp; }
@@ -888,12 +889,12 @@ function launchFields(extra){
     if (!source) return;
     if (typeof source.forEach === 'function' && typeof source.get === 'function') {
       source.forEach(function(value, key){
-        if (key === 'sign' || key.indexOf('vk_') === 0) bag[key] = value == null ? '' : String(value);
+        if (key === 'sign' || key === 'ref' || key.indexOf('vk_') === 0) bag[key] = value == null ? '' : String(value);
       });
       return;
     }
     Object.keys(source).forEach(function(key){
-      if (key === 'sign' || key.indexOf('vk_') === 0) bag[key] = source[key] == null ? '' : String(source[key]);
+      if (key === 'sign' || key === 'ref' || key.indexOf('vk_') === 0) bag[key] = source[key] == null ? '' : String(source[key]);
     });
   }
   put(window.__vkLaunch);
@@ -1028,7 +1029,7 @@ async function load(){
     draw();
     return;
   }
-  if (!userId) { draw(); return; }
+  if (!userId) { if (!window.__vkGoal) openCommunitySettings(); draw(); return; }
   try {
     let r;
     try { r = await fetchT('/api/me', {headers: authHeaders()}, 18000); }
@@ -1062,11 +1063,12 @@ async function load(){
   markVkChrome();
   if (!isVk() && (tab==='rate' || tab==='shop' || tab==='menu' || tab==='cab' || tab==='assist' || tab==='mine')) tab = 'gen';
   if (bananaApp() && (tab==='rate' || tab==='shop')) tab = 'gen';
-  if (isVk() && tab === 'menu' && !window.__vkGoal) tab = 'gen';
+  if (isVk() && tab === 'menu' && !window.__vkGoal && !communitySettings()) tab = 'gen';
   if (window.__vkGoal === 'rate' && !bananaApp()) tab = 'rate';
   if (window.__vkGoal === 'shop' && !bananaApp()) tab = 'shop';
   if (window.__vkGoal === 'help') tab = 'help';
   if (pendingPkg) tab = 'top';
+  if (!window.__vkGoal) openCommunitySettings();
   draw();
   await Promise.all([loadConfig(), loadTemplates()]);
   if (!live()) return;
@@ -1661,8 +1663,20 @@ function draw(){
   pinChatBar();
 }
 function vkAdmin(){
-  const role = new URLSearchParams(location.search).get('vk_viewer_group_role') || '';
+  const role = launchParam('vk_viewer_group_role');
   return role === 'admin' || role === 'editor';
+}
+function settingsRef(value){
+  return String(value || '').indexOf('community_installed_app_settings') === 0;
+}
+function communitySettings(){
+  return settingsRef(launchParam('vk_ref')) || settingsRef(launchParam('ref'));
+}
+function openCommunitySettings(){
+  if (!communitySettings() || !vkAdmin()) return false;
+  tab = 'menu';
+  showSetup = true;
+  return true;
 }
 function askCommunityToken(){
   return new Promise(function(resolve, reject){
@@ -1684,13 +1698,17 @@ function askCommunityToken(){
       }
     }
     window.addEventListener('message', onMsg);
-    nyPost({ type: 'ny-community-token' });
+    nyPost({ type: 'ny-community-token', group_id: vkGroupId() });
   });
 }
 function launchParam(name){
   const search = new URLSearchParams(location.search).get(name);
   if (search) return search;
-  return new URLSearchParams((location.hash || '').replace(/^#/, '')).get(name) || '';
+  const hash = new URLSearchParams((location.hash || '').replace(/^#/, '')).get(name);
+  if (hash) return hash;
+  const bag = window.__vkLaunch;
+  if (bag && bag.sign && bag.vk_user_id && bag[name]) return String(bag[name]);
+  return '';
 }
 function vkGroupId(){
   return String(launchParam('vk_group_id') || window.__vkGroup || '').replace(/\D/g, '');
@@ -1725,6 +1743,8 @@ function coverCode(groupId, ids){
   return 'return ' + JSON.stringify({ title: 'НейроЯга', rows }) + ';';
 }
 async function placeCovers(){
+  if (placingCovers) return;
+  placingCovers = true;
   const msg = document.getElementById('submsg');
   const pin = document.getElementById('door-pin');
   if (pin) pin.disabled = true;
@@ -1766,6 +1786,7 @@ async function placeCovers(){
   } catch (e) {
     if (msg) msg.textContent = e.message || 'Не удалось поставить кнопки.';
   } finally {
+    placingCovers = false;
     if (pin) pin.disabled = false;
   }
 }
@@ -1807,7 +1828,13 @@ window.addEventListener('message', function(event){
       openSharedTpl(refTpl, false);
     }
     window.__vkLaunchSeen = true;
-    if (userId && me && me.user_id && !me.error) return;
+    const launchBag = data.params || {};
+    if (launchBag.sign && launchBag.vk_user_id) window.__vkLaunch = launchBag;
+    const settings = !window.__vkGoal && openCommunitySettings();
+    if (userId && me && me.user_id && !me.error) {
+      if (settings) draw();
+      return;
+    }
     const had = !!userId;
     adoptVkLaunch(data.params || {}).then(function(){
       if (userId) { if (!had) load(); else draw(); return; }
@@ -9109,7 +9136,7 @@ const w = tg(); if (w){ try{ w.ready(); w.expand(); }catch(e){} }
 document.addEventListener('DOMContentLoaded', tgBoot);
 window.addEventListener('load', tgBoot);
 detectAuth();
-(async function boot(){ draw(); await load(); })();
+(async function boot(){ if (!window.__vkGoal) openCommunitySettings(); draw(); await load(); })();
 setTimeout(function(){
   if (userId || !window.__nyApi) return;
   adoptVkUser().then(function(){ if (userId) load(); else draw(); });

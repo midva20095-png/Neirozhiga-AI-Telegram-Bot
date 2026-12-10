@@ -62,6 +62,10 @@ function vkFail(error, fallback) {
     return err;
 }
 
+function needsInstallPreview(error) {
+    return Number(error && error.vkCode) === 15;
+}
+
 const LOOKS = {
     chat: { word: 'Чат ИИ', from: '#7c3aed', via: '#4c1d95', to: '#12081f', mark: 'M21 12.2c0 3.8-3.6 6.8-8.2 6.8-.8 0-1.6-.1-2.3-.2L6 21.2l.7-3.2C5 16.6 3.8 14.5 3.8 12.2 3.8 8.4 7.4 5.4 12 5.4s9 3 9 6.8z' },
     rate: { word: 'Рейтинг', from: '#f59e0b', via: '#b45309', to: '#1c1208', mark: 'M12 2.2l2.7 5.6 6.2.9-4.5 4.3 1.1 6.1L12 16.2 6.5 19.1l1.1-6.1L3.1 8.7l6.2-.9z' },
@@ -150,4 +154,4 @@ async function publishCover(token, code) {
     return true;
 }
 
-module.exports = { COVERS, coverWidgetCode, chatLink, appLink, uploadFields, fitCover, paintCover, coverSvg, defaultCover, uploadCover, publishCover };
+module.exports = { COVERS, coverWidgetCode, chatLink, appLink, uploadFields, fitCover, paintCover, coverSvg, defaultCover, uploadCover, publishCover, needsInstallPreview };
