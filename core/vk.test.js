@@ -2846,3 +2846,75 @@ test('неизвестный исход не переключает сообще
         assert.equal(id >= 1 && id <= 2147483646, true);
     }
 });
+
+test('незавершённый запрос одного сообщества не ловит кнопки другого', async () => {
+    const db = require('./db');
+    const axios = require('axios');
+    const account = -424242;
+    const moved = -424243;
+    const previous = {
+        post: axios.post,
+        getVkDialog: db.getVkDialog,
+        setVkDialog: db.setVkDialog,
+        claimLegacyVkMode: db.claimLegacyVkMode,
+        clearDonutSurvey: db.clearDonutSurvey,
+        getCurrentModel: db.getCurrentModel,
+        createTicket: db.createTicket
+    };
+    const dialogs = [];
+    const tickets = [];
+    let legacy = '';
+    axios.post = async () => ({ data: { response: 1 } });
+    db.getVkDialog = async () => '';
+    db.setVkDialog = async (userId, groupId, mode) => { dialogs.push({ userId, groupId, mode }); };
+    db.claimLegacyVkMode = async (userId) => {
+        if (String(userId) !== String(moved)) return '';
+        const mode = legacy;
+        legacy = '';
+        return mode;
+    };
+    db.clearDonutSurvey = async () => {};
+    db.getCurrentModel = async () => 'nano-banana';
+    db.createTicket = async (userId, name, text) => { tickets.push({ userId, text }); };
+    try {
+        assert.notEqual(vk.chatKey(account, '111'), vk.chatKey(account, '222'));
+        await vk.reply('token', 10, account, '', { a: 'pack', p: 'pack_100' }, '111');
+        assert.equal(vk.chatHolds(account, '111').pay, true);
+        assert.equal(vk.chatHolds(account, '222').pay, false);
+        await vk.reply('token', 10, account, '', { a: 'pay_back' }, '222');
+        assert.equal(vk.chatHolds(account, '111').pay, true);
+        assert.equal(vk.chatHolds(account, '222').pay, false);
+        await vk.reply('token', 10, account, '', { a: 'pay_back' }, '111');
+        assert.equal(vk.chatHolds(account, '111').pay, false);
+
+        await vk.reply('token', 10, account, '', { a: 'admin' }, '111');
+        assert.equal(vk.chatHolds(account, '111').admin, true);
+        assert.equal(vk.chatHolds(account, '222').admin, false);
+        await vk.reply('token', 10, account, '', { a: 'pay_back' }, '222');
+        assert.equal(vk.chatHolds(account, '111').admin, true);
+        await vk.reply('token', 11, account, 'привет', null, '111');
+        assert.equal(tickets.length, 1);
+        assert.equal(tickets[0].text, 'привет');
+        await vk.reply('token', 11, account, '', null, '222');
+        assert.equal(tickets.length, 1);
+        assert.equal(dialogs.some(item => String(item.groupId) === '111' && item.mode === 'admin'), true);
+        legacy = 'admin';
+        await vk.reply('token', 12, moved, 'старое окно', null, '111');
+        assert.equal(vk.chatHolds(moved, '111').admin, true);
+        assert.equal(vk.chatHolds(moved, '222').admin, false);
+        assert.equal(tickets.some(item => item.text === 'старое окно'), true);
+        await vk.reply('token', 12, moved, '', null, '222');
+        assert.equal(tickets.filter(item => item.userId === moved).length, 1);
+    } finally {
+        await vk.reply('token', 10, account, '', { a: 'pay_back' }, '111').catch(() => {});
+        await vk.reply('token', 10, account, '', { a: 'pay_back' }, '222').catch(() => {});
+        await vk.reply('token', 12, moved, '', { a: 'pay_back' }, '111').catch(() => {});
+        axios.post = previous.post;
+        db.getVkDialog = previous.getVkDialog;
+        db.setVkDialog = previous.setVkDialog;
+        db.claimLegacyVkMode = previous.claimLegacyVkMode;
+        db.clearDonutSurvey = previous.clearDonutSurvey;
+        db.getCurrentModel = previous.getCurrentModel;
+        db.createTicket = previous.createTicket;
+    }
+});

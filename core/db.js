@@ -501,6 +501,86 @@ async function getVkMode(userId) {
   return mode === 'audit' || mode === 'club' || mode === 'admin' ? mode : '';
 }
 
+function vkDialogKey(userId, groupId) {
+  const group = String(groupId || '').replace(/\D/g, '');
+  return `vk_dialog_${group || '0'}_${String(userId)}`;
+}
+
+function vkDialogMode(value) {
+  const mode = value && value.mode;
+  return mode === 'audit' || mode === 'club' || mode === 'admin' ? mode : '';
+}
+
+async function setVkDialog(userId, groupId, mode) {
+  const next = mode === 'audit' || mode === 'club' || mode === 'admin' ? mode : '';
+  const key = vkDialogKey(userId, groupId);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (next) {
+      await client.query(
+        `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = NOW()`,
+        [key, JSON.stringify({ mode: next })]
+      );
+    } else {
+      await client.query('DELETE FROM settings WHERE key = $1', [key]);
+    }
+    await client.query(
+      'UPDATE users SET vk_mode = NULL, updated_at = NOW() WHERE user_id = $1 AND vk_mode IS NOT NULL',
+      [String(userId)]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch (rollbackError) {}
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function getVkDialog(userId, groupId) {
+  const key = vkDialogKey(userId, groupId);
+  const saved = await getSettings([key]);
+  return vkDialogMode(saved[key]);
+}
+
+async function claimLegacyVkMode(userId, groupId) {
+  const key = vkDialogKey(userId, groupId);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query('SELECT value FROM settings WHERE key = $1 FOR UPDATE', [key]);
+    if (existing.rows[0]) {
+      await client.query('COMMIT');
+      return vkDialogMode(existing.rows[0].value);
+    }
+    const res = await client.query(
+      `UPDATE users SET vk_mode = NULL, updated_at = NOW()
+       WHERE user_id = $1 AND vk_mode IN ('audit', 'club', 'admin')
+       RETURNING vk_mode`,
+      [String(userId)]
+    );
+    const mode = res.rows[0] && res.rows[0].vk_mode;
+    if (mode === 'audit' || mode === 'club' || mode === 'admin') {
+      await client.query(
+        `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (key) DO NOTHING`,
+        [key, JSON.stringify({ mode })]
+      );
+      await client.query('COMMIT');
+      return mode;
+    }
+    await client.query('COMMIT');
+    return '';
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch (rollbackError) {}
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function listCourseChat(userId) {
   const res = await pool.query(
     `SELECT id, role, body FROM (
@@ -2939,6 +3019,9 @@ module.exports = {
   saveDonutSurvey,
   setVkMode,
   getVkMode,
+  setVkDialog,
+  getVkDialog,
+  claimLegacyVkMode,
   listCourseChat,
   addCourseChat,
   clearCourseChat,
