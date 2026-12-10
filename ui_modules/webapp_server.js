@@ -690,7 +690,7 @@ function startWebApp(options) {
             const groupId = String((req.body && req.body.group_id) || '').replace(/\D/g, '');
             if (!groupId) return res.status(400).json({ error: 'Откройте кабинет из сообщества.' });
             const checked = await vk.checkCommunityToken(token, groupId);
-            const code = widget.coverWidgetCode(checked.id, ids);
+            const code = widget.coverWidgetCode(checked.id, ids, { chatOnly: vk.isBananaCommunity(checked.id) });
             await widget.publishCover(token, code);
             if (vk.communityList().some(item => item.id === checked.id) && !vk.isBananaCommunity(checked.id)) {
                 await db.setSetting(`vk_widget_${checked.id}`, { token });

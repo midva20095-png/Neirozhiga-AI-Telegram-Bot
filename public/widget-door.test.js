@@ -1,0 +1,90 @@
+require('../core/test-secrets');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+function grab(html, name) {
+    const mark = 'function ' + name;
+    const start = html.indexOf(mark);
+    if (start < 0) throw new Error(name);
+    let depth = 0;
+    for (let i = html.indexOf('{', start); i < html.length; i++) {
+        if (html[i] === '{') depth++;
+        else if (html[i] === '}') {
+            depth--;
+            if (depth === 0) return html.slice(start, i + 1);
+        }
+    }
+    throw new Error(name);
+}
+
+function cabinet(html) {
+    const src = ['esc', 'launchParam', 'vkGroupId', 'inVkApp', 'isVk', 'bananaApp', 'vkAdmin', 'coverCode', 'viewMenu', 'viewCab']
+        .map(name => grab(html, name))
+        .join('\n');
+    return new Function('window', 'location', `
+        let token = '';
+        let userId = '';
+        let me = { balance: 12 };
+        let widgetPics = {};
+        let showSetup = true;
+        ${src}
+        return { vkAdmin, bananaApp, coverCode, viewMenu, viewCab };
+    `);
+}
+
+test('настройки виджетов читают роль из подписанного запуска', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const launch = html.slice(html.indexOf("if (data.type === 'ny-launch')"), html.indexOf("if (data.type === 'ny-group'"));
+    assert.match(launch, /window\.__vkLaunch = launchBag/);
+    assert.match(launch, /if \(tab === 'cab' \|\| tab === 'menu'\) draw\(\)/);
+    const location = { search: '', hash: '' };
+    const window = { __nyApi: 'https://example.test' };
+    const api = cabinet(html)(window, location);
+    window.__vkLaunch = {
+        sign: 'bridge-sign',
+        vk_user_id: '82156740',
+        vk_group_id: '233239057',
+        vk_viewer_group_role: 'admin'
+    };
+    assert.equal(api.vkAdmin(), true);
+    assert.equal(api.bananaApp(), true);
+    const cab = api.viewCab();
+    assert.match(cab, /Установить в сообщество/);
+    assert.match(cab, /Кнопки сообщества/);
+    assert.doesNotMatch(cab, /Кафедра|Моё сообщество/);
+    const menu = api.viewMenu();
+    assert.match(menu, /door-chat/);
+    assert.match(menu, /Своя картинка для чата/);
+    assert.doesNotMatch(menu, /door-rate|door-shop|Своя картинка для рейтинга|Своя картинка для магазина/);
+    const code = api.coverCode('233239057', { chat: '1_2', rate: '3_4', shop: '5_6' });
+    assert.match(code, /Чат ИИ/);
+    assert.doesNotMatch(code, /Рейтинг|Магазин/);
+
+    window.__vkLaunch = { vk_user_id: '82156740', vk_group_id: '233239057', vk_viewer_group_role: 'admin' };
+    assert.equal(api.vkAdmin(), false);
+    assert.doesNotMatch(api.viewCab(), /Кнопки сообщества/);
+});
+
+test('в Точках и НейроЯге остаются три кнопки и кафедра', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const location = { search: '?vk_viewer_group_role=editor&vk_group_id=230706467&vk_user_id=1', hash: '' };
+    const window = { __nyApi: 'https://example.test' };
+    const api = cabinet(html)(window, location);
+    assert.equal(api.vkAdmin(), true);
+    assert.equal(api.bananaApp(), false);
+    const menu = api.viewMenu();
+    assert.match(menu, /door-chat/);
+    assert.match(menu, /door-rate/);
+    assert.match(menu, /door-shop/);
+    assert.match(menu, /Чат открывает переписку\. Рейтинг и магазин открывают это приложение\./);
+    const cab = api.viewCab();
+    assert.match(cab, /Кафедра/);
+    assert.match(cab, /Моё сообщество/);
+    assert.match(cab, /Кнопки сообщества/);
+    const code = api.coverCode('214554778', { chat: '1_2', rate: '3_4', shop: '5_6' });
+    assert.match(code, /Рейтинг/);
+    assert.match(code, /Магазин/);
+    assert.match(code, /app54901511_-214554778/);
+});
