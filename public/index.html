@@ -896,6 +896,7 @@ function launchFields(extra){
       if (key === 'sign' || key.indexOf('vk_') === 0) bag[key] = source[key] == null ? '' : String(source[key]);
     });
   }
+  put(window.__vkLaunch);
   put(new URLSearchParams(location.search));
   const hash = (location.hash || '').replace(/^#/, '');
   if (hash.indexOf('vk_user_id=') >= 0 || hash.indexOf('sign=') >= 0) put(new URLSearchParams(hash));
@@ -914,6 +915,7 @@ function communitySearch(extra){
 }
 async function adoptVkLaunch(extra){
   const bag = launchFields(extra);
+  if (bag.sign && bag.vk_user_id) window.__vkLaunch = bag;
   const gid = String(bag.vk_group_id || vkGroupId() || '').replace(/\D/g, '');
   if (gid) window.__vkGroup = gid;
   if (bag.vk_platform) rememberVkPlatform(bag.vk_platform);

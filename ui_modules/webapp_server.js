@@ -582,7 +582,13 @@ function startWebApp(options) {
         catch (e) { return String(match[1]).replace(/\D/g, ''); }
     }
 
-    function communityGroup(req, account) {
+    function claimedGroup(req) {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const query = req.query && typeof req.query === 'object' ? req.query : {};
+        return String(body.group || query.group || '').replace(/\D/g, '');
+    }
+
+    function launchSources(req) {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         const query = req.query && typeof req.query === 'object' ? req.query : {};
         const sources = [];
@@ -590,15 +596,38 @@ function startWebApp(options) {
         if (body.launch && typeof body.launch === 'object') sources.push(body.launch);
         if (typeof body.launch === 'string') sources.push(body.launch);
         if (query.sign) sources.push(query);
-        const claimed = String(body.group || query.group || '').replace(/\D/g, '');
-        for (const source of sources) {
+        return sources;
+    }
+
+    // Подпись запуска решает сообщество. Чужой номер при живой подписи не берётся из памяти.
+    function signedCommunity(req, account) {
+        const claimed = claimedGroup(req);
+        for (const source of launchSources(req)) {
             const who = auth.verifyVkLaunch(source);
             if (!who) continue;
-            if (account && String(who) !== String(account)) return '';
+            if (account && String(who) !== String(account)) return { group: '', signed: true };
             const signed = launchGroup(typeof source === 'string' ? { launch: source } : source);
-            return auth.communityClaim(signed, claimed);
+            return { group: auth.communityClaim(signed, claimed), signed: true };
         }
-        return '';
+        return { group: '', signed: false };
+    }
+
+    function communityGroup(req, account) {
+        return signedCommunity(req, account).group;
+    }
+
+    // Мини-приложение, уже открытое по подписи, повторяет номер сообщества без новой подписи в адресе.
+    // Берётся только номер, который сервер запомнил после проверки запуска или сообщения в это сообщество.
+    async function openedCommunity(req, account) {
+        const found = signedCommunity(req, account);
+        if (found.signed) return found.group;
+        if (!account || Number(account) >= 0) return '';
+        const claimed = claimedGroup(req);
+        let remembered = '';
+        try { remembered = await db.communityOf(account); } catch (e) { return ''; }
+        if (!remembered) return '';
+        if (claimed && claimed !== remembered) return '';
+        return remembered;
     }
 
     async function sendVkSession(res, source) {
@@ -1280,7 +1309,7 @@ function startWebApp(options) {
             const userId = resolveUserId(req);
             const asked = String(req.query.group || '').replace(/\D/g, '');
             if (vk.isBananaCommunity(asked)) return res.status(404).json({ error: 'В бананаПапе нет рейтинга.' });
-            const group = communityGroup(req, userId);
+            const group = await openedCommunity(req, userId);
             if (vk.isBananaCommunity(group)) return res.status(404).json({ error: 'В бананаПапе нет рейтинга.' });
             if (!group) return res.json({ vk: false, guest: !userId, rows: [], mine: null });
             const range = activity.monthRange(new Date());
@@ -1310,7 +1339,7 @@ function startWebApp(options) {
     app.get('/api/shop', requireUser, async (req, res) => {
         try {
             if (Number(req.userId) >= 0) return res.json({ vk: false, bonuses: 0, items: [], honor: [] });
-            const group = communityGroup(req, req.userId);
+            const group = await openedCommunity(req, req.userId);
             if (!group) return res.status(400).json({ error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             const current = activity.monthRange(new Date());
@@ -1330,7 +1359,7 @@ function startWebApp(options) {
         try {
             if (Number(req.userId) >= 0) return res.status(400).json({ ok: false, error: 'Магазин открыт во ВКонтакте.' });
             const body = req.body || {};
-            const group = communityGroup(req, req.userId);
+            const group = await openedCommunity(req, req.userId);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             res.json(await shop.buyItem(req.userId, group, body.itemId));
@@ -1343,7 +1372,7 @@ function startWebApp(options) {
         try {
             if (Number(req.userId) >= 0) return res.status(400).json({ ok: false, error: 'Магазин открыт во ВКонтакте.' });
             const body = req.body || {};
-            const group = communityGroup(req, req.userId);
+            const group = await openedCommunity(req, req.userId);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             res.json(await shop.askCredits(req.userId, group, body.bonuses));
@@ -1356,7 +1385,7 @@ function startWebApp(options) {
         try {
             if (Number(req.userId) >= 0) return res.status(400).json({ ok: false, error: 'Магазин открыт во ВКонтакте.' });
             const body = req.body || {};
-            const group = communityGroup(req, req.userId);
+            const group = await openedCommunity(req, req.userId);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             res.json(await promo.buyPersonal(req.userId, group, body.packageId));
@@ -1369,7 +1398,7 @@ function startWebApp(options) {
         try {
             if (Number(req.userId) >= 0) return res.status(400).json({ ok: false, error: 'Магазин открыт во ВКонтакте.' });
             const body = req.body || {};
-            const group = communityGroup(req, req.userId);
+            const group = await openedCommunity(req, req.userId);
             if (!group) return res.status(400).json({ ok: false, error: 'Нет сообщества' });
             if (refuseBanana(res, group)) return;
             res.json(await promo.buyListed(req.userId, group, body.id));
