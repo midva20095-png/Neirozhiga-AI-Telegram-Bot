@@ -42,9 +42,7 @@ th{color:var(--mut);font-size:12px}
 .tabs button.off .count{background:rgba(157,78,221,.35);color:#fff}
 .tabs .tabhead{flex:0 0 auto;align-self:center;padding:8px 4px;font-size:11px;line-height:1;color:#8d879b;pointer-events:none}
 @keyframes nyblink{50%{box-shadow:0 0 0 3px #ff2d95;background:#ff2d95;color:#fff}}
-.tabs button.alarm,.homes button.alarm,#dropAlarm button.alarm{animation:nyblink 1s steps(2) infinite}
-#dropAlarm{position:sticky;top:8px;z-index:40}
-#dropAlarm button{width:100%;font-size:18px}
+.tabs button.alarm,.homes button.alarm{animation:nyblink 1s steps(2) infinite}
 .drop-person{margin:10px 0;padding:12px;border-radius:14px;border:1px solid rgba(255,80,120,.55);background:#24101c}
 .drop-person a{color:#ffd0e4;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .ok{color:#3ee08f;font-weight:800}.bad{color:#ff8fb0;font-weight:800}
@@ -221,7 +219,6 @@ button.aslink:hover{color:#ff7ad9}
 }
 body:has(#panel[style*="block"]){display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr);column-gap:18px;row-gap:8px;max-width:1360px;height:100vh;margin:0 auto;padding:16px 20px 24px;background:#090512;align-items:start;overflow:hidden}
 body:has(#panel[style*="block"])::before{content:"";grid-column:1;grid-row:1 / -1;border-radius:20px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
-body:has(#panel[style*="block"]) > #dropAlarm{grid-column:1 / -1;grid-row:1;position:relative;top:auto}
 body:has(#panel[style*="block"]) > h1{grid-column:1;grid-row:2;margin:0;padding:16px 16px 0;font-size:26px;line-height:1.15}
 body:has(#panel[style*="block"]) #panel{display:contents !important}
 body:has(#panel[style*="block"]) .side-meta{grid-column:1;grid-row:3;min-width:0;padding:8px 16px 0}
@@ -260,7 +257,6 @@ body:has(#panel[style*="block"]) #tabs button[onclick*="go('stats')"]::before{ba
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('rate')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='m12 3 2.2 4.6L19 8.2l-3.5 3.4.8 4.9L12 14.8 7.7 16.5l.8-4.9L5 8.2l4.8-.6z'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('shop')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Cpath d='M6 8h12l-1 12H7z'/%3E%3Cpath d='M9 8V6a3 3 0 0 1 6 0v2'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('donut')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Ccircle cx='12' cy='12' r='2.4'/%3E%3C/svg%3E")}
-body:has(#panel[style*="block"]) #tabs button[onclick*="go('assist')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='9' cy='9' r='3'/%3E%3Ccircle cx='16' cy='10' r='2.2'/%3E%3Cpath d='M4.5 18.5c.6-2.3 2.5-3.7 4.5-3.7s3.9 1.4 4.5 3.7M14.2 15c1.2-.4 2.4-.3 3.5.7 1 .9 1.3 2 1.5 3'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('users')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='8' r='3'/%3E%3Cpath d='M5.5 19c.8-2.6 3.2-4 6.5-4s5.7 1.4 6.5 4'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('ban')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cpath d='m8 16 8-8'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('tpl')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 3v3M12 18v3M4 12H1M23 12h-3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2'/%3E%3C/svg%3E")}
@@ -277,12 +273,6 @@ body:has(#panel[style*="block"]) [id^="section-"] .card{background:linear-gradie
 .periods{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
 .periods button{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:#cbb6e2;font-weight:700}
 .periods button.on{background:linear-gradient(135deg,#9d4edd,#ff007f);color:#fff;border-color:transparent}
-#section-assist .asub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:10px;background:rgba(24,19,38,.75);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);border-radius:14px}
-#section-assist .asub button{width:auto;flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#cbb6e2;font-size:13px;font-weight:700;white-space:nowrap}
-#section-assist .asub button.on{background:linear-gradient(135deg,#9d4edd,#ff007f);color:#fff;border-color:transparent}
-#section-assist .apane{display:none}
-#section-assist .apane.on{display:block}
-@media(max-width:767px){#section-assist .asub{margin-bottom:12px;padding:8px}}
 .legend{display:flex;gap:12px;align-items:center;color:#cbb6e2;font-size:12px;margin-top:6px}
 .legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .stat::before{content:"";position:absolute;left:14px;top:16px;width:36px;height:36px;border-radius:12px;background:rgba(157,78,221,.24) center / 18px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M5 19V11M10 19V6M15 19V9M20 19V13'/%3E%3C/svg%3E")}
@@ -346,8 +336,6 @@ body:has(#panel[style*="block"]) #gate.card,body:has(#panel[style*="block"]) #ga
 </head>
 <body class="nd-light">
 <h1>Админ <i>НейроЯга</i></h1>
-<div id="dropAlarm" style="display:none"></div>
-<div class="cover" id="dropDialog" style="display:none"></div>
 <p class="note" id="intro">Вход по паролю. Дальше отдельно Telegram и каждое сообщество ВК: клиенты, баланс, модели, шаблоны, поддержка, рейтинг и донат.</p>
 
 <div class="card" id="gate" style="display:none">
@@ -421,7 +409,6 @@ body:has(#panel[style*="block"]) #gate.card,body:has(#panel[style*="block"]) #ga
   <div id="section-rate"></div>
   <div id="section-shop"></div>
   <div id="section-donut"></div>
-  <div id="section-assist"></div>
   <div id="section-users"></div>
   <div id="section-ban"></div>
   <div id="section-tpl"></div>
@@ -445,10 +432,6 @@ let vkHome = sessionStorage.getItem('ny_admin_home') || '';
 let homes = [];
 let cur = 'stats';
 let statsPeriod = '30';
-let assistNeed = 0;
-let dropPeople = [];
-let dropNeed = 0;
-let dropWatch = null;
 let ticketWatch = null;
 let ticketTalk = null;
 let ticketFilter = 'open';
@@ -465,7 +448,6 @@ let ticketOpenStatus = '';
 let ticketFiles = [];
 const ticketDrafts = {};
 const ticketBlob = {};
-let assistWatch = 0;
 let broadcastTimer = null;
 let broadcastJob = null;
 let users=[], templates=[], modelsData=[], groupsData={}, providersData={}, packagesData=[], generalData={};
@@ -476,7 +458,6 @@ let userSeen = '';
 let openUserId = '';
 const KINDNAME = {sys:'система', pay:'оплата', kie:'Kie', gen:'сбой', tpl:'шаблон', admin:'админ'};
 let tplEdit = null, tplImage = '', tplImageTouched = false, modelsMsg = '';
-let assistPack = { dons: [], requests: [] };
 let coursePack = { lessons: [], sections: [] };
 let setupUserId = '';
 
@@ -547,7 +528,6 @@ async function login(){
     if (!r.ok || !d.token) throw new Error(d.error||'Неверный пароль');
     token = d.token; sessionStorage.setItem('ny_admin_token', token);
     showPanel();
-    armDropWatch();
   }catch(e){ document.getElementById('lerr').textContent = (e && e.name==='AbortError') ? 'Сервер не ответил. Попробуйте ещё раз.' : e.message; }
 }
 function logout(keep){
@@ -564,9 +544,6 @@ function logout(keep){
   document.getElementById('door').style.display='none';
   document.getElementById('communities').style.display='none';
   document.getElementById('gate').style.display='none';
-  dropNeed = 0;
-  dropPeople = [];
-  if (dropWatch) clearInterval(dropWatch);
   if (ticketWatch) clearInterval(ticketWatch);
   if (ticketTalk) clearInterval(ticketTalk);
   if (broadcastTimer) clearInterval(broadcastTimer);
@@ -664,59 +641,6 @@ function showDoor(){
   document.getElementById('communities').style.display='none';
   document.getElementById('door').style.display='block';
   refreshGate();
-  armDropWatch();
-}
-function paintDropAlarm(){
-  const node = document.getElementById('dropAlarm');
-  const login = document.getElementById('login');
-  if (!node) return;
-  if (!dropNeed || (login && login.style.display !== 'none')) {
-    node.style.display = 'none';
-    return;
-  }
-  node.style.display = 'block';
-  node.innerHTML = '<button type="button" class="alarm" onclick="openDrops()">Исключите из сообщества: '+dropNeed+'</button>';
-  const panel = document.getElementById('panel');
-  if (panel && panel.style.display !== 'none') renderTabs();
-}
-async function watchDrops(){
-  if (!token) return;
-  try {
-    const data = await api('/api/admin/vk/course-drops');
-    dropPeople = data.people || [];
-    dropNeed = dropPeople.length;
-  } catch (e) { return; }
-  paintDropAlarm();
-}
-function armDropWatch(){
-  watchDrops();
-  if (dropWatch) clearInterval(dropWatch);
-  dropWatch = setInterval(watchDrops, 20000);
-}
-function openDrops(){
-  const sheet = document.getElementById('dropDialog');
-  if (!sheet) return;
-  const rows = dropPeople.map(function(item){
-    const name = item.name || ('ВК '+item.id);
-    return '<p class="drop-person"><a href="https://vk.com/id'+esc(item.id)+'" target="_blank" rel="noopener">'+esc(name)+'</a>'+
-      '<span class="note"> · донат кончился. Уберите из участников сообщества кафедры.</span>'+
-      '<button type="button" style="margin-left:8px" data-act="drop-clear" data-id="'+esc(item.id)+'">Исключил</button></p>';
-  }).join('');
-  sheet.style.display = 'block';
-  sheet.innerHTML = '<div class="sheet card"><h3>Исключите бывших донов</h3>'+
-    '<p class="note">Имя подчёркнуто. Откройте страницу человека и удалите его из сообщества. Когда уберёте, нажмите «Исключил», мигание погаснет.</p>'+
-    rows+
-    '<button type="button" class="ghost" onclick="closeDrops()">Закрыть</button></div>';
-}
-function closeDrops(){
-  const sheet = document.getElementById('dropDialog');
-  if (sheet) sheet.style.display = 'none';
-}
-async function clearDrop(id){
-  await api('/api/admin/vk/course-drops/clear', { method:'POST', body: JSON.stringify({ id: id }) });
-  await watchDrops();
-  if (dropNeed) openDrops();
-  else closeDrops();
 }
 function showCommunities(){
   vkHome = '';
@@ -729,7 +653,6 @@ function showCommunities(){
   document.getElementById('communities').style.display='block';
   renderCommunityDoor();
   refreshGate();
-  armAssistWatch();
 }
 function renderCommunityDoor(){
   document.getElementById('communityDoor').innerHTML = homes.map(item =>
@@ -792,10 +715,10 @@ function openCabinet(tab){
     : (place!=='vk'
     ? 'Клиенты, баланс, модели и шаблоны только Telegram.'
     : (vkHome==='shared'
-      ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ. Рейтинг и магазин — у каждого сообщества. Донат и кафедра — у Точек и Линий и НейроЯги.'
+      ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ. Рейтинг и магазин — у каждого сообщества. Донат — у Точек и Линий и НейроЯги.'
       : (banana
         ? (home.online ? 'Рейтинг и магазин — этого сообщества. Модели, пакеты, шаблоны и рассылка общие.' : 'Рейтинг и магазин — этого сообщества. Модели, пакеты, шаблоны и рассылка общие. Сейчас нет связи с ключом.')
-        : (home && home.online ? 'Рейтинг, магазин, донат и кафедра — этого сообщества. Модели, пакеты и шаблоны общие.' : 'Рейтинг, магазин, донат и кафедра — этого сообщества. Модели, пакеты и шаблоны общие. Сейчас нет связи с ключом.'))));
+        : (home && home.online ? 'Рейтинг, магазин и донат — этого сообщества. Модели, пакеты и шаблоны общие.' : 'Рейтинг, магазин и донат — этого сообщества. Модели, пакеты и шаблоны общие. Сейчас нет связи с ключом.'))));
   const back = document.getElementById('backPlace');
   if (back) back.textContent = place==='vk' ? 'К сообществам' : 'Другой вход';
   renderTabs();
@@ -808,17 +731,13 @@ function openCabinet(tab){
   }
   const allowed = adminCore.tabsFor(place, tabHome());
   go(allowed.indexOf(tab) >= 0 ? tab : (allowed[0] || 'stats'));
-  if (inCommunity()) armAssistWatch();
   armTicketWatch();
 }
 
 function tabButton(k, l){
-  const assist = k==='assist' && assistNeed;
-  const ended = k==='donut' && dropNeed;
   const fresh = k==='tickets' && ticketUnread;
-  const n = assist ? assistNeed : (ended ? dropNeed : (fresh ? ticketUnread : 0));
-  const mark = n ? '<span class="count">'+n+'</span>' : '';
-  const alarm = assist || ended || fresh ? ' alarm' : '';
+  const mark = fresh ? '<span class="count">'+ticketUnread+'</span>' : '';
+  const alarm = fresh ? ' alarm' : '';
   return '<button class="'+(k===cur?'':'off')+alarm+'" onclick="go(\''+k+'\')">'+l+mark+'</button>';
 }
 function rateFace(row){
@@ -831,21 +750,12 @@ function renderTabs(){
     return '<span class="tabhead">'+adminCore.esc(title)+'</span>'+keys.map(key => tabButton(key, adminCore.tabLabel(key))).join('');
   }).join('');
 }
-async function watchAssist(){
-  return;
-}
-function armAssistWatch(){
-  watchAssist();
-  if (assistWatch) clearInterval(assistWatch);
-  assistWatch = setInterval(watchAssist, 20000);
-}
 const TAB_COPY = {
   home: ['Обзор', 'Сводка этого сообщества.'],
   stats: ['Статистика', 'Выручка, оплаты и активность.'],
   rate: ['Рейтинг', 'Баллы и призы этого сообщества.'],
   shop: ['Магазин', 'Товары и заявки сообщества.'],
   donut: ['Донат', 'Подписки и отписки.'],
-  assist: ['Кафедра', 'Уроки и доступ.'],
   users: ['Клиенты', 'Баланс, поиск и карточка.'],
   ban: ['ЧС · Чёрный список', 'Кто не может писать боту.'],
   tpl: ['Шаблоны', 'Общие карточки Telegram и всех сообществ ВК.'],
@@ -956,7 +866,7 @@ function go(k){
   document.body.classList.toggle('tickets-on', k==='tickets');
   paintTopbar();
   renderTabs();
-  ['home','stats','desk','auditdesk','business','financeDesk','links','backup','database','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
+  ['home','stats','desk','auditdesk','business','financeDesk','links','backup','database','rate','shop','donut','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
     const node = document.getElementById('section-'+t);
     if (node) node.style.display = t===k ? 'block' : 'none';
   });
@@ -979,17 +889,14 @@ async function showPanel(){
   const asked = takeDoor();
   if (asked === 'tg' || asked === 'vk') {
     enterPlace(asked);
-    armDropWatch();
     return;
   }
   if (place === 'all') {
     openCabinet(adminCore.tabFromHash(location.hash, 'all', '') === 'stats' && location.hash.replace(/^#/, '') === '' ? 'desk' : adminCore.tabFromHash(location.hash, 'all', ''));
-    armDropWatch();
     return;
   }
   if (place === 'tg') {
     openCabinet(adminCore.tabFromHash(location.hash, 'tg', ''));
-    armDropWatch();
     return;
   }
   if (place === 'vk') {
@@ -1004,11 +911,9 @@ async function showPanel(){
       sessionStorage.setItem('ny_admin_home', vkHome);
       openCabinet(saved.tab);
     } else showCommunities();
-    armDropWatch();
     return;
   }
   showDoor();
-  armDropWatch();
 }
 
 async function loadSection(k){
@@ -1028,7 +933,6 @@ async function loadSection(k){
     else if (k==='rate') await loadRate();
     else if (k==='shop') await loadShop();
     else if (k==='donut') await loadDonut();
-    else if (k==='assist') await loadAssist();
     else if (k==='users') await loadUsers('');
     else if (k==='ban') await loadBan();
     else if (k==='tpl') await loadTpl();
@@ -1156,290 +1060,6 @@ async function loadHome(){
     '</div></div>';
 }
 
-function courseCard(course) {
-  coursePack = course && course.lessons ? course : { lessons: [], sections: [], shelves: [], error: course && course.error };
-  if (coursePack.error && !coursePack.lessons.length) {
-    return '<div class="card"><h3>Уроки второго бота</h3><p class="note">'+esc(coursePack.error)+'</p></div>';
-  }
-  const sectionOptions = (coursePack.sections || []).map(function(item){
-    return '<option value="'+esc(item.id)+'">'+esc((item.shelfTitle ? item.shelfTitle + ' · ' : '') + item.title)+'</option>';
-  }).join('');
-  const shelfOptions = (coursePack.shelves || []).map(function(item){
-    return '<option value="'+esc(item.id)+'">'+esc(item.title)+'</option>';
-  }).join('');
-  const lessonOptions = '<option value="">Новый урок</option>'+(coursePack.lessons || []).map(function(item){
-    const room = (coursePack.sections || []).find(function(row){ return row.id === item.section; });
-    const place = room ? ((room.shelfTitle ? room.shelfTitle + ' · ' : '') + room.title + ' · ') : '';
-    return '<option value="'+esc(item.id)+'">'+esc(place + item.title)+'</option>';
-  }).join('');
-  const sectionList = (coursePack.sections || []).map(function(item){
-    const count = (coursePack.lessons || []).filter(function(lesson){ return lesson.section === item.id; }).length;
-    return '<div class="row"><span>'+esc((item.shelfTitle ? item.shelfTitle + ' · ' : '') + item.title)+' · уроков '+count+'</span><button type="button" class="ghost" data-drop-section="'+esc(item.id)+'">Удалить</button></div>';
-  }).join('') || '<p class="note">Разделов пока нет.</p>';
-  const lessonList = (coursePack.sections || []).map(function(section){
-    const rows = (coursePack.lessons || []).filter(function(item){ return item.section === section.id; });
-    if (!rows.length) return '';
-    return '<p class="note">'+esc((section.shelfTitle ? section.shelfTitle + ' · ' : '') + section.title)+'</p>'+
-      rows.map(function(item){
-        return '<div class="row"><span>'+esc(item.title)+'</span><button type="button" data-edit="'+esc(item.id)+'">Править</button><button type="button" class="ghost" data-drop-lesson="'+esc(item.id)+'">Удалить</button></div>';
-      }).join('');
-  }).join('') || '<p class="note">Уроков пока нет.</p>';
-  return '<div class="card"><h3>Разделы кафедры</h3>'+
-    '<p class="note">Каждый раздел — кнопка внутри двери, во втором боте и в приложении. «Добавить раздел» создаёт новую кнопку. «Удалить» снимает раздел. Если в нём есть уроки, они снимаются вместе с ним.</p>'+
-    '<div id="sectionList">'+sectionList+'</div>'+
-    '<label>Дверь</label><select id="sectionShelf">'+shelfOptions+'</select>'+
-    '<label>Название нового раздела</label><input id="sectionTitle" maxlength="40" placeholder="Например: Съёмка на выезде">'+
-    '<div class="row" style="margin-top:12px"><button type="button" onclick="saveSection()">Добавить раздел</button></div>'+
-    '<p id="sectionmsg" class="note"></p></div>'+
-    '<div class="card"><h3>Уроки кафедры</h3>'+
-    '<p class="note">Ниже все уроки, которые уже видят доны. «Править» открывает опубликованный текст: поправьте его и нажмите «Сохранить урок». «Добавить урок» создаёт новый материал. «Удалить» снимает урок с двери.</p>'+
-    '<div id="lessonList">'+lessonList+'</div>'+
-    '<div class="row" style="margin-top:12px"><button type="button" id="addLesson">Добавить урок</button></div>'+
-    '<label>Какой урок открыт</label><select id="lessonPick" onchange="fillLesson()">'+lessonOptions+'</select>'+
-    '<label>Раздел</label><select id="lessonSection">'+sectionOptions+'</select>'+
-    '<label>Название на кнопке</label><input id="lessonTitle" maxlength="40" placeholder="До 40 знаков">'+
-    '<label>Текст</label><textarea id="lessonBody" rows="8" maxlength="3500"></textarea>'+
-    '<div class="row" style="margin-top:12px"><button type="button" onclick="saveLesson()">Сохранить урок</button>'+
-    '<button type="button" class="ghost" onclick="removeLesson()">Удалить урок</button></div>'+
-    '<p id="lessonmsg" class="note"></p></div>';
-}
-function bindCourseDesk() {
-  const sections = document.getElementById('sectionList');
-  if (sections) sections.onclick = function(event) {
-    const button = event.target.closest('[data-drop-section]');
-    if (button) dropSection(button.getAttribute('data-drop-section'));
-  };
-  const lessons = document.getElementById('lessonList');
-  if (lessons) lessons.onclick = function(event) {
-    const edit = event.target.closest('[data-edit]');
-    if (edit) { editLesson(edit.getAttribute('data-edit')); return; }
-    const drop = event.target.closest('[data-drop-lesson]');
-    if (drop) removeLesson(drop.getAttribute('data-drop-lesson'));
-  };
-  const add = document.getElementById('addLesson');
-  if (add) add.onclick = addLesson;
-}
-function editLesson(id) {
-  const pick = document.getElementById('lessonPick');
-  if (pick) pick.value = id;
-  fillLesson();
-  const body = document.getElementById('lessonBody');
-  if (body) body.focus();
-  const msg = document.getElementById('lessonmsg');
-  if (msg) msg.textContent = 'Открыт опубликованный текст. Поправьте его и нажмите «Сохранить урок».';
-}
-function addLesson() {
-  const pick = document.getElementById('lessonPick');
-  if (pick) pick.value = '';
-  fillLesson();
-  const title = document.getElementById('lessonTitle');
-  if (title) title.focus();
-  const msg = document.getElementById('lessonmsg');
-  if (msg) msg.textContent = 'Новый урок. Выберите раздел, напишите название и текст, затем «Сохранить урок».';
-}
-function fillLesson() {
-  const id = (document.getElementById('lessonPick') || {}).value || '';
-  const lesson = (coursePack.lessons || []).find(function(item){ return item.id === id; });
-  const section = document.getElementById('lessonSection');
-  const title = document.getElementById('lessonTitle');
-  const body = document.getElementById('lessonBody');
-  if (!lesson) {
-    if (title) title.value = '';
-    if (body) body.value = '';
-    return;
-  }
-  if (section) section.value = lesson.section;
-  if (title) title.value = lesson.title || '';
-  if (body) body.value = lesson.body || '';
-}
-async function saveSection() {
-  const msg = document.getElementById('sectionmsg');
-  const payload = {
-    shelf: (document.getElementById('sectionShelf') || {}).value || '',
-    title: (document.getElementById('sectionTitle') || {}).value || ''
-  };
-  if (msg) msg.textContent = 'Сохраняю раздел…';
-  const data = await api('/api/admin/vk/course/section', { method:'POST', body: JSON.stringify(payload) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Раздел не сохранился';
-    return;
-  }
-  const title = payload.title;
-  await loadAssist();
-  const fresh = document.getElementById('sectionmsg');
-  if (fresh) fresh.textContent = 'Раздел «' + title.trim() + '» уже в двери.';
-}
-async function saveLesson() {
-  const msg = document.getElementById('lessonmsg');
-  const id = (document.getElementById('lessonPick') || {}).value || '';
-  const payload = {
-    id: id,
-    section: (document.getElementById('lessonSection') || {}).value || '',
-    title: (document.getElementById('lessonTitle') || {}).value || '',
-    body: (document.getElementById('lessonBody') || {}).value || ''
-  };
-  if (msg) msg.textContent = 'Сохраняю урок во втором боте…';
-  const data = await api('/api/admin/vk/course/save', { method:'POST', body: JSON.stringify(payload) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Урок не сохранился';
-    return;
-  }
-  const saved = data.lesson && data.lesson.id ? data.lesson.id : id;
-  await loadAssist();
-  const pick = document.getElementById('lessonPick');
-  if (pick && saved) {
-    pick.value = saved;
-    fillLesson();
-  }
-  const fresh = document.getElementById('lessonmsg');
-  if (fresh) fresh.textContent = 'Текст опубликован. Доны видят эту версию.';
-}
-async function dropSection(id) {
-  const msg = document.getElementById('sectionmsg');
-  const section = (coursePack.sections || []).find(function(item){ return item.id === id; });
-  const count = (coursePack.lessons || []).filter(function(item){ return item.section === id; }).length;
-  const name = section ? section.title : 'раздел';
-  const ask = count
-    ? 'Удалить раздел «' + name + '» и уроки в нём (' + count + ')?'
-    : 'Удалить раздел «' + name + '»?';
-  if (!confirm(ask)) return;
-  if (msg) msg.textContent = 'Удаляю раздел…';
-  const data = await api('/api/admin/vk/course/section/remove', { method:'POST', body: JSON.stringify({ id: id, withLessons: true }) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Раздел не удалился';
-    return;
-  }
-  await loadAssist();
-  const fresh = document.getElementById('sectionmsg');
-  if (fresh) fresh.textContent = 'Раздел «' + name + '» удалён.';
-}
-async function removeLesson(id) {
-  const key = id || (document.getElementById('lessonPick') || {}).value || '';
-  const msg = document.getElementById('lessonmsg');
-  if (!key) {
-    if (msg) msg.textContent = 'Сначала выберите урок.';
-    return;
-  }
-  const lesson = (coursePack.lessons || []).find(function(item){ return item.id === key; });
-  const name = lesson ? lesson.title : 'этот урок';
-  if (!confirm('Удалить урок «' + name + '»? Доны его больше не увидят.')) return;
-  const data = await api('/api/admin/vk/course/remove', { method:'POST', body: JSON.stringify({ id: key }) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Урок не удалился';
-    return;
-  }
-  await loadAssist();
-  const fresh = document.getElementById('lessonmsg');
-  if (fresh) fresh.textContent = 'Урок «' + name + '» удалён.';
-}
-let assistPane = 'gate';
-function assistBar(){
-  const items = [['gate','Управление входом'],['course','Разделы и уроки'],['dons','Доны и доступ'],['all','Все блоки']];
-  return '<div class="asub">'+items.map(function(item){
-    return '<button type="button" data-apane="'+item[0]+'"'+(assistPane===item[0]?' class="on"':'')+'>'+item[1]+'</button>';
-  }).join('')+'</div>';
-}
-function assistPaneOn(key){
-  return assistPane === 'all' || assistPane === key;
-}
-function bindAssistPanes(){
-  const root = document.getElementById('section-assist');
-  if (!root) return;
-  root.querySelectorAll('[data-apane]').forEach(function(btn){
-    btn.onclick = function(){
-      assistPane = btn.getAttribute('data-apane') || 'gate';
-      root.querySelectorAll('[data-apane]').forEach(function(item){
-        item.classList.toggle('on', item.getAttribute('data-apane') === assistPane);
-      });
-      root.querySelectorAll('.apane').forEach(function(pane){
-        pane.classList.toggle('on', assistPane === 'all' || pane.getAttribute('data-pane') === assistPane);
-      });
-    };
-  });
-}
-async function loadAssist(){
-  const el = document.getElementById('section-assist');
-  el.innerHTML = '<div class="card">Смотрю помощника…</div>';
-  const data = await api('/api/admin/vk/assistant');
-  if (data.error) throw new Error(data.error);
-  assistPack = data;
-  const health = data.health || {};
-  const dons = data.dons || [];
-  const requests = data.requests || [];
-  assistNeed = requests.length;
-  renderTabs();
-  const on = dons.filter(item => item.active).length;
-  const line = health.online
-    ? '<span class="ok">второй бот на связи</span>'
-    : '<span class="bad">'+esc(health.error || 'второй бот не на связи')+'</span>';
-  let course = { sections: [], lessons: [] };
-  try {
-    course = await api('/api/admin/vk/course');
-  } catch (error) {
-    course = { error: 'Уроки второго бота не открылись.' };
-  }
-  el.innerHTML = assistBar()+
-    '<div class="apane'+(assistPaneOn('gate')?' on':'')+'" data-pane="gate">'+
-    '<div class="card"><h3>Где кафедра</h3>'+
-    '<p class="note">Кафедра — это второй бот. Сообщество, в котором он отвечает донам, добавляется в его админке кнопкой «Добавить сообщество». Эта вкладка показывает донов и уроки. Дверь «ВКонтакте» выше ведёт в управление сообществами основного бота: клиенты, рейтинг, кнопки. Туда сообщество кафедры не добавляется.</p>'+
-    '<p><a class="ghost" href="https://vkdonutassistantbot-production.up.railway.app/admin" target="_blank" rel="noopener" style="display:inline-block;padding:10px 14px;border-radius:12px">Открыть админку второго бота</a></p></div>'+
-    '<div class="card"><h3>Вход в кафедру</h3>'+
-    '<p class="note">Это второй бот, не основной. Основной бот по-прежнему ведёт чат, кредиты и шаблоны. Кафедра открывается только дону НейроЯги.</p>'+
-    '<p class="note">'+(data.closed ? '<span class="bad">Закрыто.</span> В приложении вместо кафедры стоит короткая заглушка.' : '<span class="ok">Вход открыт.</span> Дон видит материалы и может задать вопрос.')+'</p>'+
-    '<div class="row"><button type="button" class="'+(data.closed ? '' : 'ghost')+'" onclick="setCommunityGate('+(data.closed ? 'false' : 'true')+')">'+(data.closed ? 'Открыть вход' : 'Закрыть вход')+'</button></div>'+
-    '<p id="gatemsg" class="note"></p></div></div>'+
-    '<div class="apane'+(assistPaneOn('course')?' on':'')+'" data-pane="course">'+
-    courseCard(course)+
-    '</div>'+
-    '<div class="apane'+(assistPaneOn('dons')?' on':'')+'" data-pane="dons">'+
-    '<div class="card"><h3>Доступ донов</h3>'+
-    '<p class="note">'+line+' Список берётся из основного бота: кто оплатил донат НейроЯги. Пока донат жив, второй бот открывает этому человеку кафедру в его сообществе. Чужим в том же диалоге кафедра закрыта. Когда срок кончился, второй бот замолкает только у этого номера. Кнопка «Закрыть кафедру» оставляет донат и прячет материалы: у человека появляется кнопка «Повысить уровень».</p>'+
-    '<div class="grid">'+
-    '<div class="stat"><div class="n">'+dons.length+'</div><div class="l">Зарегистрировано</div></div>'+
-    '<div class="stat"><div class="n">'+on+'</div><div class="l">Донат жив</div></div>'+
-    '</div>'+
-    '<div class="row" style="margin-top:12px"><button type="button" onclick="syncAssist()">Взять донов из ВК</button></div>'+
-    '<p id="assistmsg" class="note"></p></div>'+
-    '<div class="card"><h3>Доны и сообщества</h3>'+
-    (dons.length ? dons.map(item => {
-      return '<div class="stat" style="margin-top:8px"><div class="n" style="font-size:16px">'+esc(item.name)+'</div>'+
-        '<div class="l">ВК '+esc(item.userId)+' · '+(item.active ? '<span class="ok">кафедра включена</span>' : '<span class="bad">кафедра выключена</span>')+(item.active && item.course === false ? ' · <span class="bad">материалы закрыты</span>' : '')+'</div>'+
-        '<div class="row" style="margin-top:8px">'+
-        '<button type="button" class="ghost" data-act="assist-toggle" data-id="'+esc(item.userId)+'" data-on="'+(item.active?'0':'1')+'">'+(item.active?'Выключить':'Включить')+'</button>'+
-        (item.active ? '<button type="button" class="ghost" data-act="assist-course" data-id="'+esc(item.userId)+'" data-on="'+(item.course === false ? '1' : '0')+'">'+(item.course === false ? 'Открыть кафедру' : 'Закрыть кафедру')+'</button>' : '')+
-        '</div></div>';
-    }).join('') : '<p class="note">Донов пока нет. Нажмите «Взять донов из ВК» или дождитесь новой подписки.</p>')+
-    '</div></div>';
-  bindCourseDesk();
-  bindAssistPanes();
-}
-async function setCommunityGate(closed){
-  const msg = document.getElementById('gatemsg');
-  if (msg) msg.textContent = closed ? 'Закрываю вход…' : 'Открываю вход…';
-  const data = await api('/api/admin/vk/assistant/gate', { method:'POST', body: JSON.stringify({ closed: !!closed }) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Не получилось';
-    return;
-  }
-  await loadAssist();
-}
-async function syncAssist(){
-  const msg = document.getElementById('assistmsg');
-  if (msg) msg.textContent = 'Сверяю список донов…';
-  const data = await api('/api/admin/vk/assistant/sync', { method:'POST', body:'{}', timeout: 90000 });
-  if (msg) msg.textContent = data.ok ? ('Включено '+data.on+', выключено '+data.off+'.') : (data.error || 'Не получилось');
-  if (data.ok) loadAssist();
-}
-async function setAssist(userId, active){
-  const data = await api('/api/admin/vk/assistant/active', { method:'POST', body: JSON.stringify({ userId: userId, active: active }) });
-  if (!data.ok) alert(data.error || 'Не получилось');
-  loadAssist();
-}
-async function setCourse(userId, open){
-  const data = await api('/api/admin/vk/assistant/course', { method:'POST', body: JSON.stringify({ userId: userId, open: !!open }) });
-  if (!data.ok) alert(data.error || 'Не получилось');
-  loadAssist();
-}
 function donutWhen(value){
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -3531,9 +3151,6 @@ document.addEventListener('click', function(event){
   const act = node.getAttribute('data-act');
   const id = adminCore.numId(node.getAttribute('data-id'));
   if (act === 'community') { if (id != null) enterCommunity(id); return; }
-  if (act === 'drop-clear') { if (id != null) clearDrop(id); return; }
-  if (act === 'assist-toggle') { if (id != null) setAssist(id, node.getAttribute('data-on') === '1'); return; }
-  if (act === 'assist-course') { if (id != null) setCourse(id, node.getAttribute('data-on') === '1'); return; }
   if (act === 'rate-grant') { if (id != null) grantRate(id, node); return; }
   if (act === 'rate-hide') { if (id != null) hideRate(id, node.getAttribute('data-hide') === '1'); return; }
   if (act === 'rate-hide-input') {

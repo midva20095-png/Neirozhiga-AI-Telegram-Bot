@@ -23,7 +23,6 @@
     database: 'База данных',
     genfail: 'Сбои генерации',
     settings: 'Настройки',
-    assist: 'Кафедра',
     home: 'Главная',
     rate: 'Рейтинг',
     shop: 'Магазин',
@@ -48,7 +47,6 @@
     ['Финансы', ['financeDesk', 'packages']],
     ['Нейросети', ['models', 'tpl']],
     ['Коммуникации', ['tickets', 'broadcast']],
-    ['Сообщество', ['assist']],
     ['Система', SYSTEM]
   ];
   const HOME_GROUPS = [
@@ -57,7 +55,7 @@
     ['Финансы', ['financeDesk', 'packages']],
     ['Нейросети', ['models', 'tpl']],
     ['Коммуникации', ['tickets', 'broadcast']],
-    ['Сообщество', ['rate', 'shop', 'donut', 'assist']],
+    ['Сообщество', ['rate', 'shop', 'donut']],
     ['Система', SYSTEM]
   ];
   const BANANA_ID = '233239057';

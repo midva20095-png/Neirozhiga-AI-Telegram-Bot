@@ -4151,12 +4151,6 @@ async function handleDonutJoin(token, update, groupId) {
     const hit = donut.readDonutEvent(update);
     if (!hit) return;
     try { await db.recordDonut(groupId, hit.userId, hit.kind, hit.amount); } catch (error) {}
-    try {
-        const assistant = require('./assistant');
-        await assistant.applyEvent(hit.kind, hit.userId, '', undefined, hit.amount);
-    } catch (error) {
-        console.error(`ВК ${groupId}: помощник доната не обновился.`);
-    }
     if (hit.kind !== 'create') return;
     const account = accountId(hit.userId);
     if (!account) return;

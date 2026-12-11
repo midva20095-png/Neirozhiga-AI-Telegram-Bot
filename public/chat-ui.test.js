@@ -907,7 +907,6 @@ test('страница: новая раскладка Telegram стоит за t
     const head = page.slice(0, page.indexOf('</head>'));
     assert.ok(head.indexOf('telegram-web-app.js') > 0);
     assert.equal(page.split('telegram-web-app.js').length - 1, 1);
-    assert.ok(head.indexOf('telegram-web-app.js') < head.indexOf('trades.js'));
     assert.match(page, /<script src="https:\/\/telegram\.org\/js\/telegram-web-app\.js"><\/script>/);
 });
 

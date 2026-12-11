@@ -23,7 +23,6 @@ test('вкладки админки стоят согласованными гр
         ['Финансы', ['financeDesk', 'packages']],
         ['Нейросети', ['models', 'tpl']],
         ['Коммуникации', ['tickets', 'broadcast']],
-        ['Сообщество', ['assist']],
         ['Система', system]
     ]);
     const community = admin.groupsFor('vk', '214554778');
@@ -34,7 +33,7 @@ test('вкладки админки стоят согласованными гр
         ['Финансы', ['financeDesk', 'packages']],
         ['Нейросети', ['models', 'tpl']],
         ['Коммуникации', ['tickets', 'broadcast']],
-        ['Сообщество', ['rate', 'shop', 'donut', 'assist']],
+        ['Сообщество', ['rate', 'shop', 'donut']],
         ['Система', system]
     ]);
     assert.deepEqual(admin.groupsFor('vk', '233239057'), [
@@ -60,7 +59,7 @@ test('вкладки админки стоят согласованными гр
     assert.equal(admin.tabsFor('vk', '214554778').includes('genfail'), true);
     assert.equal(admin.tabFromHash('#models', 'tg', ''), 'models');
     assert.equal(admin.tabFromHash('#assist', 'tg', ''), 'stats');
-    assert.equal(admin.tabFromHash('#assist', 'vk', 'shared'), 'assist');
+    assert.equal(admin.tabFromHash('#assist', 'vk', 'shared'), 'stats');
     assert.equal(admin.tabFromHash('#donut', 'vk', '214554778'), 'donut');
     assert.equal(admin.tabLabel('broadcast'), 'Рассылка');
 });
