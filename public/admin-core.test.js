@@ -21,7 +21,7 @@ test('вкладка и место восстанавливаются из се�
   assert.equal(noAssist.tab, 'stats');
   const shared = core.restorePlace({ tokenOk: true, place: 'vk', home: 'shared', hash: '#assist' });
   assert.equal(shared.mode, 'cabinet');
-  assert.equal(shared.tab, 'assist');
+  assert.equal(shared.tab, 'stats');
   const banana = core.restorePlace({ tokenOk: true, place: 'vk', home: '233239057', homes: [{ id: '233239057' }], hash: '#donut' });
   assert.equal(banana.mode, 'cabinet');
   assert.equal(banana.tab, 'home');
@@ -61,7 +61,7 @@ test('строка журнала без токена, пароля и текс�
 test('в разметке админки нет onclick со строковым id из API', () => {
   const html = fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
   assert.match(html, /admin-core\.js/);
-  assert.match(html, /esc\(health\.error/);
+  assert.match(html, /esc\(e\.message\)/);
   const banned = [
     'onclick="enterCommunity(',
     'onclick="clearDrop(',

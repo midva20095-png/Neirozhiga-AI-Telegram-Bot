@@ -42,9 +42,7 @@ th{color:var(--mut);font-size:12px}
 .tabs button.off .count{background:rgba(157,78,221,.35);color:#fff}
 .tabs .tabhead{flex:0 0 auto;align-self:center;padding:8px 4px;font-size:11px;line-height:1;color:#8d879b;pointer-events:none}
 @keyframes nyblink{50%{box-shadow:0 0 0 3px #ff2d95;background:#ff2d95;color:#fff}}
-.tabs button.alarm,.homes button.alarm,#dropAlarm button.alarm{animation:nyblink 1s steps(2) infinite}
-#dropAlarm{position:sticky;top:8px;z-index:40}
-#dropAlarm button{width:100%;font-size:18px}
+.tabs button.alarm,.homes button.alarm{animation:nyblink 1s steps(2) infinite}
 .drop-person{margin:10px 0;padding:12px;border-radius:14px;border:1px solid rgba(255,80,120,.55);background:#24101c}
 .drop-person a{color:#ffd0e4;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .ok{color:#3ee08f;font-weight:800}.bad{color:#ff8fb0;font-weight:800}
@@ -221,7 +219,6 @@ button.aslink:hover{color:#ff7ad9}
 }
 body:has(#panel[style*="block"]){display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr);column-gap:18px;row-gap:8px;max-width:1360px;height:100vh;margin:0 auto;padding:16px 20px 24px;background:#090512;align-items:start;overflow:hidden}
 body:has(#panel[style*="block"])::before{content:"";grid-column:1;grid-row:1 / -1;border-radius:20px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
-body:has(#panel[style*="block"]) > #dropAlarm{grid-column:1 / -1;grid-row:1;position:relative;top:auto}
 body:has(#panel[style*="block"]) > h1{grid-column:1;grid-row:2;margin:0;padding:16px 16px 0;font-size:26px;line-height:1.15}
 body:has(#panel[style*="block"]) #panel{display:contents !important}
 body:has(#panel[style*="block"]) .side-meta{grid-column:1;grid-row:3;min-width:0;padding:8px 16px 0}
@@ -260,7 +257,6 @@ body:has(#panel[style*="block"]) #tabs button[onclick*="go('stats')"]::before{ba
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('rate')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='m12 3 2.2 4.6L19 8.2l-3.5 3.4.8 4.9L12 14.8 7.7 16.5l.8-4.9L5 8.2l4.8-.6z'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('shop')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Cpath d='M6 8h12l-1 12H7z'/%3E%3Cpath d='M9 8V6a3 3 0 0 1 6 0v2'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('donut')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Ccircle cx='12' cy='12' r='2.4'/%3E%3C/svg%3E")}
-body:has(#panel[style*="block"]) #tabs button[onclick*="go('assist')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='9' cy='9' r='3'/%3E%3Ccircle cx='16' cy='10' r='2.2'/%3E%3Cpath d='M4.5 18.5c.6-2.3 2.5-3.7 4.5-3.7s3.9 1.4 4.5 3.7M14.2 15c1.2-.4 2.4-.3 3.5.7 1 .9 1.3 2 1.5 3'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('users')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='8' r='3'/%3E%3Cpath d='M5.5 19c.8-2.6 3.2-4 6.5-4s5.7 1.4 6.5 4'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('ban')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cpath d='m8 16 8-8'/%3E%3C/svg%3E")}
 body:has(#panel[style*="block"]) #tabs button[onclick*="go('tpl')"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 3v3M12 18v3M4 12H1M23 12h-3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2'/%3E%3C/svg%3E")}
@@ -277,12 +273,6 @@ body:has(#panel[style*="block"]) [id^="section-"] .card{background:linear-gradie
 .periods{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
 .periods button{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:#cbb6e2;font-weight:700}
 .periods button.on{background:linear-gradient(135deg,#9d4edd,#ff007f);color:#fff;border-color:transparent}
-#section-assist .asub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:10px;background:rgba(24,19,38,.75);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);border-radius:14px}
-#section-assist .asub button{width:auto;flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#cbb6e2;font-size:13px;font-weight:700;white-space:nowrap}
-#section-assist .asub button.on{background:linear-gradient(135deg,#9d4edd,#ff007f);color:#fff;border-color:transparent}
-#section-assist .apane{display:none}
-#section-assist .apane.on{display:block}
-@media(max-width:767px){#section-assist .asub{margin-bottom:12px;padding:8px}}
 .legend{display:flex;gap:12px;align-items:center;color:#cbb6e2;font-size:12px;margin-top:6px}
 .legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .stat::before{content:"";position:absolute;left:14px;top:16px;width:36px;height:36px;border-radius:12px;background:rgba(157,78,221,.24) center / 18px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7ad9' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M5 19V11M10 19V6M15 19V9M20 19V13'/%3E%3C/svg%3E")}
@@ -346,8 +336,6 @@ body:has(#panel[style*="block"]) #gate.card,body:has(#panel[style*="block"]) #ga
 </head>
 <body class="nd-light">
 <h1>Админ <i>НейроЯга</i></h1>
-<div id="dropAlarm" style="display:none"></div>
-<div class="cover" id="dropDialog" style="display:none"></div>
 <p class="note" id="intro">Вход по паролю. Дальше отдельно Telegram и каждое сообщество ВК: клиенты, баланс, модели, шаблоны, поддержка, рейтинг и донат.</p>
 
 <div class="card" id="gate" style="display:none">
@@ -421,7 +409,6 @@ body:has(#panel[style*="block"]) #gate.card,body:has(#panel[style*="block"]) #ga
   <div id="section-rate"></div>
   <div id="section-shop"></div>
   <div id="section-donut"></div>
-  <div id="section-assist"></div>
   <div id="section-users"></div>
   <div id="section-ban"></div>
   <div id="section-tpl"></div>
@@ -445,10 +432,6 @@ let vkHome = sessionStorage.getItem('ny_admin_home') || '';
 let homes = [];
 let cur = 'stats';
 let statsPeriod = '30';
-let assistNeed = 0;
-let dropPeople = [];
-let dropNeed = 0;
-let dropWatch = null;
 let ticketWatch = null;
 let ticketTalk = null;
 let ticketFilter = 'open';
@@ -465,7 +448,6 @@ let ticketOpenStatus = '';
 let ticketFiles = [];
 const ticketDrafts = {};
 const ticketBlob = {};
-let assistWatch = 0;
 let broadcastTimer = null;
 let broadcastJob = null;
 let users=[], templates=[], modelsData=[], groupsData={}, providersData={}, packagesData=[], generalData={};
@@ -476,7 +458,6 @@ let userSeen = '';
 let openUserId = '';
 const KINDNAME = {sys:'система', pay:'оплата', kie:'Kie', gen:'сбой', tpl:'шаблон', admin:'админ'};
 let tplEdit = null, tplImage = '', tplImageTouched = false, modelsMsg = '';
-let assistPack = { dons: [], requests: [] };
 let coursePack = { lessons: [], sections: [] };
 let setupUserId = '';
 
@@ -547,7 +528,6 @@ async function login(){
     if (!r.ok || !d.token) throw new Error(d.error||'Неверный пароль');
     token = d.token; sessionStorage.setItem('ny_admin_token', token);
     showPanel();
-    armDropWatch();
   }catch(e){ document.getElementById('lerr').textContent = (e && e.name==='AbortError') ? 'Сервер не ответил. Попробуйте ещё раз.' : e.message; }
 }
 function logout(keep){
@@ -564,9 +544,6 @@ function logout(keep){
   document.getElementById('door').style.display='none';
   document.getElementById('communities').style.display='none';
   document.getElementById('gate').style.display='none';
-  dropNeed = 0;
-  dropPeople = [];
-  if (dropWatch) clearInterval(dropWatch);
   if (ticketWatch) clearInterval(ticketWatch);
   if (ticketTalk) clearInterval(ticketTalk);
   if (broadcastTimer) clearInterval(broadcastTimer);
@@ -664,59 +641,6 @@ function showDoor(){
   document.getElementById('communities').style.display='none';
   document.getElementById('door').style.display='block';
   refreshGate();
-  armDropWatch();
-}
-function paintDropAlarm(){
-  const node = document.getElementById('dropAlarm');
-  const login = document.getElementById('login');
-  if (!node) return;
-  if (!dropNeed || (login && login.style.display !== 'none')) {
-    node.style.display = 'none';
-    return;
-  }
-  node.style.display = 'block';
-  node.innerHTML = '<button type="button" class="alarm" onclick="openDrops()">Исключите из сообщества: '+dropNeed+'</button>';
-  const panel = document.getElementById('panel');
-  if (panel && panel.style.display !== 'none') renderTabs();
-}
-async function watchDrops(){
-  if (!token) return;
-  try {
-    const data = await api('/api/admin/vk/course-drops');
-    dropPeople = data.people || [];
-    dropNeed = dropPeople.length;
-  } catch (e) { return; }
-  paintDropAlarm();
-}
-function armDropWatch(){
-  watchDrops();
-  if (dropWatch) clearInterval(dropWatch);
-  dropWatch = setInterval(watchDrops, 20000);
-}
-function openDrops(){
-  const sheet = document.getElementById('dropDialog');
-  if (!sheet) return;
-  const rows = dropPeople.map(function(item){
-    const name = item.name || ('ВК '+item.id);
-    return '<p class="drop-person"><a href="https://vk.com/id'+esc(item.id)+'" target="_blank" rel="noopener">'+esc(name)+'</a>'+
-      '<span class="note"> · донат кончился. Уберите из участников сообщества кафедры.</span>'+
-      '<button type="button" style="margin-left:8px" data-act="drop-clear" data-id="'+esc(item.id)+'">Исключил</button></p>';
-  }).join('');
-  sheet.style.display = 'block';
-  sheet.innerHTML = '<div class="sheet card"><h3>Исключите бывших донов</h3>'+
-    '<p class="note">Имя подчёркнуто. Откройте страницу человека и удалите его из сообщества. Когда уберёте, нажмите «Исключил», мигание погаснет.</p>'+
-    rows+
-    '<button type="button" class="ghost" onclick="closeDrops()">Закрыть</button></div>';
-}
-function closeDrops(){
-  const sheet = document.getElementById('dropDialog');
-  if (sheet) sheet.style.display = 'none';
-}
-async function clearDrop(id){
-  await api('/api/admin/vk/course-drops/clear', { method:'POST', body: JSON.stringify({ id: id }) });
-  await watchDrops();
-  if (dropNeed) openDrops();
-  else closeDrops();
 }
 function showCommunities(){
   vkHome = '';
@@ -729,7 +653,6 @@ function showCommunities(){
   document.getElementById('communities').style.display='block';
   renderCommunityDoor();
   refreshGate();
-  armAssistWatch();
 }
 function renderCommunityDoor(){
   document.getElementById('communityDoor').innerHTML = homes.map(item =>
@@ -792,10 +715,10 @@ function openCabinet(tab){
     : (place!=='vk'
     ? 'Клиенты, баланс, модели и шаблоны только Telegram.'
     : (vkHome==='shared'
-      ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ. Рейтинг и магазин — у каждого сообщества. Донат и кафедра — у Точек и Линий и НейроЯги.'
+      ? 'Модели, пакеты, шаблоны и рассылка общие для всех сообществ. Рейтинг и магазин — у каждого сообщества. Донат — у Точек и Линий и НейроЯги.'
       : (banana
         ? (home.online ? 'Рейтинг и магазин — этого сообщества. Модели, пакеты, шаблоны и рассылка общие.' : 'Рейтинг и магазин — этого сообщества. Модели, пакеты, шаблоны и рассылка общие. Сейчас нет связи с ключом.')
-        : (home && home.online ? 'Рейтинг, магазин, донат и кафедра — этого сообщества. Модели, пакеты и шаблоны общие.' : 'Рейтинг, магазин, донат и кафедра — этого сообщества. Модели, пакеты и шаблоны общие. Сейчас нет связи с ключом.'))));
+        : (home && home.online ? 'Рейтинг, магазин и донат — этого сообщества. Модели, пакеты и шаблоны общие.' : 'Рейтинг, магазин и донат — этого сообщества. Модели, пакеты и шаблоны общие. Сейчас нет связи с ключом.'))));
   const back = document.getElementById('backPlace');
   if (back) back.textContent = place==='vk' ? 'К сообществам' : 'Другой вход';
   renderTabs();
@@ -808,17 +731,13 @@ function openCabinet(tab){
   }
   const allowed = adminCore.tabsFor(place, tabHome());
   go(allowed.indexOf(tab) >= 0 ? tab : (allowed[0] || 'stats'));
-  if (inCommunity()) armAssistWatch();
   armTicketWatch();
 }
 
 function tabButton(k, l){
-  const assist = k==='assist' && assistNeed;
-  const ended = k==='donut' && dropNeed;
   const fresh = k==='tickets' && ticketUnread;
-  const n = assist ? assistNeed : (ended ? dropNeed : (fresh ? ticketUnread : 0));
-  const mark = n ? '<span class="count">'+n+'</span>' : '';
-  const alarm = assist || ended || fresh ? ' alarm' : '';
+  const mark = fresh ? '<span class="count">'+ticketUnread+'</span>' : '';
+  const alarm = fresh ? ' alarm' : '';
   return '<button class="'+(k===cur?'':'off')+alarm+'" onclick="go(\''+k+'\')">'+l+mark+'</button>';
 }
 function rateFace(row){
@@ -831,27 +750,12 @@ function renderTabs(){
     return '<span class="tabhead">'+adminCore.esc(title)+'</span>'+keys.map(key => tabButton(key, adminCore.tabLabel(key))).join('');
   }).join('');
 }
-async function watchAssist(){
-  if (!token || place!=='vk') return;
-  try {
-    const data = await api('/api/admin/vk/assistant/ping');
-    assistNeed = Number(data.open) || 0;
-  } catch (e) { return; }
-  if (document.getElementById('communities').style.display !== 'none') renderCommunityDoor();
-  if (document.getElementById('panel').style.display !== 'none') renderTabs();
-}
-function armAssistWatch(){
-  watchAssist();
-  if (assistWatch) clearInterval(assistWatch);
-  assistWatch = setInterval(watchAssist, 20000);
-}
 const TAB_COPY = {
   home: ['Обзор', 'Сводка этого сообщества.'],
   stats: ['Статистика', 'Выручка, оплаты и активность.'],
   rate: ['Рейтинг', 'Баллы и призы этого сообщества.'],
   shop: ['Магазин', 'Товары и заявки сообщества.'],
   donut: ['Донат', 'Подписки и отписки.'],
-  assist: ['Кафедра', 'Заявки, уроки и доступ.'],
   users: ['Клиенты', 'Баланс, поиск и карточка.'],
   ban: ['ЧС · Чёрный список', 'Кто не может писать боту.'],
   tpl: ['Шаблоны', 'Общие карточки Telegram и всех сообществ ВК.'],
@@ -962,7 +866,7 @@ function go(k){
   document.body.classList.toggle('tickets-on', k==='tickets');
   paintTopbar();
   renderTabs();
-  ['home','stats','desk','auditdesk','business','financeDesk','links','backup','database','rate','shop','donut','assist','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
+  ['home','stats','desk','auditdesk','business','financeDesk','links','backup','database','rate','shop','donut','users','ban','tpl','models','journal','packages','tickets','broadcast','settings','genfail'].forEach(t=>{
     const node = document.getElementById('section-'+t);
     if (node) node.style.display = t===k ? 'block' : 'none';
   });
@@ -985,17 +889,14 @@ async function showPanel(){
   const asked = takeDoor();
   if (asked === 'tg' || asked === 'vk') {
     enterPlace(asked);
-    armDropWatch();
     return;
   }
   if (place === 'all') {
     openCabinet(adminCore.tabFromHash(location.hash, 'all', '') === 'stats' && location.hash.replace(/^#/, '') === '' ? 'desk' : adminCore.tabFromHash(location.hash, 'all', ''));
-    armDropWatch();
     return;
   }
   if (place === 'tg') {
     openCabinet(adminCore.tabFromHash(location.hash, 'tg', ''));
-    armDropWatch();
     return;
   }
   if (place === 'vk') {
@@ -1010,11 +911,9 @@ async function showPanel(){
       sessionStorage.setItem('ny_admin_home', vkHome);
       openCabinet(saved.tab);
     } else showCommunities();
-    armDropWatch();
     return;
   }
   showDoor();
-  armDropWatch();
 }
 
 async function loadSection(k){
@@ -1034,7 +933,6 @@ async function loadSection(k){
     else if (k==='rate') await loadRate();
     else if (k==='shop') await loadShop();
     else if (k==='donut') await loadDonut();
-    else if (k==='assist') await loadAssist();
     else if (k==='users') await loadUsers('');
     else if (k==='ban') await loadBan();
     else if (k==='tpl') await loadTpl();
@@ -1162,888 +1060,6 @@ async function loadHome(){
     '</div></div>';
 }
 
-function courseCard(course) {
-  coursePack = course && course.lessons ? course : { lessons: [], sections: [], shelves: [], error: course && course.error };
-  if (coursePack.error && !coursePack.lessons.length) {
-    return '<div class="card"><h3>Уроки второго бота</h3><p class="note">'+esc(coursePack.error)+'</p></div>';
-  }
-  const sectionOptions = (coursePack.sections || []).map(function(item){
-    return '<option value="'+esc(item.id)+'">'+esc((item.shelfTitle ? item.shelfTitle + ' · ' : '') + item.title)+'</option>';
-  }).join('');
-  const shelfOptions = (coursePack.shelves || []).map(function(item){
-    return '<option value="'+esc(item.id)+'">'+esc(item.title)+'</option>';
-  }).join('');
-  const lessonOptions = '<option value="">Новый урок</option>'+(coursePack.lessons || []).map(function(item){
-    const room = (coursePack.sections || []).find(function(row){ return row.id === item.section; });
-    const place = room ? ((room.shelfTitle ? room.shelfTitle + ' · ' : '') + room.title + ' · ') : '';
-    return '<option value="'+esc(item.id)+'">'+esc(place + item.title)+'</option>';
-  }).join('');
-  const sectionList = (coursePack.sections || []).map(function(item){
-    const count = (coursePack.lessons || []).filter(function(lesson){ return lesson.section === item.id; }).length;
-    return '<div class="row"><span>'+esc((item.shelfTitle ? item.shelfTitle + ' · ' : '') + item.title)+' · уроков '+count+'</span><button type="button" class="ghost" data-drop-section="'+esc(item.id)+'">Удалить</button></div>';
-  }).join('') || '<p class="note">Разделов пока нет.</p>';
-  const lessonList = (coursePack.sections || []).map(function(section){
-    const rows = (coursePack.lessons || []).filter(function(item){ return item.section === section.id; });
-    if (!rows.length) return '';
-    return '<p class="note">'+esc((section.shelfTitle ? section.shelfTitle + ' · ' : '') + section.title)+'</p>'+
-      rows.map(function(item){
-        return '<div class="row"><span>'+esc(item.title)+'</span><button type="button" data-edit="'+esc(item.id)+'">Править</button><button type="button" class="ghost" data-drop-lesson="'+esc(item.id)+'">Удалить</button></div>';
-      }).join('');
-  }).join('') || '<p class="note">Уроков пока нет.</p>';
-  return '<div class="card"><h3>Разделы кафедры</h3>'+
-    '<p class="note">Каждый раздел — кнопка внутри двери, во втором боте и в приложении. «Добавить раздел» создаёт новую кнопку. «Удалить» снимает раздел. Если в нём есть уроки, они снимаются вместе с ним.</p>'+
-    '<div id="sectionList">'+sectionList+'</div>'+
-    '<label>Дверь</label><select id="sectionShelf">'+shelfOptions+'</select>'+
-    '<label>Название нового раздела</label><input id="sectionTitle" maxlength="40" placeholder="Например: Съёмка на выезде">'+
-    '<div class="row" style="margin-top:12px"><button type="button" onclick="saveSection()">Добавить раздел</button></div>'+
-    '<p id="sectionmsg" class="note"></p></div>'+
-    '<div class="card"><h3>Уроки кафедры</h3>'+
-    '<p class="note">Ниже все уроки, которые уже видят доны. «Править» открывает опубликованный текст: поправьте его и нажмите «Сохранить урок». «Добавить урок» создаёт новый материал. «Удалить» снимает урок с двери.</p>'+
-    '<div id="lessonList">'+lessonList+'</div>'+
-    '<div class="row" style="margin-top:12px"><button type="button" id="addLesson">Добавить урок</button></div>'+
-    '<label>Какой урок открыт</label><select id="lessonPick" onchange="fillLesson()">'+lessonOptions+'</select>'+
-    '<label>Раздел</label><select id="lessonSection">'+sectionOptions+'</select>'+
-    '<label>Название на кнопке</label><input id="lessonTitle" maxlength="40" placeholder="До 40 знаков">'+
-    '<label>Текст</label><textarea id="lessonBody" rows="8" maxlength="3500"></textarea>'+
-    '<div class="row" style="margin-top:12px"><button type="button" onclick="saveLesson()">Сохранить урок</button>'+
-    '<button type="button" class="ghost" onclick="removeLesson()">Удалить урок</button></div>'+
-    '<p id="lessonmsg" class="note"></p></div>';
-}
-function bindCourseDesk() {
-  const sections = document.getElementById('sectionList');
-  if (sections) sections.onclick = function(event) {
-    const button = event.target.closest('[data-drop-section]');
-    if (button) dropSection(button.getAttribute('data-drop-section'));
-  };
-  const lessons = document.getElementById('lessonList');
-  if (lessons) lessons.onclick = function(event) {
-    const edit = event.target.closest('[data-edit]');
-    if (edit) { editLesson(edit.getAttribute('data-edit')); return; }
-    const drop = event.target.closest('[data-drop-lesson]');
-    if (drop) removeLesson(drop.getAttribute('data-drop-lesson'));
-  };
-  const add = document.getElementById('addLesson');
-  if (add) add.onclick = addLesson;
-}
-function editLesson(id) {
-  const pick = document.getElementById('lessonPick');
-  if (pick) pick.value = id;
-  fillLesson();
-  const body = document.getElementById('lessonBody');
-  if (body) body.focus();
-  const msg = document.getElementById('lessonmsg');
-  if (msg) msg.textContent = 'Открыт опубликованный текст. Поправьте его и нажмите «Сохранить урок».';
-}
-function addLesson() {
-  const pick = document.getElementById('lessonPick');
-  if (pick) pick.value = '';
-  fillLesson();
-  const title = document.getElementById('lessonTitle');
-  if (title) title.focus();
-  const msg = document.getElementById('lessonmsg');
-  if (msg) msg.textContent = 'Новый урок. Выберите раздел, напишите название и текст, затем «Сохранить урок».';
-}
-function fillLesson() {
-  const id = (document.getElementById('lessonPick') || {}).value || '';
-  const lesson = (coursePack.lessons || []).find(function(item){ return item.id === id; });
-  const section = document.getElementById('lessonSection');
-  const title = document.getElementById('lessonTitle');
-  const body = document.getElementById('lessonBody');
-  if (!lesson) {
-    if (title) title.value = '';
-    if (body) body.value = '';
-    return;
-  }
-  if (section) section.value = lesson.section;
-  if (title) title.value = lesson.title || '';
-  if (body) body.value = lesson.body || '';
-}
-async function saveSection() {
-  const msg = document.getElementById('sectionmsg');
-  const payload = {
-    shelf: (document.getElementById('sectionShelf') || {}).value || '',
-    title: (document.getElementById('sectionTitle') || {}).value || ''
-  };
-  if (msg) msg.textContent = 'Сохраняю раздел…';
-  const data = await api('/api/admin/vk/course/section', { method:'POST', body: JSON.stringify(payload) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Раздел не сохранился';
-    return;
-  }
-  const title = payload.title;
-  await loadAssist();
-  const fresh = document.getElementById('sectionmsg');
-  if (fresh) fresh.textContent = 'Раздел «' + title.trim() + '» уже в двери.';
-}
-async function saveLesson() {
-  const msg = document.getElementById('lessonmsg');
-  const id = (document.getElementById('lessonPick') || {}).value || '';
-  const payload = {
-    id: id,
-    section: (document.getElementById('lessonSection') || {}).value || '',
-    title: (document.getElementById('lessonTitle') || {}).value || '',
-    body: (document.getElementById('lessonBody') || {}).value || ''
-  };
-  if (msg) msg.textContent = 'Сохраняю урок во втором боте…';
-  const data = await api('/api/admin/vk/course/save', { method:'POST', body: JSON.stringify(payload) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Урок не сохранился';
-    return;
-  }
-  const saved = data.lesson && data.lesson.id ? data.lesson.id : id;
-  await loadAssist();
-  const pick = document.getElementById('lessonPick');
-  if (pick && saved) {
-    pick.value = saved;
-    fillLesson();
-  }
-  const fresh = document.getElementById('lessonmsg');
-  if (fresh) fresh.textContent = 'Текст опубликован. Доны видят эту версию.';
-}
-async function dropSection(id) {
-  const msg = document.getElementById('sectionmsg');
-  const section = (coursePack.sections || []).find(function(item){ return item.id === id; });
-  const count = (coursePack.lessons || []).filter(function(item){ return item.section === id; }).length;
-  const name = section ? section.title : 'раздел';
-  const ask = count
-    ? 'Удалить раздел «' + name + '» и уроки в нём (' + count + ')?'
-    : 'Удалить раздел «' + name + '»?';
-  if (!confirm(ask)) return;
-  if (msg) msg.textContent = 'Удаляю раздел…';
-  const data = await api('/api/admin/vk/course/section/remove', { method:'POST', body: JSON.stringify({ id: id, withLessons: true }) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Раздел не удалился';
-    return;
-  }
-  await loadAssist();
-  const fresh = document.getElementById('sectionmsg');
-  if (fresh) fresh.textContent = 'Раздел «' + name + '» удалён.';
-}
-async function removeLesson(id) {
-  const key = id || (document.getElementById('lessonPick') || {}).value || '';
-  const msg = document.getElementById('lessonmsg');
-  if (!key) {
-    if (msg) msg.textContent = 'Сначала выберите урок.';
-    return;
-  }
-  const lesson = (coursePack.lessons || []).find(function(item){ return item.id === key; });
-  const name = lesson ? lesson.title : 'этот урок';
-  if (!confirm('Удалить урок «' + name + '»? Доны его больше не увидят.')) return;
-  const data = await api('/api/admin/vk/course/remove', { method:'POST', body: JSON.stringify({ id: key }) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Урок не удалился';
-    return;
-  }
-  await loadAssist();
-  const fresh = document.getElementById('lessonmsg');
-  if (fresh) fresh.textContent = 'Урок «' + name + '» удалён.';
-}
-let assistPane = 'gate';
-function assistBar(){
-  const items = [['gate','Управление входом'],['course','Разделы и уроки'],['dons','Доны и доступ'],['all','Все блоки']];
-  return '<div class="asub">'+items.map(function(item){
-    return '<button type="button" data-apane="'+item[0]+'"'+(assistPane===item[0]?' class="on"':'')+'>'+item[1]+'</button>';
-  }).join('')+'</div>';
-}
-function assistPaneOn(key){
-  return assistPane === 'all' || assistPane === key;
-}
-function bindAssistPanes(){
-  const root = document.getElementById('section-assist');
-  if (!root) return;
-  root.querySelectorAll('[data-apane]').forEach(function(btn){
-    btn.onclick = function(){
-      assistPane = btn.getAttribute('data-apane') || 'gate';
-      root.querySelectorAll('[data-apane]').forEach(function(item){
-        item.classList.toggle('on', item.getAttribute('data-apane') === assistPane);
-      });
-      root.querySelectorAll('.apane').forEach(function(pane){
-        pane.classList.toggle('on', assistPane === 'all' || pane.getAttribute('data-pane') === assistPane);
-      });
-    };
-  });
-}
-async function loadAssist(){
-  const el = document.getElementById('section-assist');
-  el.innerHTML = '<div class="card">Смотрю помощника…</div>';
-  const data = await api('/api/admin/vk/assistant');
-  if (data.error) throw new Error(data.error);
-  assistPack = data;
-  const health = data.health || {};
-  const dons = data.dons || [];
-  const requests = data.requests || [];
-  assistNeed = requests.length;
-  renderTabs();
-  const on = dons.filter(item => item.active).length;
-  const communities = dons.reduce((sum, item) => sum + (item.communities || []).length, 0);
-  const line = health.online
-    ? '<span class="ok">второй бот на связи</span>'
-    : '<span class="bad">'+esc(health.error || 'второй бот не на связи')+'</span>';
-  let course = { sections: [], lessons: [] };
-  try {
-    course = await api('/api/admin/vk/course');
-  } catch (error) {
-    course = { error: 'Уроки второго бота не открылись.' };
-  }
-  el.innerHTML = assistBar()+
-    '<div class="apane'+(assistPaneOn('gate')?' on':'')+'" data-pane="gate">'+
-    '<div class="card"><h3>Где кафедра</h3>'+
-    '<p class="note">Кафедра — это второй бот. Сообщество, в котором он отвечает донам, добавляется в его админке кнопкой «Добавить сообщество». Эта вкладка показывает донов и уроки. Дверь «ВКонтакте» выше ведёт в управление сообществами основного бота: клиенты, рейтинг, кнопки. Туда сообщество кафедры не добавляется.</p>'+
-    '<p><a class="ghost" href="https://vkdonutassistantbot-production.up.railway.app/admin" target="_blank" rel="noopener" style="display:inline-block;padding:10px 14px;border-radius:12px">Открыть админку второго бота</a></p></div>'+
-    '<div class="card"><h3>Вход в кафедру</h3>'+
-    '<p class="note">Это второй бот, не основной. Основной бот по-прежнему ведёт чат, кредиты и шаблоны. Кафедра открывается только дону НейроЯги.</p>'+
-    '<p class="note">'+(data.closed ? '<span class="bad">Закрыто.</span> В приложении вместо кафедры стоит короткая заглушка.' : '<span class="ok">Вход открыт.</span> Дон видит материалы и может задать вопрос.')+'</p>'+
-    '<div class="row"><button type="button" class="'+(data.closed ? '' : 'ghost')+'" onclick="setCommunityGate('+(data.closed ? 'false' : 'true')+')">'+(data.closed ? 'Открыть вход' : 'Закрыть вход')+'</button></div>'+
-    '<p id="gatemsg" class="note"></p></div>'+
-    '<div class="card"><h3>Вход в «Моё сообщество»</h3>'+
-    '<p class="note">'+shopGateLine(data.shopGate)+'</p>'+
-    '<p class="note">Текст для дона: Раздел «Моё сообщество» обновляется. Зайдите позже: настройки бота снова откроются здесь.</p>'+
-    '<p class="note">Для всех — раздел закрыт у каждого. Для новых — кто уже подключил сообщество, продолжает его править. Новый дон видит текст про обновление и не подключает бота.</p>'+
-    '<div class="row"><button type="button" class="'+(data.shopGate ? 'ghost' : '')+'" onclick="setShopGate(\'\')">Открыть</button>'+
-    '<button type="button" class="'+(data.shopGate === 'all' ? '' : 'ghost')+'" onclick="setShopGate(\'all\')">Для всех</button>'+
-    '<button type="button" class="'+(data.shopGate === 'new' ? '' : 'ghost')+'" onclick="setShopGate(\'new\')">Для новых</button></div>'+
-    '<p id="shopgatemsg" class="note"></p></div></div>'+
-    '<div class="apane'+(assistPaneOn('course')?' on':'')+'" data-pane="course">'+
-    courseCard(course)+
-    '</div>'+
-    '<div class="apane'+(assistPaneOn('dons')?' on':'')+'" data-pane="dons">'+
-    '<div class="card"><h3>Доступ донов</h3>'+
-    '<p class="note">'+line+' Список берётся из основного бота: кто оплатил донат НейроЯги. Пока донат жив, второй бот открывает этому человеку кафедру в его сообществе. Чужим в том же диалоге кафедра закрыта. Когда срок кончился, второй бот замолкает только у этого номера. Кнопка «Закрыть кафедру» оставляет донат и прячет материалы: у человека появляется кнопка «Повысить уровень».</p>'+
-    '<div class="grid">'+
-    '<div class="stat"><div class="n">'+dons.length+'</div><div class="l">Зарегистрировано</div></div>'+
-    '<div class="stat"><div class="n">'+on+'</div><div class="l">Донат жив</div></div>'+
-    '<div class="stat"><div class="n">'+communities+'</div><div class="l">Сообществ</div></div>'+
-    '</div>'+
-    '<div class="row" style="margin-top:12px"><button type="button" onclick="syncAssist()">Взять донов из ВК</button></div>'+
-    '<p id="assistmsg" class="note"></p></div>'+
-    '<div class="card"><h3>Доны и сообщества</h3>'+
-    (dons.length ? dons.map(item => {
-      const list = item.communities || [];
-      const groups = list.length ? list.map(group =>
-        '<div class="note">'+esc(group.title)+' · '+esc(group.groupId)+' · ключ '+esc(group.token || 'скрыт')+' · '+esc(group.syncLabel)+' · клиентов '+esc(group.clients || 0)+(group.reply && group.reply.level === 1 ? ' · простой бот' : '')+(group.desk ? ' · '+esc(group.desk) : '')+(group.error ? ' · '+esc(group.error) : '')+(group.purgeAt ? ' · если подписку не продлить, данные сотрутся '+esc(purgeWhen(group.purgeAt)) : '')+
-        '<div class="row"><button type="button" class="ghost" data-act="assist-drop" data-id="'+esc(group.groupId)+'">Отключить сообщество</button><button type="button" class="hot" data-act="assist-wipe" data-id="'+esc(group.groupId)+'">Удалить данные</button></div></div>'
-      ).join('') : '<p class="note">Сообщество ещё не подключено.</p>';
-      return '<div class="stat" style="margin-top:8px"><div class="n" style="font-size:16px">'+esc(item.name)+'</div>'+
-        '<div class="l">ВК '+esc(item.userId)+' · '+(item.active ? '<span class="ok">кафедра включена</span>' : '<span class="bad">кафедра выключена</span>')+(item.active && item.course === false ? ' · <span class="bad">материалы закрыты</span>' : '')+'</div>'+
-        groups+
-        '<div class="row" style="margin-top:8px"><button type="button" data-act="assist-open" data-id="'+esc(item.userId)+'">Настройки бота</button>'+
-        '<button type="button" class="ghost" data-act="assist-toggle" data-id="'+esc(item.userId)+'" data-on="'+(item.active?'0':'1')+'">'+(item.active?'Выключить':'Включить')+'</button>'+
-        (item.active ? '<button type="button" class="ghost" data-act="assist-course" data-id="'+esc(item.userId)+'" data-on="'+(item.course === false ? '1' : '0')+'">'+(item.course === false ? 'Открыть кафедру' : 'Закрыть кафедру')+'</button>' : '')+
-        '</div></div>';
-    }).join('') : '<p class="note">Донов пока нет. Нажмите «Взять донов из ВК» или дождитесь новой подписки.</p>')+
-    '</div></div>';
-  bindCourseDesk();
-  bindAssistPanes();
-}
-function shopGateLine(gate){
-  if (gate === 'all') return '<span class="bad">Закрыто для всех.</span> Никто не входит в «Моё сообщество», пока идёт обновление.';
-  if (gate === 'new') return '<span class="bad">Закрыто для новых.</span> Уже подключённые сообщества открываются. Новый дон видит текст про обновление.';
-  return '<span class="ok">Вход открыт.</span> Дон подключает сообщество и правит кнопки.';
-}
-async function setShopGate(gate){
-  const msg = document.getElementById('shopgatemsg');
-  if (msg) msg.textContent = 'Сохраняю…';
-  const data = await api('/api/admin/vk/assistant/shop-gate', { method:'POST', body: JSON.stringify({ gate: gate }) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Не получилось';
-    return;
-  }
-  await loadAssist();
-}
-async function setCommunityGate(closed){
-  const msg = document.getElementById('gatemsg');
-  if (msg) msg.textContent = closed ? 'Закрываю вход…' : 'Открываю вход…';
-  const data = await api('/api/admin/vk/assistant/gate', { method:'POST', body: JSON.stringify({ closed: !!closed }) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Не получилось';
-    return;
-  }
-  await loadAssist();
-}
-async function syncAssist(){
-  const msg = document.getElementById('assistmsg');
-  if (msg) msg.textContent = 'Сверяю список донов…';
-  const data = await api('/api/admin/vk/assistant/sync', { method:'POST', body:'{}', timeout: 90000 });
-  if (msg) msg.textContent = data.ok ? ('Включено '+data.on+', выключено '+data.off+'.') : (data.error || 'Не получилось');
-  if (data.ok) loadAssist();
-}
-async function setAssist(userId, active){
-  const data = await api('/api/admin/vk/assistant/active', { method:'POST', body: JSON.stringify({ userId: userId, active: active }) });
-  if (!data.ok) alert(data.error || 'Не получилось');
-  loadAssist();
-}
-async function setCourse(userId, open){
-  const data = await api('/api/admin/vk/assistant/course', { method:'POST', body: JSON.stringify({ userId: userId, open: !!open }) });
-  if (!data.ok) alert(data.error || 'Не получилось');
-  loadAssist();
-}
-function purgeWhen(value){
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day:'numeric', month:'short' });
-}
-async function wipeAssist(groupId){
-  if (!confirm('Удалить клиентов, записи и карточку этого сообщества? Чужие сообщества не затрагиваются.')) return;
-  const data = await api('/api/admin/vk/assistant/wipe', { method:'POST', body: JSON.stringify({ groupId: groupId }) });
-  if (!data.ok) alert(data.error || 'Не получилось');
-  loadAssist();
-}
-async function dropAssist(groupId){
-  if (!confirm('Отключить это сообщество от помощника?')) return;
-  const data = await api('/api/admin/vk/assistant/drop', { method:'POST', body: JSON.stringify({ groupId: groupId }) });
-  if (!data.ok) alert(data.error || 'Не получилось');
-  loadAssist();
-}
-function setupHours(selected, from, to){
-  let html = '';
-  for (let hour = from; hour <= to; hour += 1) {
-    const label = (hour < 10 ? '0' : '') + hour + ':00';
-    html += '<option value="'+hour+'"'+(Number(selected)===hour?' selected':'')+'>'+label+'</option>';
-  }
-  return html;
-}
-function setupTone(value){
-  return value === 'primary' || value === 'positive' || value === 'negative' ? value : 'secondary';
-}
-function setupButtonKind(button){
-  if (button && Array.isArray(button.items) && button.items.length) return 'menu';
-  if (button && button.action === 'contact') return 'contact';
-  if (button && button.action === 'book') return 'book';
-  if (button && button.link && !button.text) return 'link';
-  return 'text';
-}
-function setupButtonRow(button, depth){
-  const level = depth || 0;
-  const kind = setupButtonKind(button);
-  const tone = setupTone(button && button.color);
-  const value = kind === 'link' ? (button && button.link || '') : (button && button.text || '');
-  const kids = kind === 'menu' && button && Array.isArray(button.items) ? button.items : [];
-  return '<div class="setup-btn" data-setup-row>'+
-    '<label>'+(level ? 'Дополнительная, внутри кнопки' : 'Основная, главный экран')+'</label>'+
-    '<div class="row">'+
-      '<input data-setup-label maxlength="40" placeholder="Надпись" value="'+esc(button && button.label || '')+'">'+
-      '<select data-setup-kind>'+
-        '<option value="text"'+(kind==='text'?' selected':'')+'>Текст</option>'+
-        '<option value="link"'+(kind==='link'?' selected':'')+'>Ссылка</option>'+
-        '<option value="contact"'+(kind==='contact'?' selected':'')+'>Контакты</option>'+
-        (level ? '' : '<option value="book"'+(kind==='book'?' selected':'')+'>Запись</option>')+
-        (level < 2 ? '<option value="menu"'+(kind==='menu'?' selected':'')+'>Кнопки внутри</option>' : '')+
-      '</select>'+
-      '<select data-setup-color>'+
-        '<option value="secondary"'+(tone==='secondary'?' selected':'')+'>Обычная</option>'+
-        '<option value="primary"'+(tone==='primary'?' selected':'')+'>Синяя</option>'+
-        '<option value="positive"'+(tone==='positive'?' selected':'')+'>Зелёная</option>'+
-        '<option value="negative"'+(tone==='negative'?' selected':'')+'>Красная</option>'+
-      '</select>'+
-    '</div>'+
-    '<input data-setup-value maxlength="300" placeholder="Текст или https" value="'+esc(value)+'"'+(kind==='menu'||kind==='contact'||kind==='book'?' hidden':'')+'>'+
-    '<div class="setup-kids" data-setup-kids'+(kind==='menu'?'':' hidden')+'>'+kids.map(function(kid){ return setupButtonRow(kid, level + 1); }).join('')+'</div>'+
-    (level < 2 ? '<button type="button" class="ghost" data-setup-add>Дополнительная кнопка</button>' : '')+
-  '</div>';
-}
-function setupButtons(reply){
-  const saved = reply && Array.isArray(reply.buttons) ? reply.buttons.filter(function(button){ return button && button.label; }).slice(0, 8) : [];
-  const rows = saved.length ? saved : [{ label: '', text: '' }];
-  return '<div id="setupButtons">'+rows.map(function(button){ return setupButtonRow(button, 0); }).join('')+'</div>'+
-    '<button type="button" class="ghost" id="setupAddButton">Ещё основная кнопка</button>';
-}
-function setupButtonDepth(row){
-  let depth = 0;
-  let node = row ? row.parentElement : null;
-  while (node) {
-    if (node.hasAttribute && node.hasAttribute('data-setup-row')) depth += 1;
-    node = node.parentElement;
-  }
-  return depth;
-}
-function setupKindChange(select){
-  const row = select.closest('[data-setup-row]');
-  if (!row) return;
-  const value = row.querySelector(':scope > [data-setup-value]');
-  const kids = row.querySelector(':scope > [data-setup-kids]');
-  const menu = select.value === 'menu';
-  if (value) value.hidden = menu || select.value === 'contact' || select.value === 'book';
-  if (kids) kids.hidden = !menu;
-}
-function bindSetupButtons(){
-  document.querySelectorAll('#setupButtons [data-setup-kind]').forEach(function(select){
-    select.onchange = function(){ setupKindChange(select); };
-  });
-  document.querySelectorAll('#setupButtons [data-setup-add]').forEach(function(button){
-    button.onclick = function(){
-      const row = button.closest('[data-setup-row]');
-      const kids = row && row.querySelector(':scope > [data-setup-kids]');
-      if (!kids || kids.querySelectorAll(':scope > [data-setup-row]').length >= 6) return;
-      const kind = row.querySelector(':scope > .row [data-setup-kind]');
-      if (kind) { kind.value = 'menu'; setupKindChange(kind); }
-      kids.hidden = false;
-      kids.insertAdjacentHTML('beforeend', setupButtonRow({ label: '', text: '' }, setupButtonDepth(row) + 1));
-      bindSetupButtons();
-    };
-  });
-  const add = document.getElementById('setupAddButton');
-  if (add) add.onclick = function(){
-    const box = document.getElementById('setupButtons');
-    if (!box || box.querySelectorAll(':scope > [data-setup-row]').length >= 8) return;
-    box.insertAdjacentHTML('beforeend', setupButtonRow({ label: '', text: '' }, 0));
-    bindSetupButtons();
-  };
-}
-function setupReadRow(row){
-  const label = String((row.querySelector(':scope > .row [data-setup-label]') || {}).value || '').trim();
-  if (!label) return null;
-  const kind = (row.querySelector(':scope > .row [data-setup-kind]') || {}).value || 'text';
-  const color = (row.querySelector(':scope > .row [data-setup-color]') || {}).value || 'secondary';
-  const value = String((row.querySelector(':scope > [data-setup-value]') || {}).value || '');
-  let item;
-  if (kind === 'menu') {
-    const items = [];
-    row.querySelectorAll(':scope > [data-setup-kids] > [data-setup-row]').forEach(function(child){
-      const next = setupReadRow(child);
-      if (next) items.push(next);
-    });
-    if (!items.length) return null;
-    item = { label: label, items: items };
-  } else if (kind === 'book') item = { label: label, action: 'book', text: 'Открыть свободные дни' };
-  else if (kind === 'contact') item = { label: label, action: 'contact' };
-  else if (kind === 'link') item = { label: label, link: value };
-  else item = { label: label, text: value || label };
-  if (color === 'primary' || color === 'positive' || color === 'negative' || color === 'secondary') item.color = color;
-  return item;
-}
-let setupGoods = [];
-let setupDoors = [];
-function shopPreset(kind){
-  return {
-    baker: { catalog: 'Каталог', order: 'Заявка', delivery: true, pickup: true, baker: true },
-    auto: { catalog: 'Услуги', order: 'Запись', delivery: false, pickup: false, baker: false },
-    nails: { catalog: 'Услуги', order: 'Запись', delivery: false, pickup: true, baker: false },
-    shop: { catalog: 'Каталог', order: 'Заявка', delivery: false, pickup: false, baker: false }
-  }[kind] || { catalog: 'Каталог', order: 'Заявка', delivery: false, pickup: false, baker: false };
-}
-function shopButtonRow(key, title, on, textId, textLabel, text){
-  let html = '<p class="note" style="margin-top:12px"><b>'+esc(title)+'</b></p>'+
-    '<label class="check"><input id="shop'+key+'" type="checkbox"'+(on ? ' checked' : '')+'> Показывать кнопку</label>';
-  if (textId) html += '<label>'+esc(textLabel)+'</label><textarea id="'+textId+'" maxlength="2000">'+esc(text || '')+'</textarea>';
-  return html;
-}
-function shopGoodsHtml(){
-  if (!setupGoods.length) return '<p class="note">Товаров пока нет.</p>';
-  return setupGoods.map(function(item, index){
-    const price = item.price ? ' — '+esc(item.price) : '';
-    const section = item.section ? esc(item.section)+' · ' : '';
-    return '<div class="note">'+section+esc(item.name)+price+'<br>'+esc(item.link)+
-      ' <button type="button" class="ghost" data-shop-del="'+index+'">Убрать</button></div>';
-  }).join('');
-}
-function lockedShopNames(kind){
-  const preset = shopPreset(kind || 'shop');
-  const names = {};
-  if (preset.catalog !== 'Каталог') names.catalog = preset.catalog;
-  if (preset.order !== 'Заявка') names.order = preset.order;
-  return names;
-}
-function paintShopGoods(){
-  const box = document.getElementById('shopGoods');
-  if (box) box.innerHTML = shopGoodsHtml();
-  document.querySelectorAll('[data-shop-del]').forEach(function(button){
-    button.onclick = function(){
-      setupGoods.splice(Number(button.getAttribute('data-shop-del')), 1);
-      paintShopGoods();
-    };
-  });
-}
-function blankShopDoors(source){
-  const rows = Array.isArray(source) ? source.slice(0, 4) : [];
-  while (rows.length < 4) rows.push({ on: false, name: '', link: '' });
-  return rows.map(function(item){
-    return { on: !!(item && item.on), name: (item && item.name) || '', link: (item && item.link) || '' };
-  });
-}
-function shopDoorsHtml(){
-  return setupDoors.map(function(item, index){
-    return '<div data-shop-door="'+index+'">'+
-      '<p class="note" style="margin-top:8px"><b>Кнопка '+(index + 1)+'</b></p>'+
-      '<label class="check"><input class="shopDoorOn" type="checkbox"'+(item.on ? ' checked' : '')+'> Включить</label>'+
-      '<label>Название</label><input class="shopDoorName" maxlength="40" value="'+esc(item.name || '')+'">'+
-      '<label>Ссылка https</label><input class="shopDoorLink" maxlength="300" value="'+esc(item.link || '')+'">'+
-      '</div>';
-  }).join('');
-}
-function readShopDoors(){
-  const doors = [];
-  document.querySelectorAll('[data-shop-door]').forEach(function(row){
-    doors.push({
-      on: !!((row.querySelector('.shopDoorOn') || {}).checked),
-      name: String((row.querySelector('.shopDoorName') || {}).value || '').replace(/\s+/g, ' ').trim(),
-      link: String((row.querySelector('.shopDoorLink') || {}).value || '').trim()
-    });
-  });
-  while (doors.length < 4) doors.push({ on: false, name: '', link: '' });
-  return doors.slice(0, 4);
-}
-function shopDoorError(doors){
-  const names = [];
-  for (let index = 0; index < doors.length; index += 1) {
-    const item = doors[index];
-    if (!item.on) continue;
-    if (!item.name || item.name.length < 2) return 'У включённой кнопки '+(index + 1)+' нужно название.';
-    if (!/^https:\/\/\S+$/i.test(item.link || '')) return 'У включённой кнопки '+(index + 1)+' нужна ссылка https://';
-    names.push(item.name.toLowerCase());
-  }
-  if (new Set(names).size !== names.length) return 'У двух кнопок каталога не может быть одного названия.';
-  return '';
-}
-function shopDesk(reply, groupId){
-  const texts = reply.shopTexts || {};
-  const links = Array.isArray(reply.shopCommentLinks) ? reply.shopCommentLinks : [];
-  setupGoods = (Array.isArray(reply.goods) ? reply.goods : []).map(function(item){
-    return { name: item.name || '', price: item.price || '', link: item.link || '', section: item.section || '' };
-  });
-  const chat = links.some(function(item){ return item.kind === 'chat'; });
-  const catalog = links.some(function(item){ return item.kind === 'catalog'; });
-  const kind = ['baker', 'auto', 'nails', 'shop'].indexOf(reply.shopKind) >= 0 ? reply.shopKind : 'shop';
-  const board = reply.shopBoard === 'inline' ? 'inline' : 'fixed';
-  const id = String(groupId || '').replace(/\D/g, '');
-  const catalogLink = String(reply.shopCatalogLink || '').trim();
-  const catalogShown = catalogLink || (id ? 'https://vk.com/market-'+id : '');
-  setupDoors = blankShopDoors(reply.shopCatalogButtons);
-  return '<p class="note">Те же поля, что у этого человека в приложении, в разделе «Моё сообщество». Сохранение записывает их ему в бота.</p>'+
-    '<h3>Кнопки</h3>'+
-    shopButtonRow('Catalog', 'Каталог', reply.shopCatalog === true, 'shopTextCatalog', 'Фраза перед списком', texts.catalog)+
-    shopButtonRow('Contacts', 'Контакты', reply.shopContacts === true, '', '', '')+
-    shopButtonRow('Order', 'Заявка', reply.shopOrder === true, '', '', '')+
-    shopButtonRow('Admin', 'Администратор', reply.shopAdmin === true, 'shopTextAdmin', 'Что написать покупателю', texts.admin)+
-    '<label>Категория</label><select id="shopKind">'+
-      '<option value="baker"'+(kind === 'baker' ? ' selected' : '')+'>Кондитер</option>'+
-      '<option value="auto"'+(kind === 'auto' ? ' selected' : '')+'>Автосервис</option>'+
-      '<option value="nails"'+(kind === 'nails' ? ' selected' : '')+'>Маникюр</option>'+
-      '<option value="shop"'+(kind === 'shop' ? ' selected' : '')+'>Магазин</option></select>'+
-    '<button type="button" class="ghost" id="shopKindApply">Кнопки категории</button>'+
-    '<p class="note">Стиль кнопок</p>'+
-    '<label class="check"><input type="radio" name="shopBoard" value="fixed"'+(board !== 'inline' ? ' checked' : '')+'> Внизу чата</label>'+
-    '<label class="check"><input type="radio" name="shopBoard" value="inline"'+(board === 'inline' ? ' checked' : '')+'> Под сообщением</label>'+
-    '<label>Фраза при входе</label><textarea id="shopHello" maxlength="2000">'+esc(reply.greeting || '')+'</textarea>'+
-    '<h3>Каталог</h3>'+
-    '<label>Ссылка для кнопки «Каталог»</label><input id="shopCatalogLink" maxlength="300" value="'+esc(catalogLink)+'">'+
-    '<p class="note">Если ссылка задана, кнопка «Каталог» сразу её открывает. В комментарии уходит она же. Если ссылки нет, в чате внутри каталога до 4 кнопок и «Назад».</p>'+
-    '<p class="note">До 4 кнопок внутри. В комментарий попадают только включённые, с названием и ссылкой. Пока у каталога есть своя ссылка, эти кнопки в чат не выходят.</p>'+
-    shopDoorsHtml()+
-    '<label class="check"><input id="shopSections" type="checkbox"'+(reply.shopSections === true ? ' checked' : '')+'> Кнопка на каждую категорию</label>'+
-    '<div id="shopGoods">'+shopGoodsHtml()+'</div>'+
-    '<label>Название</label><input id="shopGoodName" maxlength="80">'+
-    '<label>Категория</label><input id="shopGoodSection" maxlength="24">'+
-    '<label>Цена</label><input id="shopGoodPrice" maxlength="40">'+
-    '<label>Ссылка https</label><input id="shopGoodLink" maxlength="300">'+
-    '<button type="button" class="ghost" id="shopAdd">Добавить товар</button>'+
-    '<h3>Заявки</h3>'+
-    '<label class="check"><input id="shopDelivery" type="checkbox"'+(reply.shopDelivery === true ? ' checked' : '')+'> Спрашивать доставку и адрес</label>'+
-    '<label class="check"><input id="shopPickup" type="checkbox"'+(reply.shopPickup === true ? ' checked' : '')+'> Предлагать самовывоз</label>'+
-    '<label class="check"><input id="shopBaker" type="checkbox"'+(reply.shopBaker === true ? ' checked' : '')+'> Режим кондитера: ссылка на пример и вес</label>'+
-    '<label>Что написать в начале заявки</label><textarea id="shopTextOrder" maxlength="2000">'+esc(texts.order || '')+'</textarea>'+
-    '<h3>Контакты</h3>'+
-    '<textarea id="shopContactsText" maxlength="2500">'+esc(reply.contacts || '')+'</textarea>'+
-    '<h3>Комментарии</h3>'+
-    '<label class="check"><input id="shopComments" type="checkbox"'+(reply.shopComments === true ? ' checked' : '')+'> Отвечать в комментариях</label>'+
-    '<label class="check"><input id="shopCommentChat" type="checkbox"'+(chat ? ' checked' : '')+'> Ссылка на чат'+(id ? ': https://vk.me/club'+esc(id) : '')+'</label>'+
-    '<label class="check"><input id="shopCommentCatalog" type="checkbox"'+(catalog ? ' checked' : '')+'> Ссылка на каталог'+(catalogShown ? ': '+esc(catalogShown) : '')+'</label>'+
-    '<p class="note">Если галочки включены, бот сам пишет в комментарий ссылку на чат и заданный каталог. Включённые ссылки каталога тоже попадают в ответ.</p>'+
-    '<label class="check"><input id="shopChatLinks" type="checkbox"'+(reply.shopChatLinks === true ? ' checked' : '')+'> Эти ссылки кнопками в чате</label>'+
-    '<div class="row" style="margin-top:12px"><button type="button" id="setupSave">Сохранить настройки бота</button></div>';
-}
-function bindShopDesk(){
-  paintShopGoods();
-  const add = document.getElementById('shopAdd');
-  if (add) add.onclick = function(){
-    const msg = document.getElementById('setupmsg');
-    const name = String((document.getElementById('shopGoodName') || {}).value || '').replace(/\s+/g, ' ').trim();
-    const link = String((document.getElementById('shopGoodLink') || {}).value || '').trim();
-    if (name.length < 2 || !/^https:\/\/\S+$/i.test(link)) {
-      if (msg) msg.textContent = 'Нужны название и ссылка, которая начинается с https://';
-      return;
-    }
-    if (setupGoods.length >= 40) {
-      if (msg) msg.textContent = 'В списке уже 40 товаров.';
-      return;
-    }
-    const section = String((document.getElementById('shopGoodSection') || {}).value || '').replace(/\s+/g, ' ').trim().slice(0, 24);
-    const price = String((document.getElementById('shopGoodPrice') || {}).value || '').replace(/\s+/g, ' ').trim();
-    const row = { name: name, price: price, link: link };
-    if (section) row.section = section;
-    setupGoods.push(row);
-    document.getElementById('shopGoodName').value = '';
-    document.getElementById('shopGoodSection').value = '';
-    document.getElementById('shopGoodPrice').value = '';
-    document.getElementById('shopGoodLink').value = '';
-    paintShopGoods();
-    if (msg) msg.textContent = 'Товар в списке. Нажмите «Сохранить настройки бота».';
-  };
-  const kind = document.getElementById('shopKindApply');
-  if (kind) kind.onclick = function(){
-    const preset = shopPreset((document.getElementById('shopKind') || {}).value || 'shop');
-    const delivery = document.getElementById('shopDelivery');
-    const pickup = document.getElementById('shopPickup');
-    const baker = document.getElementById('shopBaker');
-    if (delivery) delivery.checked = preset.delivery;
-    if (pickup) pickup.checked = preset.pickup;
-    if (baker) baker.checked = preset.baker;
-    ['shopCatalog', 'shopContacts', 'shopOrder', 'shopAdmin'].forEach(function(id){
-      const box = document.getElementById(id);
-      if (box) box.checked = true;
-    });
-    const msg = document.getElementById('setupmsg');
-    if (msg) msg.textContent = 'Кнопки категории подставлены. Нажмите «Сохранить настройки бота».';
-  };
-}
-function shopField(id){
-  return (document.getElementById(id) || {}).value || '';
-}
-function shopChecked(id){
-  return !!(document.getElementById(id) || {}).checked;
-}
-function shopLinks(){
-  const links = [];
-  if (shopChecked('shopCommentChat')) links.push({ kind: 'chat' });
-  if (shopChecked('shopCommentCatalog')) links.push({ kind: 'catalog' });
-  return { links: links, error: '' };
-}
-async function saveShopDesk(){
-  const msg = document.getElementById('setupmsg');
-  const names = lockedShopNames(shopField('shopKind') || 'shop');
-  const comment = shopLinks();
-  const doors = readShopDoors();
-  const doorError = shopDoorError(doors);
-  const board = document.querySelector('input[name="shopBoard"]:checked');
-  if (doorError) {
-    if (msg) msg.textContent = doorError;
-    return;
-  }
-  if (msg) msg.textContent = 'Сохраняю настройки бота…';
-  const data = await api('/api/admin/vk/assistant/shop', { method:'POST', body: JSON.stringify({
-    userId: setupUserId,
-    catalog: shopChecked('shopCatalog'),
-    contactsOn: shopChecked('shopContacts'),
-    order: shopChecked('shopOrder'),
-    admin: shopChecked('shopAdmin'),
-    comments: shopChecked('shopComments'),
-    commentLinks: comment.links,
-    delivery: shopChecked('shopDelivery'),
-    pickup: shopChecked('shopPickup'),
-    baker: shopChecked('shopBaker'),
-    kind: shopField('shopKind') || 'shop',
-    board: board && board.value === 'inline' ? 'inline' : 'fixed',
-    sections: shopChecked('shopSections'),
-    chatLinks: shopChecked('shopChatLinks'),
-    contacts: shopField('shopContactsText'),
-    greeting: shopField('shopHello'),
-    names: names,
-    texts: {
-      catalog: shopField('shopTextCatalog'),
-      order: shopField('shopTextOrder'),
-      admin: shopField('shopTextAdmin')
-    },
-    goods: setupGoods,
-    catalogLink: shopField('shopCatalogLink'),
-    catalogButtons: doors
-  }) });
-  if (!data.ok) {
-    if (msg) msg.textContent = data.error || 'Настройки не сохранились';
-    return;
-  }
-  await loadAssist();
-  openSetup(setupUserId);
-  const fresh = document.getElementById('setupmsg');
-  if (fresh) fresh.textContent = data.pending
-    ? 'Сохранено. Бот подхватит настройки, когда будет на связи. В кабинете этого человека теперь то же самое.'
-    : 'Сохранено. В кабинете этого человека теперь то же самое.';
-}
-function openSetup(userId){
-  setupUserId = String(userId || '').replace(/\D/g, '');
-  const box = document.getElementById('setupDialog');
-  const don = (assistPack.dons || []).find(item => String(item.userId) === setupUserId);
-  if (!box || !don) return;
-  const request = (assistPack.requests || []).find(item => String(item.userId) === setupUserId);
-  const community = (don.communities || [])[0] || null;
-  const reply = community && community.reply ? community.reply : {};
-  const plan = reply.schedule || {};
-  const days = Array.isArray(plan.days) && plan.days.length ? plan.days.map(Number) : [1, 2, 3, 4, 5];
-  const horizon = [3, 14].indexOf(Number(plan.horizon)) >= 0 ? Number(plan.horizon) : 7;
-  const names = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-  const dayBoxes = names.map(function(name, index){
-    const value = index + 1;
-    return '<label class="check"><input type="checkbox" data-setup-day value="'+value+'"'+(days.indexOf(value)>=0?' checked':'')+'>'+name+'</label>';
-  }).join('');
-  const card = community && reply.level === 1
-    ? '<p class="note">Сообщество '+esc(community.title)+' · '+esc(community.groupId)+'.</p>'+shopDesk(reply, community.groupId)
-    : community
-    ? '<p class="note">Сообщество '+esc(community.title)+' · '+esc(community.groupId)+'. Сохраняется только эта карточка.</p>'+
-      '<label class="check"><input type="radio" name="setupScenario" value="funnel"'+(reply.scenario==='info'?'':' checked')+'> Запись и заказ</label>'+
-      '<label class="check"><input type="radio" name="setupScenario" value="info"'+(reply.scenario==='info'?' checked':'')+'> Только информация</label>'+
-      '<input type="hidden" id="setupTrade" value="'+esc(reply.trade||'shop')+'">'+
-      '<input type="hidden" id="setupServices" value="'+esc(setupServicesText(reply.services))+'">'+
-      '<input type="hidden" id="setupProducts" value="'+esc(setupServicesText(reply.products))+'">'+
-      '<input type="hidden" id="setupGoodsOn" value="'+(reply.goodsOn===false?'0':'1')+'">'+
-      '<input type="hidden" id="setupOrderOn" value="'+(reply.orderOn===false?'0':'1')+'">'+
-      '<input type="hidden" id="setupBookingOn" value="'+((reply.bookingOn===false||reply.scenario==='info')?'0':'1')+'">'+
-      '<input type="hidden" id="setupLinkOn" value="'+((reply.linkOn===false||(reply.linkOn==null&&reply.goodsOn===false))?'0':'1')+'">'+
-      '<label>Ответ клиенту</label><textarea id="setupAbout" maxlength="1500" placeholder="Своими словами. Чужой пример сюда не подставляется.">'+esc(reply.about||'')+'</textarea>'+
-      '<label>Первая фраза, уходит по кнопке «Начать»</label><textarea id="setupGreeting" maxlength="900">'+esc(reply.greeting||'')+'</textarea>'+
-      '<p class="note">Если ответ клиенту заполнен, в чате появляется кнопка «Что продаёте». «Доставка» и «Самовывоз» появляются, когда эти разделы включены.</p>'+
-      '<label>Контакты</label><textarea id="setupContacts" maxlength="500">'+esc(reply.contacts||'')+'</textarea>'+
-      '<label>Адрес</label><textarea id="setupAddress" maxlength="500">'+esc(reply.address||'')+'</textarea>'+
-      '<label>Как заказать</label><textarea id="setupOrder" maxlength="800">'+esc(reply.order||'')+'</textarea>'+
-      '<label>Оплата</label><textarea id="setupPayment" maxlength="500">'+esc(reply.payment||'')+'</textarea>'+
-      '<label class="check"><input id="setupPickupOn" type="checkbox"'+(reply.pickupOn?' checked':'')+'> Самовывоз</label>'+
-      '<textarea id="setupPickup" maxlength="500" placeholder="Откуда забрать">'+esc(reply.pickup||'')+'</textarea>'+
-      '<label>Ссылка Яндекс Карт</label><input id="setupPickupMap" maxlength="300" placeholder="https://yandex.ru/maps/..." value="'+esc(reply.pickupMap||'')+'">'+
-      '<label class="check"><input id="setupDeliveryOn" type="checkbox"'+(reply.deliveryOn?' checked':'')+'> Доставка</label>'+
-      '<textarea id="setupDelivery" maxlength="500" placeholder="Район и срок">'+esc(reply.delivery||'')+'</textarea>'+
-      '<label>Стоимость доставки</label><input id="setupDeliveryPrice" maxlength="200" placeholder="400 рублей по городу" value="'+esc(reply.deliveryPrice||'')+'">'+
-      '<label>Правила записи</label><textarea id="setupBooking" maxlength="800">'+esc(reply.booking||'')+'</textarea>'+
-      '<label>Рабочие дни</label><div>'+dayBoxes+'</div>'+
-      '<div class="row"><div><label>Начало</label><select id="setupStart">'+setupHours(plan.start == null ? 10 : plan.start, 0, 22)+'</select></div>'+
-      '<div><label>Конец</label><select id="setupEnd">'+setupHours(plan.end == null ? 19 : plan.end, 1, 23)+'</select></div></div>'+
-      '<div class="row"><div><label>Длина</label><select id="setupSlot"><option value="30"'+(Number(plan.slot)===30?' selected':'')+'>30 минут</option><option value="60"'+(Number(plan.slot)===30?'':' selected')+'>60 минут</option></select></div>'+
-      '<div><label>Горизонт</label><select id="setupHorizon"><option value="3"'+(horizon===3?' selected':'')+'>3 дня</option><option value="7"'+(horizon===7?' selected':'')+'>7 дней</option><option value="14"'+(horizon===14?' selected':'')+'>14 дней</option></select></div></div>'+
-      '<label>Места через запятую</label><input id="setupPlaces" maxlength="180" value="'+esc((plan.places||['На месте']).join(', '))+'">'+
-      '<label>Мест на день, пусто — без ограничений</label><input id="setupSeats" inputmode="numeric" maxlength="2" placeholder="Пусто — без ограничений" value="'+esc(Number(plan.seats) > 0 ? plan.seats : '')+'">'+
-      '<label class="check"><input id="setupHandoff" type="checkbox"'+(reply.handoff===false?'':' checked')+'> Кнопка «Администратор»</label>'+
-      '<label class="check"><input id="setupMulti" type="checkbox"'+(reply.multi===false?'':' checked')+'> Несколько услуг сразу: клиент отмечает больше одной, сумма складывается. Снимите, если нужна одна услуга.</label>'+
-      '<label>Кнопки. Основные стоят на главном экране. Дополнительная открывается только внутри основной</label>'+setupButtons(reply)+
-      '<div class="row" style="margin-top:12px"><button type="button" id="setupSave">Сохранить карточку</button></div>'
-    : '<p class="note">Сообщество ещё не подключено. Карточку можно заполнить после того, как человек вставит номер и ключ в своём кабинете.</p>';
-  box.innerHTML = '<div class="card sheet"><div class="head"><h3>'+esc(don.name)+'</h3><button type="button" class="ghost" id="setupClose">Закрыть</button></div>'+
-    '<p class="note">ВК '+esc(don.userId)+' · '+(don.active?'<span class="ok">помощник включён</span>':'<span class="bad">помощник выключен</span>')+'</p>'+
-    (request ? '<p class="note">Что настроить: '+esc(request.task || request.note || '')+'</p>'+
-      (request.phone ? '<p class="note">Телефон: '+esc(request.phone)+'</p>' : '')+
-      (request.address ? '<p class="note">Адрес: '+esc(request.address)+'</p>' : '')+
-      (request.map ? '<p class="note"><a href="'+esc(request.map)+'">Метка на карте</a></p>' : '')+
-      setupThread(request) : '')+
-    card+
-    (request
-      ? '<label>Ответ в приложение, в ту же заявку</label><textarea id="setupLetter" maxlength="500" placeholder="Материал на месте. Откройте «Кафедра» и проверьте."></textarea>'+
-        '<div class="row"><button type="button" id="setupWrite">Ответить в приложении</button>'+
-        '<button type="button" class="ghost" id="setupDone">Заявка выполнена</button></div>'
-      : '')+
-    '<p id="setupmsg" class="note"></p></div>';
-  box.style.display = 'block';
-  document.getElementById('setupClose').onclick = function(){ box.style.display = 'none'; };
-  const save = document.getElementById('setupSave');
-  if (save) save.onclick = reply.level === 1 ? saveShopDesk : saveSetup;
-  if (reply.level === 1) bindShopDesk();
-  else bindSetupButtons();
-  const write = document.getElementById('setupWrite');
-  if (write) write.onclick = writeSetup;
-  const done = document.getElementById('setupDone');
-  if (done) done.onclick = closeSetup;
-}
-function setupThread(request){
-  const rows = (request && request.messages) || [];
-  if (!rows.length) return '';
-  return rows.map(function(item){
-    const who = item.role === 'dev' ? 'Вы' : 'Дон';
-    return '<div class="note"><b>'+esc(who)+'</b><div>'+esc(item.text)+'</div></div>';
-  }).join('');
-}
-function setupServicesText(services){
-  if (!Array.isArray(services) || !services.length) return '';
-  if (typeof services[0] === 'string') return services.join(', ');
-  return JSON.stringify(services);
-}
-function setupProductsField(){
-  const raw = String((document.getElementById('setupProducts') || {}).value || '').trim();
-  if (raw.charAt(0) === '[') {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    } catch (error) {}
-  }
-  return [];
-}
-function setupServicesField(){
-  const raw = String((document.getElementById('setupServices') || {}).value || '').trim();
-  if (raw.charAt(0) === '[') {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    } catch (error) {}
-  }
-  return raw ? raw.split(',') : [];
-}
-function setupBody(){
-  const buttons = [];
-  document.querySelectorAll('#setupButtons > [data-setup-row]').forEach(function(row){
-    const item = setupReadRow(row);
-    if (item) buttons.push(item);
-  });
-  const days = [];
-  document.querySelectorAll('[data-setup-day]').forEach(function(box){ if (box.checked) days.push(Number(box.value)); });
-  const picked = document.querySelector('input[name="setupScenario"]:checked');
-  return {
-    userId: setupUserId,
-    scenario: picked && picked.value === 'info' ? 'info' : 'funnel',
-    about: (document.getElementById('setupAbout') || {}).value || '',
-    greeting: (document.getElementById('setupGreeting') || {}).value || '',
-    guide: (document.getElementById('setupGuide') || {}).value || '',
-    contacts: (document.getElementById('setupContacts') || {}).value || '',
-    address: (document.getElementById('setupAddress') || {}).value || '',
-    order: (document.getElementById('setupOrder') || {}).value || '',
-    payment: (document.getElementById('setupPayment') || {}).value || '',
-    pickup: (document.getElementById('setupPickup') || {}).value || '',
-    pickupMap: (document.getElementById('setupPickupMap') || {}).value || '',
-    delivery: (document.getElementById('setupDelivery') || {}).value || '',
-    deliveryPrice: (document.getElementById('setupDeliveryPrice') || {}).value || '',
-    pickupOn: !!(document.getElementById('setupPickupOn') || {}).checked,
-    deliveryOn: !!(document.getElementById('setupDeliveryOn') || {}).checked,
-    booking: (document.getElementById('setupBooking') || {}).value || '',
-    goodsOn: (document.getElementById('setupGoodsOn') || {}).value !== '0',
-    orderOn: (document.getElementById('setupOrderOn') || {}).value !== '0',
-    bookingOn: (document.getElementById('setupBookingOn') || {}).value !== '0',
-    linkOn: (document.getElementById('setupLinkOn') || {}).value !== '0',
-    trade: (document.getElementById('setupTrade') || {}).value || 'shop',
-    services: setupServicesField(),
-    products: setupProductsField(),
-    handoff: !!(document.getElementById('setupHandoff') || {}).checked,
-    multi: !!(document.getElementById('setupMulti') || {}).checked,
-    buttons: buttons,
-    schedule: {
-      days: days,
-      start: Number((document.getElementById('setupStart') || {}).value),
-      end: Number((document.getElementById('setupEnd') || {}).value),
-      slot: Number((document.getElementById('setupSlot') || {}).value),
-      horizon: Number((document.getElementById('setupHorizon') || {}).value),
-      places: String((document.getElementById('setupPlaces') || {}).value || '').split(','),
-      seats: (document.getElementById('setupSeats') || {}).value || ''
-    }
-  };
-}
-async function saveSetup(){
-  if (document.getElementById('shopCatalog')) return saveShopDesk();
-  const msg = document.getElementById('setupmsg');
-  if (msg) msg.textContent = 'Сохраняю карточку…';
-  const data = await api('/api/admin/vk/assistant/desk', { method:'POST', body: JSON.stringify(setupBody()) });
-  if (msg) msg.textContent = data.ok ? 'Карточка сохранена. Её видит только это сообщество.' : (data.error || 'Не сохранилось');
-  if (data.ok) loadAssist();
-}
-async function writeSetup(){
-  const msg = document.getElementById('setupmsg');
-  const text = (document.getElementById('setupLetter') || {}).value || '';
-  if (!String(text).trim()) { if (msg) msg.textContent = 'Напишите текст сообщения.'; return; }
-  const data = await api('/api/admin/vk/assistant/setup/message', { method:'POST', body: JSON.stringify({ userId: setupUserId, text: text }) });
-  if (msg) msg.textContent = data.ok ? 'Ответ в заявке, в приложении этого человека.' : (data.error || 'Сообщение не ушло');
-  if (data.ok) {
-    await loadAssist();
-    openSetup(setupUserId);
-  }
-}
-async function closeSetup(){
-  const msg = document.getElementById('setupmsg');
-  const data = await api('/api/admin/vk/assistant/setup/close', { method:'POST', body: JSON.stringify({ userId: setupUserId }) });
-  if (!data.ok) { if (msg) msg.textContent = data.error || 'Заявка не закрылась'; return; }
-  document.getElementById('setupDialog').style.display = 'none';
-  loadAssist();
-}
-const DONUT_KIND = { create:'подписка', prolong:'продление', cancel:'отписка', expire:'срок истёк' };
 function donutWhen(value){
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -4135,12 +3151,6 @@ document.addEventListener('click', function(event){
   const act = node.getAttribute('data-act');
   const id = adminCore.numId(node.getAttribute('data-id'));
   if (act === 'community') { if (id != null) enterCommunity(id); return; }
-  if (act === 'drop-clear') { if (id != null) clearDrop(id); return; }
-  if (act === 'assist-drop') { if (id != null) dropAssist(id); return; }
-  if (act === 'assist-wipe') { if (id != null) wipeAssist(id); return; }
-  if (act === 'assist-open') { if (id != null) openSetup(id); return; }
-  if (act === 'assist-toggle') { if (id != null) setAssist(id, node.getAttribute('data-on') === '1'); return; }
-  if (act === 'assist-course') { if (id != null) setCourse(id, node.getAttribute('data-on') === '1'); return; }
   if (act === 'rate-grant') { if (id != null) grantRate(id, node); return; }
   if (act === 'rate-hide') { if (id != null) hideRate(id, node.getAttribute('data-hide') === '1'); return; }
   if (act === 'rate-hide-input') {
