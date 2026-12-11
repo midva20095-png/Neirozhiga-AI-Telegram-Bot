@@ -17,7 +17,6 @@ const bridge = require('../core/bridge');
 const activity = require('../core/activity');
 const shop = require('../core/shop');
 const assistant = require('../core/assistant');
-const communityGoods = require('../core/community-goods');
 const promo = require('../core/promo');
 const maintenance = require('../core/maintenance');
 const saveWork = require('../public/save-work');
@@ -787,27 +786,8 @@ function startWebApp(options) {
         }
     });
 
-    const SHOP_UPDATE = 'Раздел «Моё сообщество» обновляется. Зайдите позже: настройки бота снова откроются здесь.';
-
     function communityClosed() {
         return catalog.getGeneral().community_closed === true;
-    }
-
-    function shopGate() {
-        const gate = catalog.getGeneral().shop_gate;
-        return gate === 'all' || gate === 'new' ? gate : '';
-    }
-
-    function shopHeld(hasCommunity) {
-        const gate = shopGate();
-        if (gate === 'all') return true;
-        return gate === 'new' && !hasCommunity;
-    }
-
-    function refuseCommunity(res) {
-        if (!communityClosed()) return false;
-        res.status(403).json({ ok: false, closed: true, error: 'Закрыто на разработку.' });
-        return true;
     }
 
     async function donorView(userId) {
@@ -963,273 +943,9 @@ function startWebApp(options) {
                     view = await assistant.cabinet(userId);
                 }
             }
-            if (view.active && view.community) {
-                await assistant.pushSaved(userId);
-                view = await assistant.cabinet(userId);
-                const problem = await assistant.loadListen(userId);
-                if (problem) view.community.error = problem;
-                view.clients = await assistant.loadClients(userId);
-                view.orders = await assistant.loadOrders(userId);
-                view.bookings = await assistant.loadBookings(userId);
-            }
             res.json(view);
         } catch (e) {
-            res.status(500).json({ error: 'Раздел сообщества не открылся.' });
-        }
-    });
-
-    app.post('/api/assistant/goods', async (req, res) => {
-        const cfg = assistant.assistantConfig();
-        const secret = String(req.headers['x-donut-secret'] || '');
-        if (!cfg.secret || secret !== cfg.secret) return res.status(401).json({ ok: false });
-        const groupId = Number(req.body && req.body.groupId);
-        try {
-            const rows = await db.listAssistantCommunities();
-            const known = rows.some(row => Number(row.group_id) === groupId);
-            if (!known) return res.status(404).json({ ok: false });
-            const goods = await communityGoods.communityGoods(groupId);
-            return res.json({ ok: true, goods });
-        } catch (error) {
-            return res.status(200).json({ ok: true, goods: '' });
-        }
-    });
-
-    app.post('/api/vk/assistant/community', requireUser, async (req, res) => {
-        try {
-            const userId = assistant.vkId(req.userId);
-            const known = userId ? await assistant.cabinet(userId) : null;
-            if (shopHeld(!!(known && known.community))) {
-                return res.status(403).json({ ok: false, closed: true, error: SHOP_UPDATE });
-            }
-            const body = req.body || {};
-            const checked = await vk.checkCommunityToken(body.token, body.groupId);
-            const saved = await assistant.connectCommunity(userId, checked.id, body.token, checked.name, undefined, body.shop === true, body.kind, checked.description);
-            res.json(saved);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Сообщество не подключилось.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.get('/api/vk/shop', requireUser, async (req, res) => {
-        try {
-            const userId = assistant.vkId(req.userId);
-            if (!userId) return res.json({ don: false, active: false, join: assistant.JOIN_URL, community: null });
-            const gate = await donorView(userId);
-            const view = gate.view || {};
-            const community = view.community;
-            if (shopHeld(!!community)) {
-                return res.json({
-                    closed: true,
-                    update: true,
-                    note: SHOP_UPDATE,
-                    check: gate.check,
-                    don: !!view.don,
-                    active: !!view.active,
-                    join: view.join || assistant.JOIN_URL,
-                    community: null
-                });
-            }
-            const reply = community && community.reply ? community.reply : {};
-            res.json({
-                check: gate.check,
-                don: !!view.don,
-                active: !!view.active,
-                join: view.join || assistant.JOIN_URL,
-                community: community ? {
-                    groupId: community.groupId,
-                    title: community.title || '',
-                    key: community.key || '',
-                    home: reply.home === true,
-                    level: reply.level === 1 ? 1 : 0,
-                    catalog: reply.shopCatalog === true,
-                    contactsOn: reply.shopContacts === true,
-                    order: reply.shopOrder === true,
-                    admin: reply.shopAdmin === true,
-                    comments: reply.shopComments === true,
-                    commentLinks: Array.isArray(reply.shopCommentLinks) ? reply.shopCommentLinks : [],
-                    delivery: reply.shopDelivery === true,
-                    pickup: reply.shopPickup === true,
-                    baker: reply.shopBaker === true,
-                    kind: reply.shopKind || '',
-                    board: reply.shopBoard === 'inline' ? 'inline' : 'fixed',
-                    sections: reply.shopSections === true,
-                    chatLinks: reply.shopChatLinks === true,
-                    hours: reply.shopHours === true,
-                    hourStart: Number.isInteger(reply.shopHourStart) ? reply.shopHourStart : 10,
-                    hourEnd: Number.isInteger(reply.shopHourEnd) ? reply.shopHourEnd : 19,
-                    hourDays: reply.shopHourDaysChosen === true && Array.isArray(reply.shopHourDays)
-                        ? reply.shopHourDays.map(Number).filter((day) => day >= 1 && day <= 7)
-                        : [1, 2, 3, 4, 5, 6, 7],
-                    hourDaysChosen: reply.shopHourDaysChosen === true,
-                    hourZone: Number.isInteger(reply.shopHourZone) ? reply.shopHourZone : 3,
-                    newsLink: typeof reply.shopNewsLink === 'string' ? reply.shopNewsLink : '',
-                    catalogLink: typeof reply.shopCatalogLink === 'string' ? reply.shopCatalogLink : '',
-                    catalogButtons: Array.isArray(reply.shopCatalogButtons) ? reply.shopCatalogButtons : [],
-                    geoOn: reply.shopGeoOn === true,
-                    geoMap: typeof reply.shopGeoMap === 'string' ? reply.shopGeoMap : '',
-                    geoLat: reply.shopGeoLat === '' || reply.shopGeoLat == null ? '' : reply.shopGeoLat,
-                    geoLong: reply.shopGeoLong === '' || reply.shopGeoLong == null ? '' : reply.shopGeoLong,
-                    contacts: reply.contacts || '',
-                    greeting: reply.greeting || '',
-                    names: reply.shopNames || {},
-                    texts: reply.shopTexts || {},
-                    goods: Array.isArray(reply.goods) ? reply.goods : []
-                } : null
-            });
-        } catch (e) {
-            res.status(500).json({ error: 'Раздел сообщества не открылся.' });
-        }
-    });
-
-    app.post('/api/vk/shop/place', requireUser, async (req, res) => {
-        try {
-            const userId = assistant.vkId(req.userId);
-            const known = userId ? await assistant.cabinet(userId) : null;
-            if (shopHeld(!!(known && known.community))) return res.status(403).json({ ok: false, error: SHOP_UPDATE });
-            if (!userId) return res.status(400).json({ ok: false, error: 'Раздел открыт из ВК.' });
-            const gate = await donorView(userId);
-            const community = gate.view && gate.view.community;
-            const reply = community && community.reply ? community.reply : {};
-            const placed = assistant.arrangeScan(req.body || {}, reply);
-            res.json({ ok: true, ...placed });
-        } catch (e) {
-            res.status(400).json({ ok: false, error: 'Отмеченное не разобралось.' });
-        }
-    });
-
-    app.post('/api/vk/shop/scan', requireUser, async (req, res) => {
-        try {
-            const userId = assistant.vkId(req.userId);
-            const known = userId ? await assistant.cabinet(userId) : null;
-            if (shopHeld(!!(known && known.community))) return res.status(403).json({ ok: false, error: SHOP_UPDATE });
-            const found = await assistant.scanShop(req.userId, req.body || {});
-            res.json(found);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Сканирование остановилось.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/shop/clients', requireUser, async (req, res) => {
-        try {
-            const people = await assistant.loadClients(req.userId);
-            res.json({ ok: true, ...people, muted: Array.isArray(people.muted) ? people.muted : [] });
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Клиенты не открылись.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/shop/mail', requireUser, async (req, res) => {
-        try {
-            const body = req.body || {};
-            const result = await assistant.shopMail(req.userId, body.text, body.links, body.offset);
-            res.json(result);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Рассылка не ушла.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/shop/block', requireUser, async (req, res) => {
-        try {
-            const body = req.body || {};
-            const result = await assistant.shopBlock(req.userId, body.peerId, body.drop === true);
-            res.json(result);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Список не сохранился.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/shop/stats', requireUser, async (req, res) => {
-        try {
-            const result = await assistant.shopStats(req.userId);
-            res.json(result);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Статистика не открылась.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/shop/audit', requireUser, async (req, res) => {
-        try {
-            const result = await assistant.shopAudit(req.userId);
-            res.json(result);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Аудит не собрался.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/shop', requireUser, async (req, res) => {
-        try {
-            const userId = assistant.vkId(req.userId);
-            const known = userId ? await assistant.cabinet(userId) : null;
-            if (shopHeld(!!(known && known.community))) return res.status(403).json({ ok: false, error: SHOP_UPDATE });
-            const saved = await assistant.saveShop(req.userId, req.body || {});
-            res.json(saved);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Настройки бота не сохранились.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/assistant/reply', requireUser, async (req, res) => {
-        try {
-            if (refuseCommunity(res)) return;
-            const saved = await assistant.saveDesk(req.userId, req.body || {});
-            res.json(saved);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Ответы не сохранились.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/assistant/broadcast', requireUser, async (req, res) => {
-        try {
-            if (refuseCommunity(res)) return;
-            const body = req.body || {};
-            const result = await assistant.sendBroadcast(req.userId, body.text, body.offset);
-            res.json(result);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Рассылка не ушла.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/assistant/setup', requireUser, async (req, res) => {
-        try {
-            if (refuseCommunity(res)) return;
-            await assistant.askSetup(req.userId, req.body || {});
-            res.json({ ok: true });
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Заявка не отправилась.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/assistant/setup/message', requireUser, async (req, res) => {
-        try {
-            if (refuseCommunity(res)) return;
-            await assistant.addSetupTalk(req.userId, req.body && req.body.text, 'don');
-            res.json({ ok: true });
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Сообщение не отправилось.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/vk/assistant/community/remove', requireUser, async (req, res) => {
-        try {
-            if (refuseCommunity(res)) return;
-            const userId = assistant.vkId(req.userId);
-            const result = await assistant.disconnectCommunity(userId, req.body && req.body.groupId);
-            if (!result.ok) return res.status(400).json(result);
-            res.json(result);
-        } catch (e) {
-            res.status(500).json({ ok: false, error: 'Сообщество не отключилось.' });
+            res.status(500).json({ error: 'Кафедра не открылась.' });
         }
     });
 
@@ -2163,7 +1879,6 @@ function startWebApp(options) {
         try {
             const pack = await assistant.adminList();
             pack.closed = communityClosed();
-            pack.shopGate = shopGate();
             res.json(pack);
         } catch (e) {
             res.status(500).json({ error: 'Помощник доната не открылся.' });
@@ -2175,18 +1890,6 @@ function startWebApp(options) {
             const closed = !!(req.body && req.body.closed);
             const general = await catalog.saveGeneral(db, { community_closed: closed });
             res.json({ ok: true, closed: general.community_closed === true });
-        } catch (e) {
-            res.status(500).json({ ok: false, error: 'Вход не переключился.' });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/shop-gate', requireAdmin, async (req, res) => {
-        try {
-            const raw = req.body && req.body.gate;
-            const gate = raw === 'all' || raw === 'new' ? raw : '';
-            const general = await catalog.saveGeneral(db, { shop_gate: gate });
-            const saved = general.shop_gate === 'all' || general.shop_gate === 'new' ? general.shop_gate : '';
-            res.json({ ok: true, gate: saved });
         } catch (e) {
             res.status(500).json({ ok: false, error: 'Вход не переключился.' });
         }
@@ -2225,96 +1928,6 @@ function startWebApp(options) {
             res.json({ ok: true });
         } catch (e) {
             res.status(500).json({ ok: false, error: 'Статус дона не изменился.' });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/demo/stop', requireAdmin, async (req, res) => {
-        try {
-            res.json(await assistant.stopDemo());
-        } catch (e) {
-            res.status(500).json({ ok: false, error: 'Демонстрация не отключилась.' });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/demo', requireAdmin, async (req, res) => {
-        try {
-            const body = req.body || {};
-            const checked = await vk.checkCommunityToken(body.token, body.groupId);
-            const saved = await assistant.installDemo(checked.id, body.token, checked.name || 'Демонстрация');
-            res.json(saved);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Демонстрация не подключилась.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/desk', requireAdmin, async (req, res) => {
-        try {
-            const body = req.body || {};
-            const saved = await assistant.saveDesk(body.userId, body);
-            res.json(saved);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Карточка не сохранилась.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/shop', requireAdmin, async (req, res) => {
-        try {
-            const body = req.body || {};
-            const saved = await assistant.saveShop(body.userId, body);
-            res.json(saved);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Настройки бота не сохранились.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.get('/api/admin/vk/assistant/ping', requireAdmin, async (req, res) => {
-        try {
-            res.json(await assistant.setupAlert());
-        } catch (e) {
-            res.status(500).json({ open: 0 });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/setup/message', requireAdmin, async (req, res) => {
-        try {
-            const body = req.body || {};
-            const saved = await assistant.addSetupTalk(body.userId, body.text, 'dev');
-            res.json(saved);
-        } catch (e) {
-            const message = e && e.public ? e.message : 'Сообщение не отправилось.';
-            res.status(400).json({ ok: false, error: message });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/setup/close', requireAdmin, async (req, res) => {
-        try {
-            const result = await assistant.finishSetup(req.body && req.body.userId);
-            res.json(result);
-        } catch (e) {
-            res.status(500).json({ ok: false, error: 'Заявка не закрылась.' });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/wipe', requireAdmin, async (req, res) => {
-        try {
-            const result = await assistant.wipeCommunity(req.body && req.body.groupId);
-            if (!result.ok) return res.status(400).json(result);
-            res.json(result);
-        } catch (e) {
-            res.status(500).json({ ok: false, error: 'Данные сообщества не удалились.' });
-        }
-    });
-
-    app.post('/api/admin/vk/assistant/drop', requireAdmin, async (req, res) => {
-        try {
-            const result = await assistant.adminDrop(req.body && req.body.groupId);
-            if (!result.ok) return res.status(400).json(result);
-            res.json(result);
-        } catch (e) {
-            res.status(500).json({ ok: false, error: 'Сообщество не отключилось.' });
         }
     });
 

@@ -28,12 +28,16 @@ const assistant = require('./core/assistant');
 let assistantReady = false;
 function restoreAssistant() {
     assistant.replayKnown().then(result => {
-        if (!result || !result.ok || assistantReady) return;
+        if (!result || !result.ok) {
+            assistantReady = false;
+            return;
+        }
+        if (assistantReady) return;
         assistantReady = true;
-        console.log(`Помощник доната восстановлен, команд: ${result.sent}`);
+        console.log(`Кафедра: доступ сверен, команд ${result.sent}. Клиентские сообщества остановлены: ${result.stopped}.`);
     }).catch(error => {
         assistantReady = false;
-        console.error('Помощник доната не восстановлен:', error && error.message ? error.message : 'ошибка');
+        console.error('Доступ кафедры не сверен:', error && error.message ? error.message : 'ошибка');
     });
 }
 setTimeout(restoreAssistant, 8000);

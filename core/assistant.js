@@ -363,48 +363,60 @@ async function cabinet(account) {
     };
 }
 
-function replayPlan(dons, communities) {
+const OUR_GROUPS = new Set([230706467, 214554778, 233239057]);
+
+function replayPlan(dons) {
     const calls = [];
     (Array.isArray(dons) ? dons : []).forEach(don => {
         const id = vkId(don && don.user_id);
         if (!id) return;
         calls.push({ path: '/access', body: { userId: id, active: !!(don && don.active), course: courseAllowed(don && don.active, don && don.course_hold === true) } });
-        if (!don.active) return;
-        (Array.isArray(communities) ? communities : []).forEach(item => {
-            if (!item || Number(item.owner_id) !== id || !String(item.token || '').trim()) return;
-            const reply = cleanReply(item.reply) || { greeting: '', about: '', guide: '', buttons: [] };
-            calls.push({
-                path: '/community',
-                body: {
-                    userId: id,
-                    groupId: Number(item.group_id),
-                    token: item.token,
-                    title: item.title || `Сообщество ${item.group_id}`,
-                    reply
-                }
-            });
-        });
     });
     return calls;
 }
 
+function retirePlan(rows) {
+    const calls = [];
+    (Array.isArray(rows) ? rows : []).forEach(row => {
+        const groupId = Number(row && row.group_id);
+        const userId = Number(row && row.owner_id);
+        if (!Number.isInteger(groupId) || groupId <= 0) return;
+        if (!Number.isInteger(userId) || userId <= 0) return;
+        if (OUR_GROUPS.has(groupId)) return;
+        calls.push({ path: '/community/remove', body: { userId, groupId } });
+    });
+    return calls;
+}
+
+async function retireCommunities(fetchImpl) {
+    let rows = [];
+    try {
+        rows = await db.listAssistantCommunities();
+    } catch (error) {
+        return { stopped: 0 };
+    }
+    const calls = retirePlan(rows);
+    let stopped = 0;
+    for (const call of calls) {
+        const result = await postAssistant(call.path, call.body, fetchImpl);
+        if (result && result.ok) stopped += 1;
+    }
+    return { stopped };
+}
+
 async function replayKnown(fetchImpl) {
     const cfg = assistantConfig();
-    if (!cfg.url || !cfg.secret) return { ok: false, sent: 0 };
-    await sweepCommunities(fetchImpl);
+    if (!cfg.url || !cfg.secret) return { ok: false, sent: 0, stopped: 0 };
+    const retired = await retireCommunities(fetchImpl);
     const dons = await db.listAssistantDons();
-    const communities = await db.listAssistantCommunities();
-    const calls = replayPlan(dons, communities);
+    const calls = replayPlan(dons);
     let sent = 0;
     for (const call of calls) {
         const result = await postAssistant(call.path, call.body, fetchImpl);
         if (!result.ok) continue;
         sent += 1;
-        if (call.path === '/community') {
-            await db.markAssistantCommunity(call.body.groupId, 'on', '');
-        }
     }
-    return { ok: true, sent };
+    return { ok: true, sent, stopped: retired.stopped };
 }
 
 async function tellAccess(userId, active, fetchImpl, course) {
@@ -431,17 +443,6 @@ async function applyEvent(kind, userId, name, fetchImpl, amount) {
     const paid = Number(amount);
     const row = await db.upsertAssistantDon(id, name || '', active, Number.isInteger(paid) && paid > 0 ? paid : 0);
     const sent = await tellAccess(id, !!(row && row.active), fetchImpl, courseAllowed(row && row.active, row && row.course_hold === true));
-    const communities = await db.listAssistantCommunities(id);
-    if (active) {
-        await db.clearAssistantPurge(id);
-        for (const item of communities) {
-            const pushed = item.token ? await tellCommunity(item, fetchImpl) : sent;
-            await db.markAssistantCommunity(item.group_id, pushed.ok ? 'on' : 'fail', pushed.error || '');
-        }
-    } else if (communities.length) {
-        await db.scheduleAssistantPurge(id, new Date(Date.now() + HOLD_MS));
-        await db.markAssistantOwner(id, sent.ok ? 'off' : 'fail', sent.error || '');
-    }
     return { changed: true, active, sent };
 }
 
@@ -1613,6 +1614,7 @@ module.exports = {
     assistantConfig,
     planLive,
     replayPlan,
+    retirePlan,
     replayKnown,
     postAssistant,
     readHealth,

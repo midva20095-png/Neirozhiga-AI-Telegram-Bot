@@ -264,22 +264,25 @@ test('фраза дона принимает ссылку и ответ и от�
     assert.equal(JSON.stringify(reply).includes('secret'), false);
 });
 
-test('после перезапуска помощника касса снова шлёт живых донов и их сообщества', () => {
+test('после перезапуска касса сверяет только доступ кафедры и не шлёт чужие сообщества', () => {
     const calls = assistant.replayPlan(
-        [{ user_id: 5, active: true }, { user_id: 6, active: false }],
-        [{ owner_id: 5, group_id: 50, token: 'community-token-value', title: '', reply: { greeting: 'Здравствуйте', about: 'Торты', guide: '', buttons: [] } }, { owner_id: 6, group_id: 60, token: 'other-token-value', title: 'Чужое' }]
+        [{ user_id: 5, active: true, course_hold: false }, { user_id: 6, active: false, course_hold: false }]
     );
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].path, '/access');
     assert.equal(calls[0].body.active, true);
     assert.equal(calls[0].body.course, true);
-    assert.equal(calls[2].body.course, false);
-    assert.equal(calls[1].path, '/community');
-    assert.equal(calls[1].body.groupId, 50);
-    assert.equal(calls[1].body.title, 'Сообщество 50');
-    assert.equal(calls[1].body.reply.about, 'Торты');
-    assert.equal(calls[1].body.reply.multi, true);
-    assert.equal(calls[2].body.active, false);
-    assert.equal(calls.some(call => call.body.groupId === 60), false);
+    assert.equal(calls[1].body.active, false);
+    assert.equal(calls[1].body.course, false);
+    assert.equal(calls.some(call => call.path === '/community' || call.body.token), false);
+    const stop = assistant.retirePlan([
+        { owner_id: 5, group_id: 50, token: 'community-token-value' },
+        { owner_id: 9, group_id: 214554778, token: 'our-token' },
+        { owner_id: 9, group_id: 230706467, token: 'our-token' },
+        { owner_id: 9, group_id: 233239057, token: 'our-token' }
+    ]);
+    assert.deepEqual(stop, [{ path: '/community/remove', body: { userId: 5, groupId: 50 } }]);
+    assert.equal(JSON.stringify(stop).includes('community-token-value'), false);
 });
 
 test('адрес помощника понимает хост без https и сам подставляет постоянного помощника', () => {
@@ -299,20 +302,19 @@ test('адрес помощника понимает хост без https и с
     }
 });
 
-test('админка профиля повторяет настройки бота из приложения', () => {
+test('админка кафедры остаётся, настройки чужого бота сняты', () => {
     const html = fs.readFileSync(path.join(__dirname, '../public/admin.html'), 'utf8');
     const server = fs.readFileSync(path.join(__dirname, '../ui_modules/webapp_server.js'), 'utf8');
+    const page = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
     const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
     assert.doesNotThrow(() => new Function(script));
-    assert.match(html, /Настройки бота/);
-    assert.match(html, /Сохранить настройки бота/);
-    assert.match(html, /shopDelivery/);
-    assert.match(html, /shopCommentChat/);
-    assert.match(html, /id="shopCatalogLink"/);
-    assert.match(html, /data-shop-door/);
-    assert.match(html, /До 4 кнопок внутри/);
-    assert.match(server, /\/api\/admin\/vk\/assistant\/shop/);
-    assert.match(server, /saveShop\(body\.userId, body\)/);
+    assert.match(html, /Кафедра/);
+    assert.match(server, /\/api\/admin\/vk\/course/);
+    assert.doesNotMatch(html, /Моё сообщество/);
+    assert.doesNotMatch(page, /Моё сообщество/);
+    assert.doesNotMatch(server, /\/api\/admin\/vk\/assistant\/shop/);
+    assert.doesNotMatch(server, /\/api\/vk\/assistant\/community/);
+    assert.doesNotMatch(server, /\/api\/vk\/shop'/);
 });
 
 test('простой бот хранит товары отдельно от карточки кафедры', () => {
@@ -401,41 +403,6 @@ test('простой бот хранит товары отдельно от ка
     const sheet = require('./simple-bot').parseSheet('Торт | 1500 | https://vk.com/market-9_1\nпусто', 9);
     assert.equal(sheet.goods.length, 1);
     assert.equal(sheet.skipped, 1);
-});
-
-test('чат и каталог в комментариях стоят в разных окнах', () => {
-    const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-    const chat = html.indexOf('id="mineCommentChat"');
-    const catalog = html.indexOf('id="mineCommentCatalog"');
-    assert.ok(chat > 0 && catalog > chat);
-    assert.equal(html.slice(chat, catalog).includes('class="brow"'), true);
-    assert.equal(html.includes('mineCommentLabel'), false);
-    assert.equal(html.includes('Ещё одна ссылка'), false);
-    assert.equal(html.includes('Надпись для покупателя'), false);
-    assert.equal(html.includes('id="wizKeyAdd"'), false);
-    assert.equal(html.includes('id="assistAdd"'), false);
-    assert.equal(html.includes('id="assistPlainAdd"'), false);
-    assert.equal(html.includes('mineNamecatalog'), false);
-    assert.equal(html.includes('Своя кнопка'), false);
-    assert.equal(html.includes('id="mineChatLinks"'), true);
-    assert.equal(html.includes("mineBox('mineHello', 2000"), true);
-    assert.equal(html.includes("mineBox('mineContacts', 2500"), true);
-    assert.equal(html.includes("mineBox('mineTextCatalog', 2000"), true);
-    assert.equal(html.includes('data-mine="buttons"'), false);
-    assert.equal(html.includes('function mineButtons'), false);
-    assert.equal(html.includes(" из "), true);
-    assert.equal(html.includes('id="mineMailLink"'), true);
-    assert.equal(html.includes('mineMailLink1'), false);
-    assert.equal(html.includes('mineMailLabel2'), false);
-    assert.equal(html.includes('id="mineGeoOn"'), true);
-    assert.equal(html.includes('id="mineGeoMap"'), true);
-    assert.equal(html.includes('id="mineCatalogLink"'), true);
-    assert.equal(html.includes('data-catalog-door'), true);
-    assert.equal(html.includes('mineDoorName'), true);
-    assert.equal(html.includes('data-mine="setup"'), true);
-    assert.equal(html.includes('До 4 кнопок внутри'), true);
-    assert.equal(html.includes('До 10 кнопок'), false);
-    assert.equal(html.includes('id="mineSections"'), false);
 });
 
 test('рассылка принимает одну ссылку без подписи', () => {

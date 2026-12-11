@@ -92,7 +92,7 @@ test('настройки сообщества открывают прежний 
     assert.match(menu, /Кнопки на странице сообщества/);
     const cab = api.viewCab();
     assert.match(cab, /Кафедра/);
-    assert.match(cab, /Моё сообщество/);
+    assert.doesNotMatch(cab, /Моё сообщество/);
     assert.match(cab, /Кнопки сообщества/);
     assert.match(cab, /Чат, шаблоны, рейтинг и магазин — внизу/);
 
