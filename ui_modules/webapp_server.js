@@ -538,6 +538,23 @@ function startWebApp(options) {
         if (req.method === 'OPTIONS') return res.sendStatus(204);
         next();
     });
+    if (process.env.ACADEMY_ENABLED === '1') {
+        app.use((req, res, next) => {
+            try {
+                const name = req.path || '';
+                if (name !== '/api/academy/content' && name !== '/api/academy/progress') return next();
+                const length = Number(req.headers['content-length'] || 0);
+                if (Number.isFinite(length) && length > 256 * 1024) {
+                    res.status(413).json({ error: 'progress_too_large' });
+                    req.resume();
+                    return;
+                }
+                return next();
+            } catch (error) {
+                return next();
+            }
+        });
+    }
     app.use(express.json({ limit: '12mb' }));
     app.use(express.urlencoded({ extended: true }));
 
@@ -2408,6 +2425,14 @@ function startWebApp(options) {
 
     const passwordWarning = auth.passwordStartupWarning();
     if (passwordWarning) db.note('sys', passwordWarning).catch(() => {});
+
+    if (process.env.ACADEMY_ENABLED === '1') {
+        try {
+            require('../core/academy').attach(app, { vk, axios, requireUser });
+        } catch (error) {
+            console.error('Кафедра не подключена');
+        }
+    }
 
     if (!options || options.listen !== false) {
         const PORT = process.env.PORT || 10000;

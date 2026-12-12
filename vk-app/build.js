@@ -210,6 +210,14 @@ const bridge = '<script src="https://cdn.jsdelivr.net/npm/@vkontakte/vk-bridge/d
 html = html.slice(0, at) + bridge + host + html.slice(at);
 if (html.includes('location.replace')) throw new Error('Приложение ВК не должно уходить с адреса ВК');
 
+const academyHost = fs.readFileSync(path.join(__dirname, '..', 'academy', 'host.js'), 'utf8');
+if (academyHost.includes('</script')) throw new Error('Закрывающий тег в скрипте Кафедры');
+const academyButton = '<button type="button" class="cabrow" data-ny-academy>Кафедра НЕЙРОЯГА AI</button>';
+const academyBoot = '<script>\n(function(){\n  if (typeof viewCab !== \'function\') return;\n  var plainCab = viewCab;\n  viewCab = function(){\n    var cabinet = plainCab();\n    if (cabinet.indexOf(\'data-ny-academy\') >= 0) return cabinet;\n    return cabinet + \'' + academyButton + '\';\n  };\n})();\n</script>\n<script>\n' + academyHost + '\n</script>\n';
+if (html.split('</body>').length !== 2) throw new Error('Не найдена точка скрипта Кафедры');
+html = html.replace('</body>', academyBoot + '</body>');
+if (!html.includes(academyButton)) throw new Error('В кабинете ВК нет кнопки Кафедры');
+
 fs.rmSync(buildDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(buildDir, 'widget'), { recursive: true });
 for (const name of ['chat', 'rate', 'shop']) {
