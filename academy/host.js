@@ -75,7 +75,7 @@ async function load(s) {
     }
     const boot = JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     s.frame.srcdoc = html.replace('<!--NY_ACADEMY_BOOT-->', function(){
-      return '<script>window.__academyBoot=' + boot + ';<\\/script>';
+      return '<script>window.__academyBoot=' + boot + ';<\/script>';
     });
     s.dirty = false;
     s.frame.hidden = false;

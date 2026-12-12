@@ -43,6 +43,108 @@ test('migration does not touch existing tables or reference users', () => {
   assert.equal(page.includes('data-ny-academy'), false);
 });
 
+test('boot script closes before the rest of the academy page', () => {
+  const host = fs.readFileSync(require('node:path').join(__dirname, '../academy/host.js'), 'utf8');
+  const marker = "return '<script>window.__academyBoot=' + boot + '";
+  const at = host.indexOf(marker);
+  assert.ok(at > 0);
+  const end = host.indexOf("';", at + marker.length);
+  const expr = host.slice(at + 'return '.length, end + 1);
+  const boot = JSON.stringify({ state: A.empty(), revision: 0 });
+  const snippet = new Function('boot', 'return ' + expr)(boot);
+  const page = snippet + '<main id="app"></main>';
+  const close = page.toLowerCase().indexOf('</script>');
+  assert.ok(close > 0);
+  assert.ok(page.indexOf('<main') > close);
+  assert.equal(snippet.includes('<\\/script>'), false);
+});
+
+test('ninth academy request is refused before the database', async () => {
+  const http = require('node:http');
+  const express = require('express');
+  let entered = 0;
+  let open;
+  const blocked = new Promise(resolve => { open = resolve; });
+  const pool = {
+    async query(q) {
+      if (String(q).includes('SELECT blocked')) {
+        entered += 1;
+        await blocked;
+        return { rows: [{ blocked: true }] };
+      }
+      return { rows: [] };
+    },
+    async connect() { throw new Error('save should not start'); }
+  };
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  A.mount(app, {
+    pool,
+    vk: memberMock().vk,
+    axios: memberMock().axios,
+    requireUser: (req, res, next) => { req.userId = '-7'; next(); }
+  });
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const body = JSON.stringify({ revision: 0, state: A.empty() });
+  async function post() {
+    const response = await fetch(`http://127.0.0.1:${port}/api/academy/progress`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) },
+      body
+    });
+    return response.status;
+  }
+  const pending = Promise.all(Array.from({ length: 9 }, post));
+  const started = Date.now();
+  while (entered < 8) {
+    if (Date.now() - started > 1000) break;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(entered, 8);
+  open();
+  const statuses = await pending;
+  assert.equal(statuses.filter(status => status === 503).length, 1);
+  assert.equal(statuses.filter(status => status === 403).length, 8);
+  server.close();
+});
+
+test('chunked academy body stops at 256 KB before the shared parser', async () => {
+  require('./test-secrets');
+  const http = require('node:http');
+  const { startWebApp } = require('../ui_modules/webapp_server');
+  const previous = process.env.ACADEMY_ENABLED;
+  process.env.ACADEMY_ENABLED = '1';
+  const app = startWebApp({ listen: false });
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  function send(path, chunks) {
+    return new Promise(resolve => {
+      const req = http.request({
+        host: '127.0.0.1', port, path, method: 'POST',
+        headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' }
+      }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      });
+      for (const chunk of chunks) req.write(chunk);
+      req.end();
+    });
+  }
+  const tooBig = await send('/api/academy/progress', [Buffer.alloc(200 * 1024, 0x61), Buffer.alloc(80 * 1024, 0x61)]);
+  const small = await send('/api/academy/progress', [Buffer.from('{"revision":0}')]);
+  const other = await send('/api/vk/session', [Buffer.from('{"launch":1}')]);
+  assert.equal(tooBig, 413);
+  assert.equal(small, 401);
+  assert.notEqual(other, 413);
+  server.close();
+  if (previous == null) delete process.env.ACADEMY_ENABLED;
+  else process.env.ACADEMY_ENABLED = previous;
+  await A.closePools();
+});
+
 test('disabled academy is absent from the running app and an enabled mount stays inside the web app', async () => {
   require('./test-secrets');
   const { startWebApp } = require('../ui_modules/webapp_server');
