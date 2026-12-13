@@ -22,19 +22,35 @@ function request(s, url, options) {
   const ctrl = new AbortController();
   s.controllers.push(ctrl);
   const timer = setTimeout(function(){ ctrl.abort(); }, 20000);
-  const next = Object.assign({}, options || {}, { headers: headers, signal: ctrl.signal });
-  return fetch(url, next).finally(function(){
+  let finished = false;
+  function finish() {
+    if (finished) return;
+    finished = true;
     clearTimeout(timer);
     const at = s.controllers.indexOf(ctrl);
     if (at >= 0) s.controllers.splice(at, 1);
-  }).then(async function(response){
+  }
+  function read(method, response) {
+    return Promise.resolve(response[method]()).then(function(value){ finish(); return value; }, function(error){ finish(); throw error; });
+  }
+  const next = Object.assign({}, options || {}, { headers: headers, signal: ctrl.signal });
+  return fetch(url, next).then(function(response){
     if (!response.ok) {
-      const data = await response.json().catch(function(){ return {}; });
-      const error = new Error(messages[data.error] || 'Не удалось выполнить запрос. Повторите попытку.');
-      error.conflict = response.status === 409;
-      throw error;
+      return read('json', response).catch(function(){ return {}; }).then(function(data){
+        finish();
+        const error = new Error(messages[data.error] || 'Не удалось выполнить запрос. Повторите попытку.');
+        error.conflict = response.status === 409;
+        throw error;
+      });
     }
+    const text = response.text.bind(response);
+    const json = response.json.bind(response);
+    response.text = function(){ return read('text', { text: text }); };
+    response.json = function(){ return read('json', { json: json }); };
     return response;
+  }, function(error){
+    finish();
+    throw error;
   });
 }
 function unlisten() {

@@ -22,7 +22,7 @@ test('completed lesson may be reviewed without losing XP',async()=>{const p=fake
 test('VK membership uses existing club and positive VK id; cached and coalesced',async()=>{const m=memberMock();let now=0;const member=A.createMembership(m.vk,m.axios,()=>now);assert.deepEqual(await Promise.all([member('-123'),member('-123')]),[true,true]);assert.equal(m.calls.length,1);assert.equal(m.calls[0].body.get('group_id'),'214554778');assert.equal(m.calls[0].body.get('user_id'),'123');assert.equal(m.calls[0].body.get('access_token'),'fake-club-key');assert.equal(m.calls[0].body.get('v'),'5.199');await member('-123');assert.equal(m.calls.length,1);now=60001;await member('-123');assert.equal(m.calls.length,2);});
 test('nonmember denied',async()=>{const m=memberMock(0);assert.equal(await A.createMembership(m.vk,m.axios)('-123'),false);});
 test('VK error or wrong token config is not membership',async()=>{const m=memberMock(2);await assert.rejects(A.createMembership(m.vk,m.axios)('-123'),/membership_unavailable/);await assert.rejects(A.createMembership({...m.vk,communityList:()=>[]},m.axios)('-123'),/membership_unavailable/);});
-function harness(pool,member=1){const routes=new Map(),m=memberMock(member),app={get(url,...f){routes.set('GET '+url,f);},post(url,...f){routes.set('POST '+url,f);}};const auth=(req,res,next)=>{if(!req.userId)return res.status(401).json({error:'auth_required'});next();};A.mount(app,{db:{pool},vk:m.vk,axios:m.axios,requireUser:auth});async function run(method,path,userId,body){let result;const r={code:200,headers:{},status(n){this.code=n;return this;},json(value){result={status:this.code,value,headers:this.headers};},set(k,v){this.headers[k]=v;return this;},type(){return this;},sendFile(p){this.json({bytes:fs.statSync(p).size,path:p});}};const f=routes.get(method+' '+path);let chain;const walk=i=>f[i]?.({userId,body},r,()=>{chain=walk(i+1);});await walk(0);while(chain){const next=chain;chain=null;await next;}return result;}return {run,m};}
+function harness(pool,member=1){const routes=new Map(),m=memberMock(member),app={get(url,...f){routes.set('GET '+url,f);},post(url,...f){routes.set('POST '+url,f);}};const auth=(req,res,next)=>{if(!req.userId)return res.status(401).json({error:'auth_required'});next();};A.mount(app,{db:{pool},vk:m.vk,axios:m.axios,requireUser:auth});async function run(method,route,userId,body){let result;const r={code:200,headers:{},status(n){this.code=n;return this;},json(value){result={status:this.code,value,headers:this.headers};},set(k,v){this.headers[k]=v;return this;},type(){return this;},sendFile(p){this.json({bytes:fs.statSync(p).size,path:p});}};const steps=routes.get(method+' '+route);const req={userId,body,path:route};let index=0;function dispatch(){const fn=steps[index++];if(!fn)return Promise.resolve();return new Promise((resolve,reject)=>{let continued=false,settled=false;const finish=()=>{if(!settled){settled=true;resolve();}};try{const out=fn(req,r,()=>{continued=true;Promise.resolve(dispatch()).then(finish,reject);});Promise.resolve(out).then(()=>{if(!continued)finish();},reject);}catch(error){reject(error);}});}await dispatch();return result;}return {run,m};}
 test('routes enforce auth, VK identity, subscriber, blocked and private content',async()=>{const p=fakePool();let h=harness(p);assert.equal((await h.run('GET','/api/academy/content',null)).status,401);assert.equal((await h.run('GET','/api/academy/content','123')).status,403);p.blocked.add('-4');assert.equal((await h.run('GET','/api/academy/content','-4')).status,403);assert.equal((await harness(p,0).run('GET','/api/academy/content','-1')).status,403);const ok=await h.run('GET','/api/academy/content','-1');assert.equal(ok.status,200);assert.equal(ok.headers['Cache-Control'],'no-store');assert.ok(ok.value.bytes>10e6);});
 test('routes use verified user, never body account and return revision conflict',async()=>{const h=harness(fakePool());assert.equal((await h.run('POST','/api/academy/progress','-1',{revision:0,state:complete(),user_id:'-2'})).status,400);assert.equal((await h.run('POST','/api/academy/progress','-1',{revision:0,state:complete()})).value.revision,1);assert.equal((await h.run('GET','/api/academy/progress','-2')).value.revision,0);assert.equal((await h.run('POST','/api/academy/progress','-1',{revision:0,state:A.empty()})).status,409);});
 
@@ -134,10 +134,16 @@ test('chunked academy body stops at 256 KB before the shared parser', async () =
     });
   }
   const tooBig = await send('/api/academy/progress', [Buffer.alloc(200 * 1024, 0x61), Buffer.alloc(80 * 1024, 0x61)]);
+  const slash = await send('/api/academy/progress/', [Buffer.alloc(200 * 1024, 0x61), Buffer.alloc(80 * 1024, 0x61)]);
+  const upper = await send('/API/Academy/Progress', [Buffer.alloc(200 * 1024, 0x61), Buffer.alloc(80 * 1024, 0x61)]);
   const small = await send('/api/academy/progress', [Buffer.from('{"revision":0}')]);
+  const slashSmall = await send('/api/academy/Progress/', [Buffer.from('{"revision":0}')]);
   const other = await send('/api/vk/session', [Buffer.from('{"launch":1}')]);
   assert.equal(tooBig, 413);
+  assert.equal(slash, 413);
+  assert.equal(upper, 413);
   assert.equal(small, 401);
+  assert.equal(slashSmall, 401);
   assert.notEqual(other, 413);
   server.close();
   if (previous == null) delete process.env.ACADEMY_ENABLED;
@@ -297,4 +303,139 @@ test('closing the academy aborts every in-flight request', async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(signals.every(signal => signal.aborted), true);
   assert.equal(root.removed, true);
+});
+
+test('closing the academy aborts a download after the headers arrived', async () => {
+  const vm = require('node:vm');
+  const host = fs.readFileSync(require('node:path').join(__dirname, '../academy/host.js'), 'utf8');
+  const signals = [];
+  let reads = 0;
+  const parts = {
+    '[data-academy-close]': { onclick: null, focus() {} },
+    '[role=status]': { textContent: '', after() {} },
+    '[data-academy-retry]': { hidden: true, onclick: null },
+    iframe: { hidden: true, srcdoc: '', contentWindow: {} }
+  };
+  const root = {
+    style: {}, removed: false, setAttribute() {}, append() {},
+    remove() { root.removed = true; },
+    querySelector(sel) { return parts[sel]; }
+  };
+  const listeners = {};
+  let created = 0;
+  const sandbox = {
+    AbortController, setTimeout, clearTimeout, Promise, JSON, Number, String, Object, Error, console,
+    fetch(url, opts) {
+      signals.push(opts.signal);
+      const wait = () => new Promise((resolve, reject) => {
+        reads += 1;
+        const fail = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        if (opts.signal.aborted) fail();
+        else opts.signal.addEventListener('abort', fail, { once: true });
+      });
+      return Promise.resolve({ ok: true, text: wait, json: wait });
+    },
+    authHeaders() { return { 'X-User-Token': 'tok' }; },
+    me: { user_id: -5, blocked: false },
+    isVk() { return true; },
+    document: {
+      body: { append() {} },
+      addEventListener(type, fn) { listeners[type] = fn; },
+      createElement() {
+        created += 1;
+        if (created === 1) return root;
+        return { style: {}, textContent: '', type: '', onclick: null, remove() {}, focus() {}, setAttribute() {} };
+      }
+    },
+    window: { __nyApi: 'http://127.0.0.1', addEventListener() {}, removeEventListener() {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(host, sandbox);
+  listeners.click({ preventDefault() {}, target: { closest() { return { focus() {} }; } } });
+  const started = Date.now();
+  while (reads < 1) {
+    if (Date.now() - started > 1000) break;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(reads, 1);
+  assert.equal(signals.every(signal => signal.aborted), false);
+  parts['[data-academy-close]'].onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(signals.length, 2);
+  assert.equal(signals.every(signal => signal.aborted), true);
+  assert.equal(root.removed, true);
+});
+
+test('academy limit starts before requireUser and frees a dropped client', async () => {
+  const http = require('node:http');
+  const express = require('express');
+  let checks = 0;
+  let releaseHold;
+  const hold = new Promise(resolve => { releaseHold = resolve; });
+  const pool = {
+    async query() { return { rows: [{ blocked: true }] }; },
+    async connect() { throw new Error('save should not start'); }
+  };
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  A.mount(app, {
+    pool,
+    vk: memberMock().vk,
+    axios: memberMock().axios,
+    async requireUser(req, res, next) {
+      checks += 1;
+      await hold;
+      if (req.destroyed || res.writableEnded) return;
+      req.userId = '-7';
+      next();
+    }
+  });
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const body = JSON.stringify({ revision: 0, state: A.empty() });
+  const sockets = [];
+  const statuses = [];
+  function post() {
+    return new Promise(resolve => {
+      const req = http.request({
+        host: '127.0.0.1', port, path: '/api/academy/progress', method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) }
+      }, res => {
+        res.resume();
+        res.on('end', () => { req.done = true; statuses.push(res.statusCode); resolve(res.statusCode); });
+      });
+      req.on('error', () => { req.done = true; resolve(0); });
+      req.end(body);
+      sockets.push(req);
+    });
+  }
+  try {
+    const first = Promise.all(Array.from({ length: 9 }, post));
+    const started = Date.now();
+    while (checks < 8 || !statuses.includes(503)) {
+      if (Date.now() - started > 1000) break;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(checks, 8);
+    assert.equal(statuses.includes(503), true);
+    sockets.find(socket => !socket.done).destroy();
+    let retry;
+    const retryStarted = Date.now();
+    while (checks < 9) {
+      if (Date.now() - retryStarted > 1000) break;
+      retry = post();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(checks, 9);
+    releaseHold();
+    await Promise.race([
+      Promise.allSettled([retry, first]),
+      new Promise(resolve => setTimeout(resolve, 1000))
+    ]);
+  } finally {
+    releaseHold();
+    if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+    server.close();
+  }
 });

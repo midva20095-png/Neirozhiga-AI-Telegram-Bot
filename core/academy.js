@@ -156,8 +156,7 @@ function mount(app, opts) {
   const member = createMembership(vk, axios);
   let contentOpen = 0;
   let busy = 0;
-  const gate = async (req, res, next) => {
-    res.set('Cache-Control', 'no-store');
+  const occupy = (req, res, next) => {
     const isContent = req.method === 'GET' && String(req.path || req.originalUrl || req.url || '').includes('/content');
     if (isContent && contentOpen >= 4) return res.status(503).json({ error: 'content_busy' });
     if (busy >= 8) return res.status(503).json({ error: 'academy_busy' });
@@ -175,6 +174,14 @@ function mount(app, opts) {
       res.once('finish', release);
       res.once('close', release);
     }
+    next();
+  };
+  const gate = async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (req.destroyed || res.writableEnded) {
+      if (res.academyRelease) res.academyRelease();
+      return;
+    }
     try {
       if (migrate) await ensureTable(pool);
       const id = String(req.userId || '');
@@ -184,7 +191,7 @@ function mount(app, opts) {
       if (!await member(id)) fail(403, 'subscription_required');
       next();
     } catch (error) {
-      release();
+      if (res.academyRelease) res.academyRelease();
       if (!res.headersSent) res.status(error.status || 503).json({ error: error.status ? error.message : 'academy_unavailable' });
     }
   };
@@ -194,14 +201,14 @@ function mount(app, opts) {
     catch (error) { if (!res.headersSent) res.status(error.status || 503).json({ error: error.status ? error.message : 'academy_unavailable' }); }
     finally { if (typeof res.once !== 'function' && res.academyRelease) res.academyRelease(); }
   };
-  app.get('/api/academy/content', requireUser, gate, handle(async (req, res) => {
+  app.get('/api/academy/content', occupy, requireUser, gate, handle(async (req, res) => {
     if (!fs.existsSync(contentPath)) fail(503, 'content_unavailable');
     res.set('X-Content-Type-Options', 'nosniff');
     res.type('text/plain; charset=utf-8');
     res.sendFile(contentPath, { cacheControl: false });
   }));
-  app.get('/api/academy/progress', requireUser, gate, handle(async (req, res) => res.json(await read(pool, String(req.userId)))));
-  app.post('/api/academy/progress', requireUser, gate, handle(async (req, res) => {
+  app.get('/api/academy/progress', occupy, requireUser, gate, handle(async (req, res) => res.json(await read(pool, String(req.userId)))));
+  app.post('/api/academy/progress', occupy, requireUser, gate, handle(async (req, res) => {
     if (!object(req.body) || Object.keys(req.body).some(k => !['revision', 'state'].includes(k))) fail(400, 'invalid_request');
     const r = await save(pool, String(req.userId), req.body.revision, req.body.state);
     if (r.conflict) return res.status(409).json(r);

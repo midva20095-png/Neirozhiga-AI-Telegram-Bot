@@ -540,7 +540,7 @@ function startWebApp(options) {
     });
     if (process.env.ACADEMY_ENABLED === '1') {
         app.use((req, res, next) => {
-            const name = req.path || '';
+            const name = String(req.path || '').replace(/\/+$/, '').toLowerCase();
             if (name !== '/api/academy/content' && name !== '/api/academy/progress') return next();
             const limit = 256 * 1024;
             const declared = req.headers['content-length'];
