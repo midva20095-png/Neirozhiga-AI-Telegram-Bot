@@ -220,9 +220,11 @@ function attach(app, deps) {
   try {
     pool = createPool();
     mount(app, { pool, vk: deps.vk, axios: deps.axios, requireUser: deps.requireUser, migrate: true });
+    return true;
   } catch (error) {
     console.error('Кафедра не подключена');
     if (pool) pool.end().catch(() => {});
+    return false;
   }
 }
 module.exports = { attach, mount, read, save, canonical, createMembership, empty, migrationSql, ensureTable, closePools, createPool };

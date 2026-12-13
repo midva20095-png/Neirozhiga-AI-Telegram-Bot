@@ -1,6 +1,17 @@
 (function(){
 'use strict';
 let current = null;
+function hasVkAccount() {
+  return isVk() && me && /^-[1-9]\d*$/.test(String(me.user_id)) && !!authHeaders()['X-User-Token'];
+}
+if (typeof viewCab === 'function') {
+  const plainCab = viewCab;
+  viewCab = function(){
+    const html = plainCab();
+    if (!hasVkAccount() || me.blocked || html.includes('data-ny-academy')) return html;
+    return html + '<button type="button" class="cabrow" data-ny-academy>Кафедра НЕЙРОЯГА AI</button>';
+  };
+}
 const messages = {
   subscription_required: 'Кафедра доступна подписчикам сообщества НейроЯга.',
   membership_unavailable: 'Не удалось проверить подписку. Повторите попытку.',
@@ -108,7 +119,7 @@ async function load(s) {
 }
 function open(button) {
   if (current) return;
-  if (!window.__nyApi || !isVk() || !(me && me.user_id)) return;
+  if (!hasVkAccount()) return;
   const root = document.createElement('div');
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Кафедра НЕЙРОЯГА AI');

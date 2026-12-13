@@ -589,6 +589,19 @@ function startWebApp(options) {
     app.use(express.urlencoded({ extended: true }));
 
     const publicPath = path.join(__dirname, '../public');
+    // /vk.html сохраняет подпись при переходе на /. Вариант ВК нужен до express.static.
+    let vkCabinet = null;
+    if (process.env.ACADEMY_ENABLED === '1') {
+        app.get(['/', '/index.html'], (req, res, next) => {
+            if (!vkCabinet) return next();
+            const q = req.query;
+            const account = typeof q.tk === 'string' && q.tk
+                ? auth.verifyUserToken(q.tk)
+                : typeof q.sign === 'string' && auth.verifyVkLaunch(req.originalUrl.split('?')[1]);
+            if (!account || Number(account) >= 0) return next();
+            res.set('Cache-Control', 'private, no-store').type('html').send(vkCabinet);
+        });
+    }
     app.use(express.static(publicPath, {
         setHeaders(res, filePath) {
             if (filePath.endsWith('.html') || filePath.endsWith(`${path.sep}admin-core.js`) || filePath.endsWith(`${path.sep}admin-desk.js`) || filePath.endsWith(`${path.sep}admin-desk.css`)) res.setHeader('Cache-Control', 'no-cache');
@@ -2458,7 +2471,10 @@ function startWebApp(options) {
 
     if (process.env.ACADEMY_ENABLED === '1') {
         try {
-            require('../core/academy').attach(app, { vk, axios, requireUser });
+            if (require('../core/academy').attach(app, { vk, axios, requireUser })) {
+                const html = require('node:fs').readFileSync(path.join(publicPath, 'index.html'), 'utf8');
+                vkCabinet = require('../academy/cabinet').withAcademy(html);
+            }
         } catch (error) {
             console.error('Кафедра не подключена');
         }
