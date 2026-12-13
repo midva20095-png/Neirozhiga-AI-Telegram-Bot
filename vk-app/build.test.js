@@ -56,4 +56,8 @@ test('приложение ВК остаётся на своём адресе и
     const parts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(item => item[1]);
     assert.ok(parts.length >= 3);
     parts.forEach(part => { new Function(part); });
+    assert.equal(source.includes('data-ny-academy'), false);
+    assert.equal(html.includes('data-ny-academy'), true);
+    assert.equal(html.includes('Кафедра НЕЙРОЯГА AI'), true);
+    assert.equal(html.includes('data-go="academy"'), false);
 });

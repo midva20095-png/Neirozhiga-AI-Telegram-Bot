@@ -538,6 +538,53 @@ function startWebApp(options) {
         if (req.method === 'OPTIONS') return res.sendStatus(204);
         next();
     });
+    if (process.env.ACADEMY_ENABLED === '1') {
+        app.use((req, res, next) => {
+            const name = String(req.path || '').replace(/\/+$/, '').toLowerCase();
+            if (name !== '/api/academy/content' && name !== '/api/academy/progress') return next();
+            const limit = 256 * 1024;
+            const declared = req.headers['content-length'];
+            if (declared != null && declared !== '' && Number(declared) > limit) {
+                res.status(413).json({ error: 'progress_too_large' });
+                req.resume();
+                return;
+            }
+            if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+            const chunks = [];
+            let size = 0;
+            let settled = false;
+            const stop = (status, code) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                req.removeListener('data', onData);
+                req.on('data', () => {});
+                req.resume();
+                if (!res.headersSent) res.status(status).json({ error: code });
+            };
+            const timer = setTimeout(() => stop(503, 'academy_unavailable'), 5000);
+            const onData = (chunk) => {
+                size += chunk.length;
+                if (size > limit) return stop(413, 'progress_too_large');
+                chunks.push(chunk);
+            };
+            req.on('data', onData);
+            req.on('end', () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try {
+                    const raw = Buffer.concat(chunks).toString('utf8');
+                    req.body = raw ? JSON.parse(raw) : {};
+                    req._body = true;
+                    next();
+                } catch (error) {
+                    if (!res.headersSent) res.status(400).json({ error: 'invalid_request' });
+                }
+            });
+            req.on('error', () => stop(400, 'invalid_request'));
+        });
+    }
     app.use(express.json({ limit: '12mb' }));
     app.use(express.urlencoded({ extended: true }));
 
@@ -2408,6 +2455,14 @@ function startWebApp(options) {
 
     const passwordWarning = auth.passwordStartupWarning();
     if (passwordWarning) db.note('sys', passwordWarning).catch(() => {});
+
+    if (process.env.ACADEMY_ENABLED === '1') {
+        try {
+            require('../core/academy').attach(app, { vk, axios, requireUser });
+        } catch (error) {
+            console.error('Кафедра не подключена');
+        }
+    }
 
     if (!options || options.listen !== false) {
         const PORT = process.env.PORT || 10000;
