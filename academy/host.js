@@ -20,10 +20,14 @@ function request(s, url, options) {
     throw new Error('Аккаунт изменился. Закройте и откройте Кафедру заново.');
   }
   const ctrl = new AbortController();
-  s.controller = ctrl;
+  s.controllers.push(ctrl);
   const timer = setTimeout(function(){ ctrl.abort(); }, 20000);
   const next = Object.assign({}, options || {}, { headers: headers, signal: ctrl.signal });
-  return fetch(url, next).finally(function(){ clearTimeout(timer); }).then(async function(response){
+  return fetch(url, next).finally(function(){
+    clearTimeout(timer);
+    const at = s.controllers.indexOf(ctrl);
+    if (at >= 0) s.controllers.splice(at, 1);
+  }).then(async function(response){
     if (!response.ok) {
       const data = await response.json().catch(function(){ return {}; });
       const error = new Error(messages[data.error] || 'Не удалось выполнить запрос. Повторите попытку.');
@@ -53,7 +57,7 @@ function close(s, force) {
     no.onclick = function(){ s.closeConfirm = false; yes.remove(); no.remove(); say(s, ''); };
     return;
   }
-  if (s.controller) s.controller.abort();
+  s.controllers.splice(0).forEach(function(ctrl){ ctrl.abort(); });
   current = null;
   unlisten();
   s.root.remove();
@@ -104,7 +108,7 @@ function open(button) {
     retry: root.querySelector('[data-academy-retry]'),
     dirty: false,
     loading: false,
-    controller: null
+    controllers: []
   };
   current = s;
   root.querySelector('[data-academy-close]').onclick = function(){ close(s); };

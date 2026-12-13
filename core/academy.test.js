@@ -167,3 +167,134 @@ test('disabled academy is absent from the running app and an enabled mount stays
   else process.env.ACADEMY_ENABLED = previous;
   await A.closePools();
 });
+
+test('ninth academy request does not reach PostgreSQL or VK', async () => {
+  const http = require('node:http');
+  const express = require('express');
+  let sql = 0;
+  let vk = 0;
+  let releaseVk;
+  const vkHold = new Promise(resolve => { releaseVk = resolve; });
+  const pool = {
+    async query() {
+      sql += 1;
+      return { rows: [{ blocked: false }] };
+    },
+    async connect() { throw new Error('save should not start'); }
+  };
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  A.mount(app, {
+    pool,
+    vk: memberMock().vk,
+    axios: { async post() { vk += 1; await vkHold; return { data: { response: 0 } }; } },
+    requireUser: (req, res, next) => { req.userId = req.headers['x-test-user']; next(); }
+  });
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const body = JSON.stringify({ revision: 0, state: A.empty() });
+  const finished = [];
+  try {
+    const pending = Promise.all(Array.from({ length: 9 }, (_, index) => fetch(`http://127.0.0.1:${port}/api/academy/progress`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(body)),
+        'x-test-user': String(-(index + 1))
+      },
+      body
+    }).then(response => { finished.push(response.status); return response.status; })));
+    const started = Date.now();
+    while (sql < 8 || vk < 8) {
+      if (Date.now() - started > 3000) break;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(sql, 8);
+    assert.equal(vk, 8);
+    assert.deepEqual(finished, [503]);
+    releaseVk();
+    const statuses = await pending;
+    assert.equal(statuses.filter(status => status === 503).length, 1);
+    assert.equal(statuses.filter(status => status === 403).length, 8);
+    assert.equal(vk, 8);
+  } finally {
+    releaseVk();
+    server.close();
+  }
+});
+
+test('closing the academy aborts every in-flight request', async () => {
+  const vm = require('node:vm');
+  const host = fs.readFileSync(require('node:path').join(__dirname, '../academy/host.js'), 'utf8');
+  const signals = [];
+  const parts = {
+    '[data-academy-close]': { onclick: null, focus() {} },
+    '[role=status]': { textContent: '', after() {} },
+    '[data-academy-retry]': { hidden: true, onclick: null },
+    iframe: { hidden: true, srcdoc: '', contentWindow: {} }
+  };
+  const root = {
+    style: {},
+    removed: false,
+    setAttribute() {},
+    append() {},
+    remove() { root.removed = true; },
+    querySelector(sel) { return parts[sel]; }
+  };
+  const listeners = {};
+  const windowListeners = {};
+  let created = 0;
+  const sandbox = {
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    Promise,
+    JSON,
+    Number,
+    String,
+    Object,
+    Error,
+    console,
+    fetch(url, opts) {
+      signals.push(opts.signal);
+      return new Promise((resolve, reject) => {
+        const fail = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        if (opts.signal.aborted) fail();
+        else opts.signal.addEventListener('abort', fail, { once: true });
+      });
+    },
+    authHeaders() { return { 'X-User-Token': 'tok' }; },
+    me: { user_id: -5, blocked: false },
+    isVk() { return true; },
+    document: {
+      body: { append() {} },
+      addEventListener(type, fn) { listeners[type] = fn; },
+      createElement() {
+        created += 1;
+        if (created === 1) return root;
+        return { style: {}, textContent: '', type: '', onclick: null, remove() {}, focus() {}, setAttribute() {} };
+      }
+    },
+    window: {
+      __nyApi: 'http://127.0.0.1',
+      addEventListener(type, fn) { windowListeners[type] = fn; },
+      removeEventListener(type) { delete windowListeners[type]; }
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(host, sandbox);
+  listeners.click({ preventDefault() {}, target: { closest() { return { focus() {} }; } } });
+  assert.equal(signals.length, 2);
+  assert.notEqual(signals[0], signals[1]);
+  windowListeners.message({
+    source: parts.iframe.contentWindow,
+    origin: 'null',
+    data: { type: 'ny-academy-save', id: 1, revision: 0, state: { done: {}, saved: {}, checks: {}, answers: {} } }
+  });
+  assert.equal(signals.length, 3);
+  parts['[data-academy-close]'].onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(signals.every(signal => signal.aborted), true);
+  assert.equal(root.removed, true);
+});
