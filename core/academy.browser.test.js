@@ -8,7 +8,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const chrome = ['/usr/local/bin/google-chrome', '/usr/bin/google-chrome'].find(item => fs.existsSync(item));
+const chrome = [process.env.CHROME_PATH, '/usr/local/bin/google-chrome', '/usr/bin/google-chrome'].find(item => item && fs.existsSync(item));
 
 function freePort() {
   return new Promise(resolve => {
@@ -99,6 +99,86 @@ function wsConnect(wsUrl) {
   });
 }
 
+// Runs inside the same CSP and sandbox as the VK cabinet. No service calls.
+function dashboardProbe() {
+  try {
+    const find = selector => document.querySelector(selector);
+    const click = selector => find(selector).click();
+    const eq = (v, expected, name) => {
+      if (v !== expected) throw Error(name + ' got ' + v + ' expected ' + expected);
+    };
+    const stress = { ...debtExample, income:100, drop:90, living:10, mortgage:0,
+      consumer:0, other:0, cards:0, newpay:0, rise:0 };
+    eq(debtMath(stress).stress, 0, 'cash balance');
+    eq(debtMath(stress).deficitCover, null, 'no phantom deficit');
+    eq(debtMath({...stress, income:0}).pdn, null, 'zero income');
+    eq(debtMath({...stress, rise:1, reserve:80}).deficitCover,80,'real deficit');
+    const savings = { principal:0.1, monthly:0.2, rate:0, months:12, inflation:0 };
+    eq(savingsMath(savings).interest,0,'zero rate');
+    eq(savingsMath({...savings,principal:100,monthly:10,months:2,rate:12}).balance,122.11,'month end');
+    eq(savingsMath({...savings,months:1.5}),null,'partial month');
+    eq(insuranceMath(0.1,0.2,5,0,'conditional',true).total,0.2,'decimal insurance');
+    eq(insuranceMath(100,10,200,100,'conditional',true).payout,0,'threshold equality');
+    eq(insuranceMath(100,10,60,20,'absolute',true).own,40,'deductible and limit');
+    eq(insuranceMath(100,10,500,0,'conditional',false).total,110,'excluded event');
+    const estimate = { hours:10, rate:25, margin:20, reserve:10, capacity:5, direct:5 };
+    eq(estimateMath(estimate).price,350,'quoted price');
+    eq(estimateMath({...estimate,capacity:1e-320}),null,'duration overflow');
+    eq(estimateMath({...estimate,margin:100}),null,'unreachable margin');
+    const price = {price:200,rate:20,other:100,target:50,discount:25};
+    eq(priceMath(price).discountedMargin,20,'discount');
+    eq(priceThreshold(price,50),187.5,'threshold');
+    eq(priceMath({...price,rate:100}),null,'commission');
+    const ads = {clicks:100,leads:20,paid:10,returns:2,price:100,variable:50,loss:25,budget:160,fixed:30};
+    eq(campaignMath(ads).net,160,'returns');
+    eq(campaignThreshold(ads),5,'orders round up');
+    eq(campaignMath({...ads,returns:11}),null,'invalid funnel');
+    eq(contrastMath('#ffffff','#000000'),21,'black and white');
+    eq(contrastMath('#777777','#ffffff')<4.5,true,'no rounding before comparison');
+    eq(contrastMath('invalid','#ffffff'),null,'invalid color');
+    eq(lab92Math('economy',{price:10,model:5,other:2,fixed:10,orders:6}).breakEven,4,'break even');
+    const queue = {rpm:60,tpm:90000,tokens:2000,reserve:80,incoming:80,minutes:5,initial:0};
+    eq(lab92Math('queue',queue).backlog,220,'queue');
+    const slo = {total:100,bad:1,target:99,extra:0,window:0,windowBad:0};
+    eq(lab92Math('slo',slo).met,true,'SLO at boundary');
+    eq(lab92Math('slo',{...slo,extra:1}).met,false,'SLO exceeded');
+    click('.nav [data-page=tools]');
+    const keys = Array.from(document.querySelectorAll('[data-tool]'), b => b.dataset.tool);
+    eq(keys.length,14,'number of tools');
+    eq(find('[data-calc]'),null,'no unwanted fields in directory');
+    for (const key of keys) {
+      click('[data-tool="'+key+'"]');
+      eq(find('[data-lab]').dataset.lab,key,'detail');
+      eq(lessons.some(l => l.id===find('[data-lesson]').dataset.lesson),true,'lesson '+key);
+      if (key==='profit') eq(find('#profit').textContent,rub(450),'profit');
+      if (key==='ads') {
+        eq(find('#cpa').textContent,'CPA '+rub(250),'CPA');
+        find('#leads').value='0';
+        find('#leads').dispatchEvent(new Event('input',{bubbles:true}));
+        eq(find('#cpa').textContent,'CPA —','no leads');
+      }
+      if (key==='grid') eq(find('[data-grid38-result]').textContent.includes('Колонок: 2'),true,'grid');
+      if (key==='form') {
+        click('[data-formlab-action=send]');
+        click('[data-formlab-action=send]');
+        eq(find('[data-formlab-count]').textContent,'1','no duplicate');
+      }
+      if (key==='estimate') renderEstimate();
+      eq(/NaN|Infinity|undefined/.test(find('.desk-lab').innerText),false,key);
+      click('[data-tools-back]');
+    }
+    click('.nav [data-page=catalog]');
+    click('[data-chunk="1"]');
+    const id = find('[data-lesson]').dataset.lesson;
+    click('[data-lesson]');
+    click('[data-return]');
+    eq(find('[data-lesson]').dataset.lesson,id,'return to page');
+    click('.nav [data-page=home]');
+    return 'ok';
+  } catch (e) { return e.message + ' ' + e.stack; }
+}
+
+
 test('full academy opens in Chromium from the cabinet srcdoc', { timeout: 60000, skip: chrome ? false : 'нет google-chrome' }, async () => {
   const host = fs.readFileSync(path.join(__dirname, '../academy/host.js'), 'utf8');
   const marker = "return '<script>window.__academyBoot=' + boot + '";
@@ -110,7 +190,7 @@ test('full academy opens in Chromium from the cabinet srcdoc', { timeout: 60000,
     .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   const snippet = new Function('boot', 'return ' + expr)(boot);
   assert.equal(snippet.endsWith('</script>'), true);
-  const html = fs.readFileSync(path.join(__dirname, '../academy/content.html'), 'utf8');
+  const html = (await require('../academy/page').build()).toString('utf8');
   const srcdoc = html.replace('<!--NY_ACADEMY_BOOT-->', snippet).replace('</body>', `<script>
 var nyApp = document.getElementById('app');
 var nyActive = document.querySelector('.nav button.active');
@@ -119,6 +199,7 @@ parent.postMessage({
   app: nyApp ? nyApp.innerText.slice(0, 160) : '',
   active: nyActive ? nyActive.textContent : '',
   sync: (document.getElementById('academy-sync') || {}).textContent || '',
+  probe: (${dashboardProbe.toString()})(),
   err: window.__nyErr || ''
 }, '*');
 </script></body>`).replace('<body>', `<body><script>
@@ -194,8 +275,9 @@ fetch('/academy').then(function (response) { return response.text(); }).then(fun
     }
     ws.socket.end();
     assert.ok(report, 'Полная Кафедра не прислала результат из srcdoc');
+    assert.equal(report.probe, 'ok');
     assert.equal(report.err, '');
-    assert.match(report.app, /ЗНАНИЯ/);
+    assert.match(report.app, /обучение|урок/iu);
     assert.equal(report.active, 'Главная');
     assert.match(report.sync, /Прогресс загружен с сервера/);
   } finally {
