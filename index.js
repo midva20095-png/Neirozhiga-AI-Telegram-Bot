@@ -12,14 +12,15 @@ try {
     console.error('⚠️ Ошибка запуска WebApp:', e.message);
 }
 
-try {
-    startBot(app); // 👈 Передаём сервер в бота
-} catch (e) {
-    console.error('⚠️ Ошибка запуска ядра бота:', e.message);
+// Do not start either polling loop against a partially initialized database.
+const { errorCode } = require('./core/database-start');
+function startCommunities() {
+    Promise.resolve().then(() => require('./core/vk').startVk()).catch(error => {
+        console.error('⚠️ ВК не запущен:', errorCode(error));
+    });
 }
 
-try {
-    require('./core/vk').startVk();
-} catch (e) {
-    console.error('⚠️ ВК не запущен:', e.message);
-}
+startBot(app, startCommunities).catch(error => {
+    console.error('❌ Ошибка запуска ядра бота:', errorCode(error));
+    process.exit(1);
+});

@@ -11,6 +11,8 @@ const pool = new Pool({
   connectionTimeoutMillis: 8000,
 });
 
+pool.on('error', require('./database-start').onIdleError);
+
 const SEED_TEMPLATES = [
   ['Портрет в неоне', 'image', 'Кинематографичный портрет, неоновый свет, фиолетовый и розовый, высокая детализация', 'nanobanana', 20],
   ['Обложка для поста', 'image', 'Яркая обложка для соцсети, крупный заголовок, стиль НейроЯга, тёмный фон, неон', 'nanobanana_pro', 50],
