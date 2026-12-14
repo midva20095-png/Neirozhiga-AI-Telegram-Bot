@@ -18,6 +18,8 @@ function build(model, job) {
     const choice = model.qualities.find(q => q.id === job.quality);
     const amount = choice ? catalog.quote(model, {quality:choice.id}) : null;
     const lines = [model.name + (choice ? ' · ' + choice.name + ' · ' + amount + ' кр.' : '')];
+    const photos = job.fileBuffers || job.photos || [];
+    if (photos.length) lines.push('Прикреплено фото · ' + photos.length);
     let step;
     if (!choice) {
         step = 'quality';
@@ -38,8 +40,6 @@ function build(model, job) {
         step = 'confirm';
         lines.push('Формат · ' + (job.aspect === 'auto' ? 'Авто' : job.aspect));
         if (job.background) lines.push('Фон · ' + names[job.background]);
-        const photos = job.fileBuffers || job.photos || [];
-        if (photos.length) lines.push('Прикреплено фото · ' + photos.length);
         lines.push('', job.prompt.length > 240 ? job.prompt.slice(0, 237) + '…' : job.prompt);
         rows.push([button('Создать · ' + amount + ' кр.', 'run')]);
     }

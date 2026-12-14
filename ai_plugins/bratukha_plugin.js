@@ -2,6 +2,7 @@ require('dotenv').config();
 const axios = require('axios');
 const { randomUUID } = require('node:crypto');
 const banana3 = require('../core/nano-banana-3');
+const photoInput = require('../core/photo-input');
 const { buildSiteInput, siteModes, collectResultUrls, mediaName, mediaType, assertVoiceText, voiceInput } = require('../core/bratukha_input');
 
 function providerFact(data) {
@@ -303,7 +304,11 @@ async function downloadUrl(url, pauseMs) {
 
 function takeBuffers(context) {
     const many = Array.isArray(context && context.fileBuffers) ? context.fileBuffers.filter(Boolean) : [];
-    if (many.length) return context.spec?.key === banana3.key ? many : many.slice(0, 6);
+    if (many.length) {
+        const issue = photoInput.problem(context.spec, many.length);
+        if (issue) throw Object.assign(new Error(issue), {code:'user'});
+        return many;
+    }
     return context && context.fileBuffer ? [context.fileBuffer] : [];
 }
 
@@ -318,11 +323,11 @@ async function runSite(context) {
     const imageUrls = [];
     if ((spec.image !== 'forbidden' && buffers.length) || context.audioBuffer) report(context.onStage, 'upload');
     if (spec.image !== 'forbidden' && buffers.length) {
-        const cap = (spec.kind === 'image' || context.exactPrompt) ? buffers.length : 1;
-        for (let i = 0; i < cap; i++) {
+        for (let i = 0; i < buffers.length; i++) {
             const mime = (context.mimeTypes && context.mimeTypes[i]) || context.mimeType || 'image/jpeg';
             const name = mediaName(buffers[i], mime, 'image');
-            imageUrls.push(await uploadBuffer(apiKey, buffers[i], mediaType(name) || mime, name));
+            imageUrls.push(await uploadBuffer(apiKey, buffers[i], mediaType(name) || mime,
+                buffers.length > 1 ? (i+1)+'-'+name : name));
         }
     }
     const imageUrl = imageUrls[0] || null;
@@ -355,6 +360,7 @@ async function runSite(context) {
                 tune: context.tune,
                 mode
             });
+            if (imageUrls.length) console.log('Братуха: фото в запросе ' + imageUrls.length + ', модель ' + spec.key);
             const modelName = built.input && built.input.model ? ' ' + built.input.model : '';
             console.log(`🚀 [Bratukha] ${built.tool}${modelName}${mode ? ' (' + mode + ')' : ''}`);
             operationId = await postOperation(apiKey, built, context.operationKey, context.onStage);
@@ -403,7 +409,7 @@ async function processRequest(context) {
 
     const voice = toolSlug === 'qwen3-tts' || toolSlug === 'qwen3-tts-flash';
     if (voice) assertVoiceText(prompt, toolSlug);
-    const inputData = {};
+    let inputData = {};
     if (voice) {
         Object.assign(inputData, voiceInput(toolSlug, prompt, context.tune));
         inputData.prompt = inputData.text;
@@ -438,12 +444,15 @@ async function processRequest(context) {
                 apiKey,
                 allBuffers[i],
                 mediaType(name) || mimeType || 'image/jpeg',
-                name
+                allBuffers.length > 1 ? (i+1)+'-'+name : name
             );
             uploadedUrls.push(url);
         }
 
-        if (uploadedUrls.length > 0) {
+        if (toolSlug === 'seedance-1-5-pro' && uploadedUrls.length === 2) {
+            inputData = {prompt, input_urls:uploadedUrls, resolution:'720p', duration:'4', generate_audio:false,
+                aspect_ratio:aspectRatio && aspectRatio !== 'auto' ? aspectRatio : '16:9'};
+        } else if (uploadedUrls.length > 0) {
             inputData.image = uploadedUrls[0];
             inputData.image_url = uploadedUrls[0];
             inputData.images = uploadedUrls;

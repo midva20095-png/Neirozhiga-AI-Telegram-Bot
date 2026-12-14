@@ -271,3 +271,94 @@ for (const mode of ['doc','reject','uncertain']) {
         }
     });
 }
+
+async function waitDelivery(f) {
+    for (let i=0; !f.edits.length && i<100; i++) await new Promise(resolve=>setTimeout(resolve,10));
+    assert.ok(f.edits.length);
+}
+
+function photoClock(t) {
+    const real = global.setTimeout;
+    let next;
+    t.mock.method(global, 'setTimeout', (fn, ms, ...args) => {
+        if (ms !== 1600) return real(fn, ms, ...args);
+        next = fn;
+        return {};
+    });
+    return () => next();
+}
+
+test('ВК · две разные картинки одного размера и заголовка доходят до запуска в исходном порядке', async t => {
+    const f = fixture(t, 1101, {image:await sampleImage(),workId:9});
+    const flush = photoClock(t);
+    const a = Buffer.alloc(100,1), b = Buffer.from(a);
+    b[98] = 2;
+    const urls = ['https://cdn.example/1.jpg','https://cdn.example/2.png'];
+    t.mock.method(axios,'get',async url => ({data:url === urls[0] ? a : b}));
+    await f.say({m:key});
+    await vk.reply('test',1101,-1101,'Нарисуй вместе',null,'123',urls);
+    await flush();
+    assert.match(f.last().message,/Прикреплено фото · 2/);
+    await f.pick('cheap_1k');
+    await f.pick('auto');
+    assert.match(f.last().message,/Прикреплено фото · 2/);
+    await f.pick('run');
+    await waitDelivery(f);
+    assert.equal(f.runs.length,1);
+    assert.deepEqual(f.runs[0].fileBuffers,[a,b]);
+});
+
+test('ВК · второй снимок в открытом выборе пересобирает подтверждение, старое отменяется',async t => {
+    const f = fixture(t,1102,{image:await sampleImage(),workId:10});
+    const flush = photoClock(t);
+    t.mock.method(axios,'get',async url=>({data:Buffer.alloc(120,Number(url.at(-1)))}));
+    await f.say({m:key});
+    await vk.reply('test',1102,-1102,'Первый кадр',null,'123',['https://cdn.example/1']);
+    await flush();
+    await f.pick('cheap_2k');
+    await f.pick('auto');
+    const old = f.menu().find(x=>x.value==='run');
+    await vk.reply('test',1102,-1102,'',null,'123',['https://cdn.example/2']);
+    await f.say(old);
+    await flush();
+    assert.match(f.last().message,/Прикреплено фото · 2/);
+    await f.say(old);
+    assert.equal(f.runs.length,0);
+    await f.pick('run');
+    await waitDelivery(f);
+    assert.deepEqual(f.runs[0].fileBuffers.map(b=>b[0]),[1,2]);
+});
+
+test('ВК · нет запуска с частью набора при ошибке загрузки или при превышении лимита', async t => {
+    const f = fixture(t,1103);
+    const flush = photoClock(t);
+    const get = t.mock.method(axios,'get',async url => {
+        if (url.endsWith('2')) throw new Error('download rejected');
+        return {data:Buffer.alloc(100,2)};
+    });
+    await f.say({m:key});
+    await vk.reply('test',1103,-1103,'Совместить фото',null,'123',['https://cdn.example/1','https://cdn.example/2']);
+    await flush();
+    assert.match(f.last().message,/1 из 2/);
+    assert.equal(get.mock.callCount(),3);
+    await f.say(null,'Совместить фото');
+    assert.match(f.last().message,/заново/);
+    await vk.reply('test',1103,-1103,'Фотографии',null,'123',Array(15).fill('https://cdn.example/3'));
+    await flush();
+    assert.match(f.last().message,/не больше 14/);
+    assert.equal(f.prepare.mock.callCount(),0);
+    assert.equal(f.runs.length,0);
+});
+
+test('ВК · неполное событие с id=0 восстанавливается по номеру сообщения в диалоге',async t=>{
+    const first = {type:'photo',photo:{sizes:[{url:'https://cdn.example/one.jpg',width:100,height:80}]}};
+    const second = {type:'doc',doc:{ext:'png',url:'https://cdn.example/two.png'}};
+    const msg = {from_id:1104,peer_id:1104,id:0,conversation_message_id:52,attachments:[first]};
+    const incoming = vk.readIncoming({type:'message_new',object:{message:msg}});
+    const post = t.mock.method(axios,'post',async()=>({data:{response:{items:[{...msg,attachments:[first,second]}]}}}));
+    assert.deepEqual(await vk.completePhotos('test',incoming),['https://cdn.example/one.jpg','https://cdn.example/two.png']);
+    assert.match(post.mock.calls[0].arguments[0],/getByConversationMessageId$/);
+    const body = new URLSearchParams(post.mock.calls[0].arguments[1]);
+    assert.equal(body.get('peer_id'),'1104');
+    assert.equal(body.get('conversation_message_ids'),'52');
+});

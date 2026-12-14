@@ -4,6 +4,7 @@ const catalog = require('./catalog');
 const siteInput = require('./bratukha_input');
 const banana3 = require('./nano-banana-3');
 const works = require('./works');
+const photoInput = require('./photo-input');
 
 let googlePlugin = null;
 try { googlePlugin = require('../ai_plugins/google_gemini_plugin'); } catch (e) {}
@@ -116,6 +117,15 @@ async function prepare({ userId, modelKey, hasImage, hasText, charge, strict, du
 async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt, tune, onStage }) {
     const id = String(userId);
     if (busy.has(id)) throw new GenError('Дождитесь завершения предыдущей генерации', 'busy');
+    const files = fileBuffers?.length ? fileBuffers : (fileBuffer ? [fileBuffer] : []);
+    const invalid = photoInput.problem(model, files.length);
+    if (invalid) throw new GenError(invalid, 'user');
+    const present = files.filter(b => Buffer.isBuffer(b) && b.length).length;
+    if (present !== files.length) throw new GenError(photoInput.missing(present, files.length), 'user');
+    if (files.length === 1) fileBuffer = files[0];
+    if (files.length > 1 && !mimeTypes) {
+        mimeTypes = files.map(b => works.sniffMime('image', b) || mimeType || 'image/jpeg');
+    }
     busy.add(id);
     let consumed = false;
     try {
@@ -262,7 +272,7 @@ async function generateForWeb({ userId, prompt, modelKey, fileBuffer, fileBuffer
     });
     const out = await run({
         userId, prompt, model, plugin,
-        fileBuffer: many ? null : fileBuffer,
+        fileBuffer: many ? null : (fileBuffers?.[0] || fileBuffer),
         fileBuffers: many ? fileBuffers : undefined,
         mimeType, mimeTypes, aspectRatio, duration, quality,
         audioBuffer, audioMime, audioSeconds,

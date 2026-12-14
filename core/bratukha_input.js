@@ -98,7 +98,8 @@ function mediaType(name) {
 function buildSiteInput(spec, opts) {
     const o = opts || {};
     const tool = spec.tool || spec.key;
-    const imageUrl = o.imageUrl || null;
+    const urls = o.imageUrls?.length ? o.imageUrls : (o.imageUrl ? [o.imageUrl] : []);
+    const imageUrl = urls[0] || null;
     const aspect = o.aspect && o.aspect !== 'auto' ? o.aspect : '';
     const duration = o.duration || (spec.durations && spec.durations[0]) || null;
     const quality = o.quality || spec.quality || null;
@@ -124,7 +125,6 @@ function buildSiteInput(spec, opts) {
     }
 
     if (kind === 'image') {
-        const urls = Array.isArray(o.imageUrls) && o.imageUrls.length ? o.imageUrls : (imageUrl ? [imageUrl] : []);
         if (tool === banana3.key) return banana3.build({...o, quality, imageUrls: urls});
         const text = o.exact ? String(o.prompt || '').trim() : imagePrompt(o.prompt, urls.length);
         let input;
@@ -151,6 +151,14 @@ function buildSiteInput(spec, opts) {
 
     const full = videoPrompt(o.prompt, !!imageUrl, aspect || '16:9');
     const asp = aspect || '16:9';
+    if (urls.length === 2 && tool === 'seedance-1-0') {
+        return {tool, input:{seedance_generation_type:'image', model:'bytedance/v1-lite-image-to-video',
+            prompt:full, image_url:imageUrl, end_image_url:urls[1], resolution:'720p', duration:'5', camera_fixed:false}};
+    }
+    if (urls.length === 2 && tool === 'pruna-ai-p-video-2-pro') {
+        return {tool, input:{generation_type:'image', prompt:full, image:imageUrl, use_last_image:true,
+            last_image:urls[1], duration:Number(duration || 5), resolution:'768p', mode:'cost'}};
+    }
     if (tool === 'wan-3-0' || tool === 'wan-3-0-video-prime') {
         const prime = tool === 'wan-3-0-video-prime';
         const tkey = prime ? 'wan_3_0_prime_generation_type' : 'wan_3_0_generation_type';
@@ -158,6 +166,7 @@ function buildSiteInput(spec, opts) {
         input[prime ? 'aspect_ratio' : 'size'] = imageUrl ? 'adaptive' : asp;
         if (imageUrl) Object.assign(input, { [tkey]: 'first_frame', frame_prompt: full.slice(0, 20000), first_frame_url: imageUrl });
         else Object.assign(input, { [tkey]: 'text', text_prompt: full.slice(0, 20000) });
+        if (prime && urls.length === 2) Object.assign(input, {[tkey]:'frames',last_frame_url:urls[1]});
         return { tool, input };
     }
     if (tool === 'seedance-2-5') {
@@ -188,6 +197,7 @@ function buildSiteInput(spec, opts) {
         };
         if (imageUrl) input.image_url = imageUrl;
         else input.aspect_ratio = asp;
+        if (km === 'kling/v2-1-pro' && urls.length === 2) input.tail_image_url = urls[1];
         return { tool, input };
     }
     if (tool === 'veo-3-1') {
@@ -219,7 +229,9 @@ function buildSiteInput(spec, opts) {
             resolution: spec.resolution,
             duration_seconds_mode: String(duration || 5)
         };
-        if (imageUrl) input.image_url = imageUrl;
+        if (urls.length > 1) Object.assign(input, {pika_generation_type:'scenes', scenes_image_urls:urls,
+            ingredients_mode:'precise', aspect_ratio:asp});
+        else if (imageUrl) input.image_url = imageUrl;
         else input.aspect_ratio = asp;
         return { tool, input };
     }
@@ -230,7 +242,7 @@ function buildSiteInput(spec, opts) {
             duration: Number(duration || 6),
             resolution: spec.resolution || '480p'
         };
-        if (imageUrl) input.image_urls = [imageUrl];
+        if (imageUrl) input.image_urls = urls;
         else input.aspect_ratio = aspect || '16:9';
         return { tool, input };
     }
