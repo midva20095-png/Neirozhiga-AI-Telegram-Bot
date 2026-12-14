@@ -1,5 +1,6 @@
 // Сборка запроса в Братуху. Поля те же, что на сайте, чтобы модели и режимы совпадали.
 
+const banana3 = require('./nano-banana-3');
 const TEXT_WORDS = /надпис|текст|написа|подпис|титр|слоган|логотип/i;
 const VOICE_WORDS = /говор|скаж|произн|озвуч|голос|поёт|поет|песн|диалог|реплик|кричит|шепч/i;
 const QUOTE_RE = /[«"“„']([^«»"“”„']{1,120})[»"”']/g;
@@ -124,6 +125,7 @@ function buildSiteInput(spec, opts) {
 
     if (kind === 'image') {
         const urls = Array.isArray(o.imageUrls) && o.imageUrls.length ? o.imageUrls : (imageUrl ? [imageUrl] : []);
+        if (tool === banana3.key) return banana3.build({...o, quality, imageUrls: urls});
         const text = o.exact ? String(o.prompt || '').trim() : imagePrompt(o.prompt, urls.length);
         let input;
         if (tool === 'nano-banana') input = { mode: quality || 'normal', prompt: text.slice(0, 20000), image_size: aspect || 'auto' };
@@ -449,6 +451,7 @@ function assertQwenTune(key, tune) {
 }
 
 function assertTune(modelKey, quality, tune, prompt) {
+    if (modelKey === banana3.key) return banana3.settings(quality, tune);
     if (modelKey === 'suno') return assertSunoTune(quality, tune, prompt);
     if (modelKey === 'qwen3-tts' || modelKey === 'qwen3-tts-flash') return assertQwenTune(modelKey, tune);
     if (Object.keys(readTune(tune)).length) userTuneError('У этой модели нет дополнительных параметров.');
