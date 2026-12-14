@@ -172,7 +172,7 @@ const TG_STUB = `(function(){
 })();`;
 
 async function openPage(browser, opts) {
-    const context = await browser.newContext({
+    const context = opts.context || await browser.newContext({
         viewport: { width: 390, height: opts.height || 844 },
         deviceScaleFactor: opts.scale || 1,
         hasTouch: true,
