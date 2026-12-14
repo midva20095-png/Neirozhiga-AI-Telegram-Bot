@@ -19,7 +19,7 @@ const donut = require('./vk-donut');
 const lesson = require('./vk-lesson');
 const share = require('./share');
 const maintenance = require('./maintenance');
-const videoWait = require('./video-wait');
+const chatProgress = require('./chat-progress');
 const payAttempt = require('./pay-attempt');
 const works = require('./works');
 let gigaPlugin = null;
@@ -2257,55 +2257,23 @@ async function completePhotos(token, incoming) {
     return urls.slice(0, 6);
 }
 
-function watchVideo(token, peerId, messageId, keyboard, spec) {
+function watchProgress(token, peerId, messageId, keyboard, progress) {
     const id = Number(messageId);
-    const stop = () => {};
-    if (!id) return stop;
-    const started = Date.now();
-    const pace = spec ? require('./gen-jobs') : null;
-    function line(elapsed) {
-        if (!pace) return videoWait.line(elapsed);
-        return pace.chatProgressLine({
-            kind: spec.kind,
-            voice: !!spec.voice,
-            modelName: spec.modelName,
-            expectedMs: spec.expectedMs,
-            elapsedMs: elapsed
-        });
-    }
-    let shown = line(0);
-    let cmid = 0;
-    let stopped = false;
-    async function edit(message) {
-        try {
-            if (!cmid) {
-                const found = await call(token, 'messages.getById', { message_ids: String(id) });
-                const item = found && Array.isArray(found.items) ? found.items[0] : null;
-                cmid = Number(item && (item.conversation_message_id || item.cmid)) || 0;
-            }
-            if (!cmid || !message) return;
-            await call(token, 'messages.edit', {
-                peer_id: String(peerId),
-                cmid: String(cmid),
-                message,
-                keyboard
-            });
-        } catch (error) {}
-    }
-    const timer = setInterval(async () => {
-        if (stopped) return;
-        const next = line(Date.now() - started);
-        if (next === shown) return;
-        shown = next;
-        await edit(next);
-    }, 8000);
-    const finish = async (message) => {
-        stopped = true;
-        clearInterval(timer);
-        if (message) await edit(message);
-    };
-    finish.finish = finish;
-    return finish;
+    if (!id || !progress) return;
+    let cmid;
+    progress.watch(async (message, final) => {
+        if (cmid == null) {
+            const found = await call(token, 'messages.getById', { message_ids: String(id) }, 3000);
+            const item = found?.items?.[0];
+            cmid = Number(item?.conversation_message_id || item?.cmid) || 0;
+        }
+        await call(token, 'messages.edit', {
+            peer_id: String(peerId),
+            ...(cmid ? { cmid: String(cmid) } : { message_id: String(id) }),
+            message,
+            ...(final ? {} : { keyboard })
+        }, 4000);
+    });
 }
 
 const WORKS_PLACE = '\u201e\u041c\u043e\u0438 \u0440\u0430\u0431\u043e\u0442\u044b\u201c';
@@ -2501,7 +2469,7 @@ async function runJob(token, peerId, account, job) {
         return;
     }
     runningJob.add(key);
-    let stopVideo = () => {};
+    let progress;
     try {
         const picked = catalog.getModel(job.modelKey, { audience: 'vk' });
         const photos = picked && picked.image === 'forbidden' ? [] : (Array.isArray(job.photos) ? job.photos.filter(Boolean) : []);
@@ -2518,25 +2486,13 @@ async function runJob(token, peerId, account, job) {
         if (job.modelKey === banana3.key && prepared.price !== job.confirmedPrice) {
             return sendText(token, peerId, 'Цена изменилась. Отправьте запрос заново, чтобы проверить новую цену. Кредиты не списаны.');
         }
-        const video = videoWait.isVideo(prepared.model);
-        const audio = prepared.model.kind === 'audio';
-        const pace = require('./gen-jobs');
-        const long = pace.isLongModel(prepared.model) || pace.isLongModel({ key: job.modelKey, kind: prepared.model.kind });
-        const progressSpec = long ? {
-            kind: video ? 'video' : 'audio',
-            voice: prepared.model.key === 'qwen3-tts',
-            modelName: prepared.model.name,
-            expectedMs: pace.expectedMs(video ? 'video' : 'audio', [])
-        } : null;
-        const waiting = progressSpec
-            ? pace.chatProgressLine(Object.assign({ elapsedMs: 0 }, progressSpec))
-            : audio
-                ? 'Собираю озвучку.'
-                : 'Делаю ответ…';
-        const messageId = await sendText(token, peerId, waiting, payLockKeyboard());
-        if (progressSpec) stopVideo = watchVideo(token, peerId, messageId, payLockKeyboard(), progressSpec);
+        progress = chatProgress.create(prepared.model, job.quality);
+        const keyboard = payLockKeyboard();
+        const messageId = await sendText(token, peerId, progress?.initial || 'Делаю ответ…', keyboard);
+        watchProgress(token, peerId, messageId, keyboard, progress);
         const result = await gen.run({
             userId: account,
+            onStage: progress?.stage,
             prompt: job.prompt,
             model: prepared.model,
             plugin: prepared.plugin,
@@ -2552,6 +2508,7 @@ async function runJob(token, peerId, account, job) {
             reason: `ВК · ${prepared.model.name}`,
             groupId: job.groupId || ''
         });
+        progress?.stage('sending');
         const done = `Готово. Списано ${result.cost} кр. Осталось ${result.balance}.`;
         try {
             if (result.buffer && result.type === 'image') {
@@ -2585,9 +2542,10 @@ async function runJob(token, peerId, account, job) {
                 const answer = String(result.text || 'Готово').slice(0, 3200);
                 await sendText(token, peerId, `${answer}\n\n${done}`);
             }
-            if (typeof stopVideo.finish === 'function') await stopVideo.finish('Готово.');
+            const delivered = result.type !== 'audio' || confirmedSaves(result);
+            await progress?.finish(delivered ? 'sent' : 'delivery');
         } catch (sendError) {
-            stopVideo();
+            await progress?.finish('delivery');
             if (result && result.type === 'audio') {
                 const savedAudio = confirmedSaves(result);
                 const whereAudio = savedAudio ? audioCabinetText(result, job.modelKey) : NOWHERE;
@@ -2616,13 +2574,13 @@ async function runJob(token, peerId, account, job) {
         }
         return;
     } catch (error) {
+        await progress?.finish('error');
         if (error && error.code === 'no_credits') {
             await sendText(token, peerId, `${error.message}\n\nНажмите «Пополнить» внизу.`);
             return;
         }
         await sendText(token, peerId, gen.userMessage(error), menuBackKeyboard());
     } finally {
-        stopVideo();
         runningJob.delete(key);
     }
 }

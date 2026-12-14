@@ -147,7 +147,13 @@ function creationRefused(error) {
     return !!details && typeof details === 'object' && details.code === 'validation_error';
 }
 
-async function postOperation(apiKey, built, operationKey) {
+// Keep optional chat updates out of the provider's payload and retry logic.
+function report(onStage, stage) {
+    if (typeof onStage !== 'function') return;
+    try { Promise.resolve(onStage(stage)).catch(() => {}); } catch (_) {}
+}
+
+async function postOperation(apiKey, built, operationKey, onStage) {
     const payload = { tool: built.tool, input: built.input };
     const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
     if (built.tool === banana3.key) {
@@ -166,6 +172,7 @@ async function postOperation(apiKey, built, operationKey) {
             error.response = { status: createRes.status, data: createRes.data };
             throw error;
         }
+        report(onStage, createRes.data?.status === 'queued' ? 'queued' : 'generating');
         return operationId;
     } catch (err) {
         if (err.response) {
@@ -186,7 +193,7 @@ function operationOutcome(status) {
     return 'wait';
 }
 
-async function waitOperation(apiKey, operationId, attempts, pauseMs) {
+async function waitOperation(apiKey, operationId, attempts, pauseMs, onStage) {
     let emptyReady = 0;
     let lastStatus = '';
     const pause = Number.isFinite(pauseMs) ? pauseMs : 3000;
@@ -211,6 +218,9 @@ async function waitOperation(apiKey, operationId, attempts, pauseMs) {
         const opData = statusRes.data || {};
         const status = String(opData.status || '');
         const outcome = operationOutcome(status);
+        if (status !== lastStatus && outcome === 'wait') {
+            report(onStage, status === 'queued' ? 'queued' : 'generating');
+        }
         if (status !== lastStatus || attempt % 20 === 0) {
             console.log(`Братуха ${operationId}: ${status || 'без статуса'}`);
             lastStatus = status;
@@ -306,6 +316,7 @@ async function runSite(context) {
         banana3.validate({ ...context, aspect: context.aspectRatio, count: buffers.length });
     }
     const imageUrls = [];
+    if ((spec.image !== 'forbidden' && buffers.length) || context.audioBuffer) report(context.onStage, 'upload');
     if (spec.image !== 'forbidden' && buffers.length) {
         const cap = (spec.kind === 'image' || context.exactPrompt) ? buffers.length : 1;
         for (let i = 0; i < cap; i++) {
@@ -346,11 +357,12 @@ async function runSite(context) {
             });
             const modelName = built.input && built.input.model ? ' ' + built.input.model : '';
             console.log(`🚀 [Bratukha] ${built.tool}${modelName}${mode ? ' (' + mode + ')' : ''}`);
-            operationId = await postOperation(apiKey, built, context.operationKey);
-            const opData = await waitOperation(apiKey, operationId, attempts, pauseMs);
+            operationId = await postOperation(apiKey, built, context.operationKey, context.onStage);
+            const opData = await waitOperation(apiKey, operationId, attempts, pauseMs, context.onStage);
             const urls = resultUrls(opData, spec.kind);
             if (!urls.length) throw new Error('Результат готов, но ссылки на него нет');
             const limit = isBanana3 || spec.kind === 'video' ? 1 : Math.min(2, urls.length);
+            report(context.onStage, 'download');
             const files = await collectSiteFiles(urls, limit, pauseMs);
             const type = spec.kind === 'audio' ? 'audio' : spec.kind === 'video' ? 'video' : 'image';
             return { type, buffer: files[0], extra: files.slice(1), text: '' };

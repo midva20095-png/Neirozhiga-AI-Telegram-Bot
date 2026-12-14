@@ -259,6 +259,8 @@ function optionButton(msg, label) {
 
 test('Nano Banana 3 — от кнопки в картинках до отправки файла, только после подтверждения', async t => {
     const runs = [];
+    let tick, statusId;
+    t.mock.method(global, 'setInterval', callback => { tick = callback; return {}; });
     const {prepare, run} = gen;
     t.after(() => { gen.prepare = prepare; gen.run = run; });
     gen.prepare = async args => {
@@ -267,6 +269,10 @@ test('Nano Banana 3 — от кнопки в картинках до отпра�
     };
     gen.run = async job => {
         runs.push(job);
+        statusId = seq;
+        job.onStage('queued');
+        tick();
+        await new Promise(resolve => setImmediate(resolve));
         return {model:job.model.key,type:'image',buffer:Buffer.from('89504e470d0a1a0a0000000d49484452','hex'),cost:24,balance:99};
     };
     const [menu] = await update('🖼 Картинки');
@@ -294,6 +300,15 @@ test('Nano Banana 3 — от кнопки в картинках до отпра�
     assert.deepEqual(runs[0].tune,{background:'transparent'});
     const output = calls.find(c=>c.method==='sendDocument');
     assert.equal(output.document.filename,'nano-banana-3.png');
+    const start = calls.filter(c=>c.method==='sendMessage' && c.text.includes('Около'));
+    assert.equal(start.length,1);
+    assert.match(start[0].text,/Nano Banana 3.*\n.*0%/);
+    const edits = calls.filter(c=>c.method==='editMessageText' && c.message_id===statusId);
+    assert.equal(edits.length,2);
+    assert.match(edits[0].text,/Запрос в очереди/);
+    assert.match(edits[1].text,/100%/);
+    assert.ok(calls.indexOf(edits[0]) < calls.indexOf(output));
+    assert.ok(calls.indexOf(edits[1]) > calls.indexOf(output));
     await press(confirm);
     assert.equal(runs.length,1);
 });

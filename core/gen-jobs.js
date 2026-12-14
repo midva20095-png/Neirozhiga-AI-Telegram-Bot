@@ -29,6 +29,7 @@ function expectedMs(pace, samples) {
         const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
         return Math.max(1000, Math.round(median * 1000));
     }
+    if (pace === 'image') return 30000;
     return pace === 'video' ? DEFAULT_VIDEO_MS : DEFAULT_LONG_MS;
 }
 
@@ -45,14 +46,26 @@ function remainLabel(elapsedMs, expected) {
 }
 
 function chatProgressLine(spec) {
-    const kind = spec && spec.kind === 'video' ? 'video' : (spec && spec.voice ? 'voice' : 'audio');
+    const kind = spec?.kind === 'image' ? 'image' : spec?.kind === 'video' ? 'video' : (spec?.voice ? 'voice' : 'audio');
     const name = String(spec && spec.modelName || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Модель';
     const elapsed = Math.max(0, Number(spec && spec.elapsedMs) || 0);
     const expected = Math.max(1, Number(spec && spec.expectedMs) || 1);
     const value = percent(elapsed, expected);
-    const filled = Math.max(0, Math.min(10, Math.round(value / 10)));
+    const filled = Math.min(9, Math.floor(value / 10));
     const bar = '█'.repeat(filled) + '░'.repeat(10 - filled);
-    const title = kind === 'video' ? '🎬 Генерирую видео' : kind === 'voice' ? '🎙 Озвучиваю текст' : '🎵 Генерирую музыку';
+    const title = kind === 'image' ? '🖼 Создаю изображение' : kind === 'video' ? '🎬 Генерирую видео' : kind === 'voice' ? '🎙 Озвучиваю текст' : '🎵 Генерирую музыку';
+    if (spec?.stage) {
+        const step = {
+            upload: 'Загружаю исходные файлы',
+            queued: 'Запрос в очереди',
+            download: 'Получаю результат',
+            sending: 'Отправляю результат'
+        }[spec.stage] || title;
+        const seconds = Math.floor(elapsed / 1000);
+        const time = seconds < 60 ? seconds + ' с' : Math.floor(seconds / 60) + ' мин ' + (seconds % 60) + ' с';
+        const note = elapsed > expected ? 'Дольше обычного' : 'Оценка по времени';
+        return step + ' · ' + name + '\n' + bar + ' Около ' + value + '%\n' + note + ' · прошло ' + time;
+    }
     const late = elapsed > expected;
     const tail = late
         ? 'Занимает дольше обычного.'
