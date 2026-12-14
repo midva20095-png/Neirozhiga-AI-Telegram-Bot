@@ -2028,12 +2028,23 @@ async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
 
 async function sendImage(token, peerId, buffer, caption, original) {
     const file = original?.file || await fileForVk(buffer);
+    // Without a download link the chat is the only way to keep the original (e.g. over 8 MiB).
+    const documentFirst = original && !original.keyboard?.includes('/file?ft=');
+    if (documentFirst) {
+        try {
+            await sendDoc(token, peerId, file, caption, file.filename, Date.now() + 60000);
+            return;
+        } catch (error) {
+            if (sendUncertain(error)) throw error;
+            caption = [caption, 'Не удалось передать оригинал. Отправляю копию для просмотра.'].filter(Boolean).join('\n');
+        }
+    }
     try {
         await sendPhoto(token, peerId, file, caption, original?.keyboard);
         console.log('ВК: в чат ушло фото этой генерации.');
     } catch (error) {
         const mismatch = /photo mismatch/.test(String(error && error.message || ''));
-        if (sendUncertain(error)) throw error;
+        if (documentFirst || sendUncertain(error)) throw error;
         console.error(mismatch
             ? 'ВК сохранил другую картинку. Отправляю файл с изображением этой генерации.'
             : `ВК не вставил фото (${error.message || ''}). Отправляю файлом.`);
