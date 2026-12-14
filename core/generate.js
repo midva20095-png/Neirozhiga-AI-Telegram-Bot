@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const db = require('./db');
 const catalog = require('./catalog');
 const siteInput = require('./bratukha_input');
+const banana3 = require('./nano-banana-3');
 const works = require('./works');
 
 let googlePlugin = null;
@@ -81,11 +82,15 @@ async function prepare({ userId, modelKey, hasImage, hasText, charge, strict, du
     const place = audience === 'vk' ? 'vk' : 'tg';
 
     let model = catalog.getModel(modelKey, { audience: place });
-    if (!model && !strict) model = catalog.getModel(catalog.defaultModelKey(place), { audience: place });
+    if (!model && !strict && modelKey !== banana3.key) model = catalog.getModel(catalog.defaultModelKey(place), { audience: place });
     if (!model) throw new GenError('Модель недоступна', 'no_model');
     const plugin = getPlugin(model);
     if (!plugin || !plugin.processRequest) throw new GenError('Модель временно недоступна', 'no_plugin');
 
+    if (model.key === banana3.key) {
+        banana3.option(quality);
+        if (!hasText) throw new GenError('Добавьте описание к изображению.', 'need_text');
+    }
     if (model.image === 'required' && !hasImage) throw new GenError('Для этой модели нужно прикрепить изображение', 'need_image');
     if (model.image === 'forbidden' && hasImage) throw new GenError('Эта модель работает только по тексту, без фото', 'no_image');
     if (model.audio && !hasImage) throw new GenError('Для говорящего фото прикрепите фото и голосовое сообщение', 'need_image');
@@ -126,6 +131,9 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
         const why = reason || `Генерация · ${model.name}`;
         if (model.key === 'suno') siteInput.assertSunoText(prompt, siteInput.sunoMode(quality));
         if (model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash') siteInput.assertVoiceText(prompt, model.key);
+        if (model.key === banana3.key) {
+            banana3.validate({ prompt, quality, aspect: aspectRatio, tune, count: fileBuffers?.length || (fileBuffer ? 1 : 0) });
+        }
         const cleanTune = siteInput.assertTune(model.key, quality, tune, prompt);
         let balance = null;
         let chargeId = null;
@@ -156,6 +164,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
                 tune: cleanTune,
                 audioBuffer: audioBuffer || null,
                 audioMime: audioMime || 'audio/ogg',
+                ...(model.key === banana3.key ? { operationKey: chargeId } : {}),
                 spec: model
             });
         } catch (error) {

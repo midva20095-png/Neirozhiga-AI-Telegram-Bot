@@ -51,6 +51,7 @@ const BASE_MODELS = [
     { key: 'giga-ultra', name: 'GigaChat 3 Ultra', short: 'Giga Ultra', desc: 'Текст. Цена задаётся в админке, 0 — бесплатно', group: 'text_pro', kind: 'text', provider: 'giga', cost: 0, limit: 5, image: 'no' },
 
     { key: 'nano-banana', name: 'Nano Banana', short: 'Nano Banana', desc: 'Быстрые картинки и правка фото', group: 'image', kind: 'image', provider: 'bratukha', site: true, cost: 6, image: 'optional', ratio: true, aspects: ['1:1', '4:5', '3:4', '9:16', '4:3', '16:9'], qualities: [{ id: 'cheap', name: 'Эконом', desc: 'Дешевле, но медленнее', cost: 3 }, { id: 'normal', name: 'Быстро', desc: 'Обычный режим', cost: 6 }], quality: 'normal' },
+    require('./nano-banana-3').spec,
     { key: 'gpt-image-2', name: 'GPT Image 2', short: 'GPT Image 2', desc: 'Точный текст на картинке', group: 'image', kind: 'image', provider: 'bratukha', site: true, cost: 30, image: 'optional', ratio: true, aspects: ['1:1', '4:5', '3:4', '9:16', '4:3', '16:9'], resolution: '1k', cheapFirst: true, qualities: [{ id: 'low', name: 'Быстро', desc: 'Черновик', cost: 6 }, { id: 'medium', name: 'Стандарт', desc: 'Точный текст', cost: 30 }, { id: 'high', name: 'Максимум', desc: 'Высокая детализация', cost: 90 }], quality: 'medium' },
     { key: 'grok-image', name: 'Grok Image', short: 'Grok Image', desc: 'Яркие картинки и правка фото', group: 'image', kind: 'image', provider: 'bratukha', site: true, cost: 12, image: 'optional', ratio: true, aspects: ['1:1', '9:16', '16:9'] },
     { key: 'seedream-4-0', name: 'Seedream 4.0', short: 'Seedream 4', desc: 'Генерация фото', group: 'image', kind: 'image', provider: 'bratukha', cost: 15, image: 'optional', ratio: true },
@@ -327,7 +328,7 @@ function listModels({ includeDisabled = false, audience = 'tg' } = {}) {
         const o = overrides.models[m.key] || {};
         const telegramOn = typeof o.enabled === 'boolean' ? o.enabled : defaultEnabled(m);
         const vkFlag = overrides.vk_models[m.key];
-        const vkOn = vkFlag && typeof vkFlag.enabled === 'boolean' ? vkFlag.enabled : telegramOn;
+        const vkOn = vkFlag && typeof vkFlag.enabled === 'boolean' ? vkFlag.enabled : (m.vkDefault ?? telegramOn);
         return {
             ...m,
             order: idx,

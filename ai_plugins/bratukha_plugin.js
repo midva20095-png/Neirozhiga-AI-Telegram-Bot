@@ -1,5 +1,7 @@
 require('dotenv').config();
 const axios = require('axios');
+const { randomUUID } = require('node:crypto');
+const banana3 = require('../core/nano-banana-3');
 const { buildSiteInput, siteModes, collectResultUrls, mediaName, mediaType, assertVoiceText, voiceInput } = require('../core/bratukha_input');
 
 function providerFact(data) {
@@ -33,6 +35,7 @@ const BRATUKHA_MODELS = [
     { slug: 'qwen3-tts-flash', name: 'Qwen3 TTS Flash', category: 'audio', price: 10, currency: 'RUB', unit: 'начатые 1000 символов' },
     
     // 🖼 Картинки и апскейл
+    { slug: banana3.key, name: banana3.spec.name, category: 'image', price: banana3.option().rubles, currency: 'RUB', unit: 'изображение' },
     { slug: 'phota-enhance', name: 'Phota Enhance', category: 'image', price: 44, unit: 'запуск' },
     { slug: 'p-image-upscale', name: 'Pruna AI P-ImageUpscale', category: 'image', price: 1.5, unit: 'МП' },
     { slug: 'qwen-image-2-1', name: 'Qwen Image 2.1', category: 'image', price: 8, unit: 'изображение' },
@@ -144,10 +147,16 @@ function creationRefused(error) {
     return !!details && typeof details === 'object' && details.code === 'validation_error';
 }
 
-async function postOperation(apiKey, tool, input) {
+async function postOperation(apiKey, built, operationKey) {
+    const payload = { tool: built.tool, input: built.input };
+    const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
+    if (built.tool === banana3.key) {
+        payload.max_price = built.max_price;
+        headers['Idempotency-Key'] = operationKey || randomUUID();
+    }
     try {
-        const createRes = await axios.post(`${BRATUKHA_API_URL}/operations`, { tool, input }, {
-            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        const createRes = await axios.post(`${BRATUKHA_API_URL}/operations`, payload, {
+            headers,
             timeout: 30_000,
             maxRedirects: 0
         });
@@ -284,7 +293,7 @@ async function downloadUrl(url, pauseMs) {
 
 function takeBuffers(context) {
     const many = Array.isArray(context && context.fileBuffers) ? context.fileBuffers.filter(Boolean) : [];
-    if (many.length) return many.slice(0, 6);
+    if (many.length) return context.spec?.key === banana3.key ? many : many.slice(0, 6);
     return context && context.fileBuffer ? [context.fileBuffer] : [];
 }
 
@@ -292,6 +301,10 @@ async function runSite(context) {
     const spec = context.spec;
     const apiKey = context.apiKey;
     const buffers = takeBuffers(context);
+    const isBanana3 = spec.key === banana3.key;
+    if (isBanana3) {
+        banana3.validate({ ...context, aspect: context.aspectRatio, count: buffers.length });
+    }
     const imageUrls = [];
     if (spec.image !== 'forbidden' && buffers.length) {
         const cap = (spec.kind === 'image' || context.exactPrompt) ? buffers.length : 1;
@@ -314,7 +327,7 @@ async function runSite(context) {
     }
     const attempts = spec.kind === 'video' ? 300 : spec.kind === 'audio' ? 160 : 100;
     const modes = siteModes(spec, context.quality || spec.quality);
-    const pauseMs = Number.isFinite(context.pauseMs) ? context.pauseMs : undefined;
+    const pauseMs = Number.isFinite(context.pauseMs) ? context.pauseMs : isBanana3 ? 5000 : undefined;
     let lastErr = null;
     for (const mode of modes) {
         let operationId = null;
@@ -333,11 +346,11 @@ async function runSite(context) {
             });
             const modelName = built.input && built.input.model ? ' ' + built.input.model : '';
             console.log(`🚀 [Bratukha] ${built.tool}${modelName}${mode ? ' (' + mode + ')' : ''}`);
-            operationId = await postOperation(apiKey, built.tool, built.input);
+            operationId = await postOperation(apiKey, built, context.operationKey);
             const opData = await waitOperation(apiKey, operationId, attempts, pauseMs);
             const urls = resultUrls(opData, spec.kind);
             if (!urls.length) throw new Error('Результат готов, но ссылки на него нет');
-            const limit = spec.kind === 'video' ? 1 : Math.min(2, urls.length);
+            const limit = isBanana3 || spec.kind === 'video' ? 1 : Math.min(2, urls.length);
             const files = await collectSiteFiles(urls, limit, pauseMs);
             const type = spec.kind === 'audio' ? 'audio' : spec.kind === 'video' ? 'video' : 'image';
             return { type, buffer: files[0], extra: files.slice(1), text: '' };

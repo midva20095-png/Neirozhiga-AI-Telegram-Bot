@@ -19,6 +19,8 @@ const videoWait = require('./video-wait');
 const works = require('./works');
 const { crumb, hereLine } = require('./nav');
 const chatMenu = require('./telegram-menu');
+const banana3 = require('./nano-banana-3');
+const bananaPicker = require('./telegram-banana-3');
 const { menuButton } = chatMenu;
 const { createTelegramLock, ownPolling, launchPolling, stopLaunch } = require('./telegram-lock');
 
@@ -33,6 +35,16 @@ const userPendingAvatar = new Map();
 const userPendingPhotos = new Map();
 const userTransfer = new Map();
 const menuRefreshed = new Set();
+
+// Expire abandoned photo selections without keeping the original buffers alive in timers.
+function expireBananaInput(store, userId) {
+    const item = store.get(userId);
+    const token = crypto.randomUUID();
+    item.expiry = token;
+    setTimeout(() => {
+        if (store.get(userId)?.expiry === token) store.delete(userId);
+    }, 10 * 60 * 1000).unref();
+}
 
 const LEGACY_BUTTONS = [
     '📱 Кабинет',
@@ -642,6 +654,12 @@ async function sendResult(ctx, result, extra) {
     const suffix = `${extra || ''}💳 Списано: ${result.cost} кр. | Остаток: ${result.balance} кр.`;
     if (result.buffer && result.type === 'image') {
         const caption = `${result.text || ''}\n\n${suffix}`.trim();
+        if (result.model === banana3.key) {
+            // Send the original so Telegram does not recompress large images or flatten transparency.
+            const mime = works.sniffMime('image', result.buffer);
+            const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+            return ctx.replyWithDocument({ source: result.buffer, filename: 'nano-banana-3.' + ext }, { caption });
+        }
         const file = { source: result.buffer, filename: 'neuroyaga.png' };
         if (result.buffer.length > 9 * 1024 * 1024) {
             await ctx.replyWithDocument(file, { caption });
@@ -1149,6 +1167,10 @@ async function startBot(app, ready) {
             userPendingRatio.delete(userId);
             return ctx.reply('⚠️ Запрос устарел. Отправьте его ещё раз.');
         }
+        if (model.key === banana3.key) {
+            const view = bananaPicker.render(model, job);
+            return screen(ctx, view.text, view.keyboard);
+        }
         const qualities = model.qualities || [];
         if (qualities.length > 1 && !job.quality) {
             const buttons = qualities.map(q => {
@@ -1178,8 +1200,27 @@ async function startBot(app, ready) {
         return executeGeneration(ctx, ready);
     }
 
+    bot.action(/^nb3:([0-9a-f]+):(.+)$/, async ctx => {
+        const userId = ctx.from.id;
+        const job = userPendingRatio.get(userId);
+        const action = bananaPicker.choose(job, ctx.match[1], ctx.match[2]);
+        if (action === 'stale') {
+            return ctx.answerCbQuery('Эта кнопка устарела. Используйте последнее сообщение.');
+        }
+        if (action !== 'show') userPendingRatio.delete(userId);
+        try { await ctx.answerCbQuery(); } catch (e) {}
+        if (action === 'cancel') return screen(ctx, 'Создание отменено. Кредиты не списаны.');
+        if (action === 'show') {
+            if (userPendingRatio.get(userId) === job) return askOptions(ctx, userId);
+            return;
+        }
+        try { await ctx.editMessageReplyMarkup({inline_keyboard: []}); } catch (e) {}
+        return executeGeneration(ctx, job);
+    });
+
     async function takeOption(ctx, field, value) {
         const userId = ctx.from.id;
+        if (userPendingRatio.get(userId)?.modelKey === banana3.key) return ctx.answerCbQuery('Эта кнопка устарела.');
         if (value === 'cancel') {
             userPendingRatio.delete(userId);
             await ctx.answerCbQuery('Отменено');
@@ -1223,6 +1264,9 @@ async function startBot(app, ready) {
             if (e.code === 'no_credits') return notLowBalance(ctx, catalog.getModel(job.modelKey) || { cost: shown }, shown);
             return ctx.reply(`⚠️ ${gen.userMessage(e)}`);
         }
+        if (job.modelKey === banana3.key && prepared.price !== job.confirmedPrice) {
+            return ctx.reply('Цена изменилась. Отправьте запрос заново, чтобы проверить новую цену. Кредиты не списаны.');
+        }
         if (gen.isBusy(userId)) {
             return ctx.reply('⏳ Подождите, нейросеть ещё отвечает на предыдущий запрос.');
         }
@@ -1256,6 +1300,7 @@ async function startBot(app, ready) {
                 aspectRatio,
                 duration: job.duration,
                 quality: job.quality,
+                ...(job.background ? { tune: { background: job.background } } : {}),
                 audioBuffer: job.audioBuffer,
                 audioMime: job.audioMime,
                 audioSeconds: job.audioSeconds
@@ -1301,12 +1346,16 @@ async function startBot(app, ready) {
         }
         let modelKey = (await db.getCurrentModel(userId)) || catalog.defaultModelKey();
         if (!catalog.getModel(modelKey)) {
+            if (modelKey === banana3.key) return showModels(ctx, 'image');
             modelKey = catalog.defaultModelKey();
             await db.setCurrentModel(userId, modelKey);
         }
         const model = catalog.getModel(modelKey);
         const voiceModel = model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash';
-        if (!voiceModel && prompt.length > 3500) {
+        const isBanana3 = model.key === banana3.key;
+        if (isBanana3 && prompt.trim()) {
+            try { banana3.validate({prompt}); } catch (error) { return ctx.reply(gen.userMessage(error)); }
+        } else if (!voiceModel && prompt.length > 3500) {
             return ctx.reply(`⚠️ Слишком длинный запрос (${prompt.length}). Лимит — 3500 символов.`);
         }
 
@@ -1318,6 +1367,7 @@ async function startBot(app, ready) {
             if (c.message?.photo && c.message.photo.length > 0) {
                 const largest = c.message.photo[c.message.photo.length - 1];
                 const buf = await getTelegramFileBuffer(c, largest.file_id);
+                if (isBanana3 && !buf) return ctx.reply('Не удалось получить фото. Пришлите его заново.');
                 if (buf) fileBuffers.push(buf);
             }
             const doc = c.message?.document;
@@ -1325,9 +1375,11 @@ async function startBot(app, ready) {
             const docMime = String(doc && doc.mime_type || '').toLowerCase();
             if (doc && (docMime.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/.test(docName))) {
                 const buf = await getTelegramFileBuffer(c, doc.file_id);
+                if (isBanana3 && !buf) return ctx.reply('Не удалось получить файл. Пришлите его заново.');
                 if (buf) fileBuffers.push(buf);
             }
             const voice = c.message?.voice || c.message?.audio;
+            if (isBanana3 && voice) return ctx.reply('Пришлите текст или изображение с подписью.');
             if (voice && !audioBuffer) {
                 audioBuffer = await getTelegramFileBuffer(ctx, voice.file_id);
                 audioMime = c.message.voice ? 'audio/ogg' : (voice.mime_type || 'audio/mpeg');
@@ -1341,11 +1393,16 @@ async function startBot(app, ready) {
             if (held && Date.now() - held.at < 10 * 60 * 1000 && Array.isArray(held.fileBuffers) && held.fileBuffers.length) {
                 fileBuffers.unshift(...held.fileBuffers);
             }
-            const kept = fileBuffers.filter(Boolean).slice(-6);
+            if (isBanana3 && fileBuffers.length > banana3.maxPhotos) {
+                userPendingPhotos.delete(userId);
+                return ctx.reply('Слишком много фото. Пришлите заново не больше 14 снимков.');
+            }
+            const kept = fileBuffers.filter(Boolean).slice(isBanana3 ? -banana3.maxPhotos : -6);
             fileBuffers.length = 0;
             fileBuffers.push(...kept);
             if (!prompt.trim() && fileBuffers.length) {
                 userPendingPhotos.set(userId, { fileBuffers: fileBuffers.slice(), at: Date.now() });
+                if (isBanana3) expireBananaInput(userPendingPhotos, userId);
                 const line = fileBuffers.length > 1
                     ? `Фото получил: ${fileBuffers.length}. Напишите, что сделать с этими кадрами.`
                     : 'Фото получил. Напишите, что сделать с этим кадром.';
@@ -1386,6 +1443,7 @@ async function startBot(app, ready) {
         const job = { prompt, fileBuffers, modelKey, audioBuffer, audioMime, audioSeconds, quality: null, duration: null, aspect: null };
         if (needsChoice) {
             userPendingRatio.set(userId, job);
+            if (isBanana3) expireBananaInput(userPendingRatio, userId);
             return askOptions(ctx, userId);
         }
         await executeGeneration(ctx, job);

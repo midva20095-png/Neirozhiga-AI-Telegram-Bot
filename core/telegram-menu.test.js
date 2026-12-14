@@ -30,7 +30,7 @@ function replace(obj, name, fn) {
 before(async () => {
     replace(Telegram.prototype,'callApi',async (method,payload = {}) => {
         if (method === 'getMe') return self;
-        if (!['sendMessage','editMessageText','answerCallbackQuery','setChatMenuButton','deleteMessage'].includes(method))
+        if (!['sendMessage','editMessageText','answerCallbackQuery','setChatMenuButton','deleteMessage','editMessageReplyMarkup','sendDocument'].includes(method))
             return unexpected(method)();
         calls.push({method,...payload});
         if (method === 'editMessageText' && editError) throw new Error(editError);
@@ -248,4 +248,77 @@ test('список видео листается в том же сообщени
     assert.ok(picked(second).every(i => !picked(first).includes(i)));
     const [again] = await press(ids(second).find(i => i.endsWith(':0:prompt')));
     assert.deepEqual(picked(again),picked(first));
+});
+
+function optionButton(msg, label) {
+    const b = inline(msg).find(item => item.text.includes(label));
+    assert.ok(b, label + ' missing in ' + inline(msg).map(i => i.text).join(' / '));
+    assert.ok(Buffer.byteLength(b.callback_data) <= 64);
+    return b.callback_data;
+}
+
+test('Nano Banana 3 — от кнопки в картинках до отправки файла, только после подтверждения', async t => {
+    const runs = [];
+    const {prepare, run} = gen;
+    t.after(() => { gen.prepare = prepare; gen.run = run; });
+    gen.prepare = async args => {
+        const model = catalog.getModel(args.modelKey);
+        return {model,price:catalog.quote(model, args)};
+    };
+    gen.run = async job => {
+        runs.push(job);
+        return {model:job.model.key,type:'image',buffer:Buffer.from('89504e470d0a1a0a0000000d49484452','hex'),cost:24,balance:99};
+    };
+    const [menu] = await update('🖼 Картинки');
+    assert.equal(picked(menu)[0],'set_model_nano-banana-3');
+    assert.match(inline(menu)[0].text,/Nano Banana 3 · от 12 кр/);
+    await press(picked(menu)[0]);
+    const [list] = await update('Нарисуй сову');
+    assert.equal(inline(list).length,8);
+    assert.equal(runs.length,0);
+    const normal = optionButton(list,'Обычный 4K · 24 кр');
+    const [ratios] = await press(normal);
+    assert.equal(inline(ratios).length,13);
+    await press('brat_ratio_1:1');
+    await press(normal);
+    assert.equal(runs.length,0);
+    const [bg] = await press(optionButton(ratios,'4:5'));
+    const [check] = await press(optionButton(bg,'Прозрачный PNG'));
+    assert.match(check.text,/4:5/);
+    assert.equal(runs.length,0);
+    const confirm = optionButton(check,'Создать · 24 кр');
+    await press(confirm);
+    assert.equal(runs.length,1);
+    assert.equal(runs[0].quality,'normal_4k');
+    assert.equal(runs[0].aspectRatio,'4:5');
+    assert.deepEqual(runs[0].tune,{background:'transparent'});
+    const output = calls.find(c=>c.method==='sendDocument');
+    assert.equal(output.document.filename,'nano-banana-3.png');
+    await press(confirm);
+    assert.equal(runs.length,1);
+});
+
+test('Nano Banana 3 — возврат, 8K без прозрачности, отмена и защита от старой цены',async t=>{
+    await press('set_model_nano-banana-3');
+    const [tiny] = await update('Я');
+    assert.match(tiny.text,/от 3 до/);
+    const [list] = await update('Нарисуй льва');
+    const [format] = await press(optionButton(list,'Обычный 8K · 60 кр'));
+    const [bg] = await press(optionButton(format,'Авто'));
+    assert.ok(!inline(bg).some(b=>b.text.includes('Прозрачный')));
+    const [check] = await press(optionButton(bg,'Сплошной'));
+    const old = optionButton(check,'Создать · 60 кр');
+    const [back] = await press(optionButton(check,'Назад'));
+    assert.ok(optionButton(back,'Сплошной'));
+    await press(optionButton(back,'Отмена'));
+    await press(old);
+    const [newList] = await update('Нарисуй небо');
+    const [ratio] = await press(optionButton(newList,'Эконом 4K · 12 кр'));
+    const [newCheck] = await press(optionButton(ratio,'Авто'));
+    await press(old);
+    const previous = gen.prepare;
+    t.after(()=>{gen.prepare=previous;});
+    gen.prepare=async()=>({price:13,model:catalog.getModel('nano-banana-3')});
+    const [reply]=await press(optionButton(newCheck,'Создать · 12 кр'));
+    assert.match(reply.text,/Цена изменилась/);
 });

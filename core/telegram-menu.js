@@ -1,6 +1,7 @@
 // Telegram chat only. The shared model catalogue and the VK / Mini App groups stay intact.
 const { Markup } = require('telegraf');
 const catalog = require('./catalog');
+const banana3 = require('./nano-banana-3');
 const { crumb } = require('./nav');
 
 const { callback, webApp } = Markup.button;
@@ -58,6 +59,7 @@ function activeLine(model) {
 }
 
 function nextStep(model) {
+    if (model.key === banana3.key) return 'Опишите картинку или пришлите до 14 фото и напишите, что изменить. Затем выберите разрешение и подтвердите цену.';
     if (model.audio) return 'Отправьте фото, затем голосовое сообщение. Человек на фото произнесёт вашу запись.';
     if (model.image === 'required') return 'Пришлите фото и напишите в подписи, что с ним сделать.';
     if (model.kind === 'audio') return model.key === 'suno'
@@ -78,7 +80,7 @@ function welcome(balance, model) {
 }
 
 function modelButton(model, currentKey) {
-    const selected = model.key === currentKey ? '✅ ' : '';
+    const selected = model.key === currentKey ? '✅ ' : model.key === banana3.key ? '🆕 ' : '';
     let hint = '';
     if (model.kind === 'text' && model.image === 'optional') hint = ' 📷';
     if (model.kind === 'video' && model.image === 'required') hint = ' 📷';
@@ -114,7 +116,8 @@ function parseGroup(value) {
 
 function orderedModels(section) {
     return catalog.listModels().filter(m => sectionOf(m) === section)
-        .sort((a, b) => catalog.fromPrice(a) - catalog.fromPrice(b) || a.order - b.order);
+        .sort((a, b) => Number(b.key === banana3.key) - Number(a.key === banana3.key) ||
+            catalog.fromPrice(a) - catalog.fromPrice(b) || a.order - b.order);
 }
 
 function modelScreen(route, current) {
