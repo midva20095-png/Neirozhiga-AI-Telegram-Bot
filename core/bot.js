@@ -660,19 +660,16 @@ async function notLowBalance(ctx, model, need) {
     return true;
 }
 
-async function startBot(app) {
+async function startBot(app, ready) {
+    await require('./database-start').initialize(() => db.initDB());
+    console.log('✅ База данных PostgreSQL инициализирована');
+    if (ready) ready();
+    db.note('sys', 'Бот запущен').catch(() => {});
     try {
-        await db.initDB();
-        console.log('✅ База данных PostgreSQL инициализирована');
-        db.note('sys', 'Бот запущен').catch(() => {});
-        try {
-            const pending = await transferApi.resumePending();
-            if (pending && pending.credited) console.log('✅ Доначислены кредиты с незавершённого переноса с сайта');
-        } catch (err) {
-            console.error('Перенос с сайта, проверка незавершённых:', err.message);
-        }
-    } catch (e) {
-        console.error('❌ Критическая ошибка инициализации БД:', e.message);
+        const pending = await transferApi.resumePending();
+        if (pending && pending.credited) console.log('✅ Доначислены кредиты с незавершённого переноса с сайта');
+    } catch (err) {
+        console.error('Перенос с сайта, проверка незавершённых:', err.message);
     }
     try { db.startGenRefundRecovery(); }
     catch (e) { console.error('gen_charge recovery start'); }
