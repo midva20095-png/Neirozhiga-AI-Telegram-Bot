@@ -96,18 +96,29 @@ test('ninth academy request is refused before the database', async () => {
     });
     return response.status;
   }
-  const pending = Promise.all(Array.from({ length: 9 }, post));
-  const started = Date.now();
-  while (entered < 8) {
-    if (Date.now() - started > 1000) break;
-    await new Promise(resolve => setTimeout(resolve, 5));
+  try {
+    const finished = [];
+    const pending = Promise.all(Array.from({ length: 9 }, async () => {
+      const status = await post();
+      finished.push(status);
+      return status;
+    }));
+    // Reaching the eighth handler and receiving the ninth response are separate events.
+    const started = Date.now();
+    while (entered < 8 || finished.length === 0) {
+      if (Date.now() - started > 3000) break;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(entered, 8);
+    assert.deepEqual(finished, [503]);
+    open();
+    const statuses = await pending;
+    assert.equal(statuses.filter(status => status === 503).length, 1);
+    assert.equal(statuses.filter(status => status === 403).length, 8);
+  } finally {
+    open();
+    server.close();
   }
-  assert.equal(entered, 8);
-  open();
-  const statuses = await pending;
-  assert.equal(statuses.filter(status => status === 503).length, 1);
-  assert.equal(statuses.filter(status => status === 403).length, 8);
-  server.close();
 });
 
 test('chunked academy body stops at 256 KB before the shared parser', async () => {
@@ -212,7 +223,7 @@ test('ninth academy request does not reach PostgreSQL or VK', async () => {
       body
     }).then(response => { finished.push(response.status); return response.status; })));
     const started = Date.now();
-    while (sql < 8 || vk < 8) {
+    while (sql < 8 || vk < 8 || finished.length === 0) {
       if (Date.now() - started > 3000) break;
       await new Promise(resolve => setTimeout(resolve, 5));
     }
