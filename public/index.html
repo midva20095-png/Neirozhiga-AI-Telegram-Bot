@@ -3873,6 +3873,9 @@ function adoptGenJob(job){
   genJob = job;
   busy = true;
   writeGenStore(job.jobId, startedAt, kind, model);
+  if (chatPending && window.nyCabinet && window.nyCabinet.queued) {
+    try { window.nyCabinet.queued(job.jobId); } catch (_) {}
+  }
   startGenPoll();
   paintGenProgress();
 }
@@ -3906,6 +3909,7 @@ function showGenDone(job){
     _prompt: draft,
     text: job.text || ready,
     type: type,
+    jobId: job.jobId || null,
     workId: job.workId || null,
     cost: job.cost,
     balance: job.balance,
