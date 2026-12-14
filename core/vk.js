@@ -1567,7 +1567,7 @@ async function postFile(url, field, file, timeoutMs) {
     }
 }
 
-async function deliverFile(token, peerId, caption, attachment, deadline, randomId) {
+async function deliverFile(token, peerId, caption, attachment, deadline, randomId, keyboard) {
     if (deadline && deadline - Date.now() <= 0) {
         const error = new Error('vk upload');
         error.deadlineSpent = true;
@@ -1578,7 +1578,7 @@ async function deliverFile(token, peerId, caption, attachment, deadline, randomI
         peer_id: String(peerId),
         random_id: randomId || deliveryRandomId(),
         attachment,
-        keyboard: mainMenu(peerId)
+        keyboard: keyboard || mainMenu(peerId)
     };
     if (caption) params.message = String(caption).slice(0, 3500);
     try {
@@ -1853,7 +1853,7 @@ async function samePicture(left, right) {
     return diff / a.length < 35;
 }
 
-async function sendPhoto(token, peerId, file, caption) {
+async function sendPhoto(token, peerId, file, caption, keyboard) {
     let blob = await messagePhoto(file, 2048);
     let shrunk = false;
     if (blob.buffer.length > 1.5 * 1024 * 1024) {
@@ -1865,7 +1865,7 @@ async function sendPhoto(token, peerId, file, caption) {
     for (let attempt = 1; attempt <= 3; attempt++) {
         try {
             const attachment = await uploadMessagePhoto(token, peerId, blob);
-            await deliverFile(token, peerId, caption, attachment, undefined, randomId);
+            await deliverFile(token, peerId, caption, attachment, undefined, randomId, keyboard);
             return;
         } catch (error) {
             lastError = error;
@@ -2026,10 +2026,10 @@ async function sendMedia(token, peerId, buffer, kind, caption, deadline) {
     console.log(kind === 'video' ? 'ВК: в чат ушло видео этой генерации.' : 'ВК: в чат ушло аудио этой генерации.');
 }
 
-async function sendImage(token, peerId, buffer, caption) {
-    const file = await fileForVk(buffer);
+async function sendImage(token, peerId, buffer, caption, original) {
+    const file = original?.file || await fileForVk(buffer);
     try {
-        await sendPhoto(token, peerId, file, caption);
+        await sendPhoto(token, peerId, file, caption, original?.keyboard);
         console.log('ВК: в чат ушло фото этой генерации.');
     } catch (error) {
         const mismatch = /photo mismatch/.test(String(error && error.message || ''));
@@ -2037,7 +2037,7 @@ async function sendImage(token, peerId, buffer, caption) {
         console.error(mismatch
             ? 'ВК сохранил другую картинку. Отправляю файл с изображением этой генерации.'
             : `ВК не вставил фото (${error.message || ''}). Отправляю файлом.`);
-        await sendDoc(token, peerId, file, caption);
+        await sendDoc(token, peerId, file, caption, original?.file.filename);
     }
 }
 
@@ -2510,6 +2510,10 @@ async function runJob(token, peerId, account, job) {
         });
         progress?.stage('sending');
         const done = `Готово. Списано ${result.cost} кр. Осталось ${result.balance}.`;
+        const originalKeyboard = job.modelKey === banana3.key && workSaved(result.workId) &&
+            String(accountId(peerId)) === String(account) && Number(peerId) < 2000000000
+            ? fileFallbackKeyboard(account, peerId, job.groupId, [{ id: result.workId, label: 'Скачать оригинал' }])
+            : '';
         try {
             if (result.buffer && result.type === 'image') {
                 const pictures = [result.buffer].concat(result.extra || []).filter(Boolean);
@@ -2520,8 +2524,10 @@ async function runJob(token, peerId, account, job) {
                         const caption = sent === 0 ? done : '';
                         if (job.modelKey === banana3.key) {
                             const type = works.sniffMime('image', picture);
-                            const filename = 'nano-banana-3.' + type.split('/')[1];
-                            await sendDoc(token, peerId, { buffer: picture, type, filename }, caption, filename);
+                            const filename = 'nano-banana-3.' + (type === 'image/jpeg' ? 'jpg' : type.split('/')[1]);
+                            await sendImage(token, peerId, picture, caption, {
+                                file: { buffer: picture, type, filename }, keyboard: originalKeyboard
+                            });
                         } else {
                             await sendImage(token, peerId, picture, caption);
                         }
@@ -2567,7 +2573,7 @@ async function runJob(token, peerId, account, job) {
             const keyboard = !saved
                 ? supportLockKeyboard(account, job.groupId)
                 : result.type === 'image'
-                    ? worksOpenKeyboard(account, peerId, job.groupId)
+                    ? originalKeyboard || worksOpenKeyboard(account, peerId, job.groupId)
                     : fileFallbackKeyboard(account, peerId, job.groupId, tracks);
             const head = unknown ? UNCERTAIN_SEND : done;
             await sendText(token, peerId, saved ? `${done} ${where}` : `${head} ${where}`, keyboard);

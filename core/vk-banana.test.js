@@ -52,17 +52,23 @@ test('ВК · все модели доступны по страницам, но
     }
 });
 
-function fixture(t, peer) {
+function fixture(t, peer, opts = {}) {
     let selected = '';
     const messages = [], runs = [], uploads = [], edits = [];
-    const image = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const image = opts.image || Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
     t.mock.method(db, 'getVkMode', async () => '');
     t.mock.method(db, 'getCurrentModel', async () => selected);
     t.mock.method(db, 'setCurrentModel', async (_, model) => { selected = model; return true; });
     t.mock.method(axios, 'post', async (url, data) => {
         if (url === 'https://upload.invalid/file') {
             uploads.push(data.getBuffer());
+            if (opts.rejectDoc) return {status:200, data:{error:'upload rejected'}};
             return {status:200, data:{file:'original'}};
+        }
+        if (url === 'https://upload.invalid/photo') {
+            uploads.push(data.getBuffer());
+            if (opts.rejectPhoto) return {status:200, data:{error:'upload rejected'}};
+            return {status:200, data:{photo:'[{"id":1}]', server:1, hash:'hash'}};
         }
         const params = Object.fromEntries(new URLSearchParams(data));
         if (url.endsWith('/messages.getById')) {
@@ -75,8 +81,11 @@ function fixture(t, peer) {
         }
         if (url.endsWith('/messages.send')) {
             messages.push(params);
+            if (params.attachment && opts.uncertain) throw new Error('socket hang up');
             return {data:{response:messages.length}};
         }
+        if (url.endsWith('/photos.getMessagesUploadServer')) return {data:{response:{upload_url:'https://upload.invalid/photo'}}};
+        if (url.endsWith('/photos.saveMessagesPhoto')) return {data:{response:[{owner_id:-1,id:55}]}};
         if (url.endsWith('/docs.getMessagesUploadServer')) return {data:{response:{upload_url:'https://upload.invalid/file'}}};
         if (url.endsWith('/docs.save')) return {data:{response:{doc:{owner_id:1,id:2}}}};
         assert.fail(url);
@@ -87,7 +96,7 @@ function fixture(t, peer) {
     });
     t.mock.method(gen, 'run', async opt => {
         runs.push(opt);
-        return {type:'image', buffer:image, cost:catalog.quote(opt.model, opt), balance:50};
+        return {type:'image', buffer:image, cost:catalog.quote(opt.model, opt), balance:50, workId:opts.workId};
     });
     const last = () => messages.at(-1);
     const menu = () => buttons(last().keyboard);
@@ -106,8 +115,12 @@ function fixture(t, peer) {
     return {start, say, pick, last, menu, runs, prepare, uploads, image, messages, edits};
 }
 
+async function sampleImage() {
+    return require('sharp')({create:{width:120, height:80, channels:4, background:{r:90,g:50,b:100,alpha:0.5}}}).png().toBuffer();
+}
+
 test('ВК · подтверждение одноразовое, устаревшие кнопки и чужое сообщество не запускают запрос', async t => {
-    const f = fixture(t, 1001);
+    const f = fixture(t, 1001, {image: await sampleImage(), workId:502, rejectDoc:true});
     await f.start();
     assert.equal(f.menu().filter(b => /^cheap_|^normal_/.test(b.value)).length, 7);
     const old = f.menu()[0];
@@ -122,7 +135,7 @@ test('ВК · подтверждение одноразовое, устарев�
     await f.say(run, '', '456');
     assert.equal(f.prepare.mock.callCount(), 0);
     await Promise.all([f.say(run), f.say(run)]);
-    await new Promise(resolve => setImmediate(resolve));
+    for (let i=0; !f.edits.length && i<100; i++) await new Promise(resolve => setTimeout(resolve,10));
     assert.equal(f.prepare.mock.callCount(), 1);
     assert.equal(f.prepare.mock.calls[0].arguments[0].audience, 'vk');
     assert.equal(f.runs.length, 1);
@@ -131,8 +144,15 @@ test('ВК · подтверждение одноразовое, устарев�
     assert.equal(f.runs[0].aspectRatio, '16:9');
     assert.deepEqual(f.runs[0].tune, {background:'transparent'});
     assert.equal(f.uploads.length, 1);
-    assert.ok(f.uploads[0].includes(f.image));
-    assert.equal(f.last().attachment, 'doc1_2');
+    assert.ok(f.uploads[0].includes('name="photo"'));
+    assert.ok(f.uploads[0].includes('image/jpeg'));
+    assert.equal(f.last().attachment, 'photo-1_55');
+    const original = JSON.parse(f.last().keyboard).buttons[0][0].action;
+    assert.equal(original.label, 'Скачать оригинал');
+    const url = new URL(original.link);
+    assert.equal(url.pathname,'/api/works/502/file');
+    assert.equal(require('./auth').verifyFileToken(url.searchParams.get('ft'),502),'-1001');
+    assert.equal(require('./auth').verifyFileToken(url.searchParams.get('ft'),503),null);
     const initial = f.messages.findIndex(m=>m.message?.includes('Около 0%'));
     assert.ok(initial >= 0);
     assert.equal(f.edits.length,1);
@@ -201,3 +221,26 @@ test('ВК · ожидание редактируется на месте, пр�
     assert.equal(f.messages.filter(m=>m.message?.includes('Около')).length,1);
     assert.equal(f.uploads.length,0);
 });
+
+for (const mode of ['doc','reject','uncertain']) {
+    test('ВК · резервная доставка Nano Banana 3 без второй генерации · ' + mode, async t => {
+        const f = fixture(t,1005,{image:await sampleImage(),workId:812,
+            rejectPhoto:mode!=='uncertain',rejectDoc:mode==='reject',uncertain:mode==='uncertain'});
+        t.mock.method(global,'setTimeout',callback=>setImmediate(callback));
+        await vk.runJob('test',1005,-1005,{modelKey:key,quality:'cheap_4k',confirmedPrice:12,
+            prompt:'Осенний лес',groupId:'123'});
+        assert.equal(f.runs.length,1);
+        if (mode==='doc') {
+            assert.equal(f.last().attachment,'doc1_2');
+            assert.ok(f.uploads.at(-1).includes(f.image));
+        } else {
+            assert.ok(!f.last().attachment);
+            assert.match(f.last().keyboard,/Скачать оригинал/);
+            assert.ok(f.edits.every(e=>!e.params.message.includes('100%')));
+        }
+        if (mode==='uncertain') {
+            assert.equal(f.uploads.length,1);
+            assert.equal(f.messages.filter(m=>m.attachment).length,1);
+        }
+    });
+}
