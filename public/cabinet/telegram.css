@@ -130,3 +130,27 @@
   .ny-home .welcome button{flex:1;min-height:44px;font-size:12px;line-height:1.2;padding:4px}
   .ny-home .welcome button svg{display:none}
 }
+
+/* Editor */
+.ny-cabinet .ny-draft-line{display:flex;align-items:center;gap:6px;justify-content:space-between;color:var(--mut);font-size:11px;line-height:1.3}
+.ny-cabinet .ny-draft-line span{min-width:0;overflow-wrap:anywhere}
+.ny-cabinet .ny-fresh,.ny-cabinet .ny-remove{background:none;border:0;color:var(--accent);font:inherit;font-weight:700;padding:5px 1px;flex:none;min-height:32px}
+.ny-cabinet .ny-drafts{margin:0 0 14px;padding:0 14px;background:var(--card);border:1px solid var(--line);border-radius:18px}
+.ny-cabinet .ny-drafts summary{display:flex;gap:9px;align-items:center;min-height:50px;list-style:none;cursor:pointer}
+.ny-cabinet .ny-drafts summary::-webkit-details-marker{display:none}
+.ny-cabinet .ny-drafts summary span{padding:3px 8px;font-size:12px;border-radius:10px;color:var(--gold);background:#ffd55d19}
+.ny-cabinet .ny-drafts summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin:0 5px 4px auto}
+.ny-cabinet .ny-drafts[open] summary::after{transform:rotate(225deg);margin-bottom:-4px}
+.ny-cabinet .ny-drafts p,.ny-cabinet .ny-editor-note{color:var(--mut);font-size:12px;line-height:1.45;margin:0 0 12px}
+.ny-cabinet .ny-editor-note{color:var(--gold)}
+.ny-cabinet .ny-draft{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line)}
+.ny-cabinet .ny-resume{flex:1;min-width:0;background:none;font:inherit;text-align:left;border:0;color:var(--text);padding:12px 0}
+.ny-cabinet .ny-resume small{color:var(--accent);font-weight:700;font-size:12px}
+.ny-cabinet .ny-resume span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:14px;line-height:1.45;overflow:hidden;overflow-wrap:anywhere;margin-top:3px}
+.ny-cabinet .ny-remove{font-size:12px;color:#ffb8c7;min-height:44px}
+.ny-cabinet .gallery{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.ny-cabinet .gallery .tile{min-width:0;overflow-wrap:anywhere}
+.ny-cabinet .gallery .ny-edit{width:calc(100% - 16px);margin:0 8px 6px;border:1px solid #aa8beb40;background:#a987ff20;color:var(--accent);border-radius:11px;min-height:40px;font-size:13px;font-weight:750}
+.ny-cabinet .gallery .ny-edit:active{background:#a987ff40}
+.ny-cabinet .gallery .tile .cap span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ny-cabinet .ny-data{margin-top:14px}

@@ -168,7 +168,7 @@
     welcome.insertAdjacentHTML('afterbegin','<h2>С чего начать?</h2><p>Выберите модель для своей задачи или возьмите готовый шаблон.</p>');
     welcome.insertAdjacentHTML('beforeend','<button type="button" data-ny-link="tpl">Взять шаблон '+icon('tpl')+'</button>');
   }
-  function paint() {
+  function paintShell() {
     try {
       if (!available() || String(me.user_id) !== account) return unmount();
       if (classic) {
@@ -184,6 +184,21 @@
         view.insertAdjacentHTML('afterbegin',poster(tab));
       }
     } catch (_) { unmount(); }
+  }
+  let editorRequested = false;
+  function paint() {
+    paintShell();
+    if (classic || !root.classList.contains('ny-cabinet') || !available() || String(me.user_id) !== account) return;
+    if (!editorRequested) {
+      editorRequested = true;
+      const script = document.createElement('script');
+      script.src = '/cabinet/editor.js';
+      document.head.appendChild(script);
+    }
+    // Draft support is optional. A storage or script failure must never block host navigation.
+    if (window.nyCabinet.editor) {
+      try { window.nyCabinet.editor(); } catch (_) {}
+    }
   }
   view.addEventListener('click', event => {
     if (!root.classList.contains('ny-cabinet') || !available()) return;
