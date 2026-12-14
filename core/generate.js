@@ -113,7 +113,7 @@ async function prepare({ userId, modelKey, hasImage, hasText, charge, strict, du
 }
 
 // Выполняет генерацию: держит замок, списывает кредиты и фиксирует статистику.
-async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt, tune }) {
+async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt, tune, onStage }) {
     const id = String(userId);
     if (busy.has(id)) throw new GenError('Дождитесь завершения предыдущей генерации', 'busy');
     busy.add(id);
@@ -165,6 +165,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
                 audioBuffer: audioBuffer || null,
                 audioMime: audioMime || 'audio/ogg',
                 ...(model.key === banana3.key ? { operationKey: chargeId } : {}),
+                ...(model.provider === 'bratukha' && onStage ? { onStage } : {}),
                 spec: model
             });
         } catch (error) {

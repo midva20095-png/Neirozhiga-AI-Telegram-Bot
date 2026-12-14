@@ -54,7 +54,7 @@ test('ВК · все модели доступны по страницам, но
 
 function fixture(t, peer) {
     let selected = '';
-    const messages = [], runs = [], uploads = [];
+    const messages = [], runs = [], uploads = [], edits = [];
     const image = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
     t.mock.method(db, 'getVkMode', async () => '');
     t.mock.method(db, 'getCurrentModel', async () => selected);
@@ -65,6 +65,14 @@ function fixture(t, peer) {
             return {status:200, data:{file:'original'}};
         }
         const params = Object.fromEntries(new URLSearchParams(data));
+        if (url.endsWith('/messages.getById')) {
+            const id = Number(params.message_ids);
+            return {data:{response:{items:[{conversation_message_id:id+100}]}}};
+        }
+        if (url.endsWith('/messages.edit')) {
+            edits.push({params, sent:messages.length});
+            return {data:{response:1}};
+        }
         if (url.endsWith('/messages.send')) {
             messages.push(params);
             return {data:{response:messages.length}};
@@ -95,7 +103,7 @@ function fixture(t, peer) {
         assert.equal(selected, key);
         await say(null, 'Сделай зимний пейзаж');
     };
-    return {start, say, pick, last, menu, runs, prepare, uploads, image};
+    return {start, say, pick, last, menu, runs, prepare, uploads, image, messages, edits};
 }
 
 test('ВК · подтверждение одноразовое, устаревшие кнопки и чужое сообщество не запускают запрос', async t => {
@@ -125,6 +133,13 @@ test('ВК · подтверждение одноразовое, устарев�
     assert.equal(f.uploads.length, 1);
     assert.ok(f.uploads[0].includes(f.image));
     assert.equal(f.last().attachment, 'doc1_2');
+    const initial = f.messages.findIndex(m=>m.message?.includes('Около 0%'));
+    assert.ok(initial >= 0);
+    assert.equal(f.edits.length,1);
+    assert.equal(f.edits[0].sent,f.messages.length);
+    assert.equal(f.edits[0].params.cmid,String(initial+101));
+    assert.match(f.edits[0].params.message,/Готово · 100%/);
+    assert.equal(f.edits[0].params.keyboard,undefined);
 });
 
 test('ВК · 8K без прозрачности, возврат, отмена и смена цены до запуска', async t => {
@@ -162,4 +177,27 @@ test('ВК · при новом ошибочном запросе старое �
     assert.match(f.last().message, /от 3 до/);
     await f.say(run);
     assert.equal(f.prepare.mock.callCount(), 0);
+});
+
+test('ВК · ожидание редактируется на месте, при ошибке шкала останавливается до 100%', async t => {
+    const f = fixture(t, 1004);
+    let tick;
+    t.mock.method(global, 'setInterval', callback => { tick = callback; return {}; });
+    gen.run.mock.mockImplementation(async job => {
+        job.onStage('queued');
+        tick();
+        await new Promise(resolve => setImmediate(resolve));
+        throw Object.assign(new Error('Не удалось создать картинку'), {code:'user'});
+    });
+    await f.start();
+    await f.pick('cheap_2k');
+    await f.pick('auto');
+    await f.pick('run');
+    for (let i=0; i<3; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.edits.length,2);
+    assert.equal(f.edits[0].params.cmid,f.edits[1].params.cmid);
+    assert.match(f.edits[0].params.message,/Запрос в очереди/);
+    assert.equal(f.edits[1].params.message,'Генерация остановлена.');
+    assert.equal(f.messages.filter(m=>m.message?.includes('Около')).length,1);
+    assert.equal(f.uploads.length,0);
 });

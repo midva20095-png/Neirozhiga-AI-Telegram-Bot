@@ -15,7 +15,7 @@ const maintenance = require('./maintenance');
 const promo = require('./promo');
 const pay = require('./pay');
 const payAttempt = require('./pay-attempt');
-const videoWait = require('./video-wait');
+const chatProgress = require('./chat-progress');
 const works = require('./works');
 const { crumb, hereLine } = require('./nav');
 const chatMenu = require('./telegram-menu');
@@ -1273,25 +1273,21 @@ async function startBot(app, ready) {
         const notes = [];
         if (aspectRatio) notes.push(`📐 ${aspectRatio}`);
         if (job.duration) notes.push(`⏱ ${job.duration} сек`);
-        const video = videoWait.isVideo(prepared.model);
-        const waitMessage = await ctx.reply(video ? videoWait.line(0) : '⏳ *Генерирую ответ...*', video ? {} : { parse_mode: 'Markdown' });
-        let videoTimer = null;
-        let videoLive = false;
-        if (video) {
-            const started = Date.now();
-            let shown = videoWait.line(0);
-            videoLive = true;
-            videoTimer = setInterval(() => {
-                if (!videoLive) return;
-                const next = videoWait.line(Date.now() - started);
-                if (next === shown) return;
-                shown = next;
-                ctx.telegram.editMessageText(ctx.chat.id, waitMessage.message_id, undefined, next).catch(() => {});
-            }, 8000);
+        const progress = chatProgress.create(prepared.model, job.quality);
+        const waitMessage = progress
+            ? await ctx.reply(progress.initial)
+            : await ctx.reply('⏳ *Генерирую ответ...*', { parse_mode: 'Markdown' });
+        progress?.watch(text => ctx.telegram.callApi('editMessageText', {
+            chat_id: ctx.chat.id, message_id: waitMessage.message_id, text
+        }, { signal: AbortSignal.timeout(4000) }));
+        async function endWait(outcome) {
+            if (progress) return progress.finish(outcome);
+            try { await ctx.deleteMessage(waitMessage.message_id); } catch (e) {}
         }
         try {
             const result = await gen.run({
                 userId,
+                onStage: progress?.stage,
                 prompt: job.prompt,
                 model: prepared.model,
                 plugin: prepared.plugin,
@@ -1305,13 +1301,13 @@ async function startBot(app, ready) {
                 audioMime: job.audioMime,
                 audioSeconds: job.audioSeconds
             });
-            videoLive = false;
-            if (videoTimer) clearInterval(videoTimer);
-            videoTimer = null;
-            try { await ctx.deleteMessage(waitMessage.message_id); } catch (e) {}
+            if (progress) progress.stage('sending');
+            else await endWait();
             try {
                 await sendResult(ctx, result, notes.length ? notes.join(' | ') + ' | ' : '');
+                await progress?.finish('sent');
             } catch (error) {
+                await progress?.finish('delivery');
                 console.error('gen delivery');
                 try {
                     const extra = deliveryMissedExtra(ctx.from.id, result);
@@ -1321,13 +1317,10 @@ async function startBot(app, ready) {
             }
             return;
         } catch (error) {
-            videoLive = false;
-            if (videoTimer) clearInterval(videoTimer);
-            videoTimer = null;
+            await endWait('error');
             const { QUIET_ERROR } = gen;
             const shown = gen.userMessage(error);
             if (shown === QUIET_ERROR) db.note('gen', `${job.modelKey}: ${error.message || 'ошибка'}`).catch(() => {});
-            try { await ctx.deleteMessage(waitMessage.message_id); } catch (e) {}
             if (error.code === 'no_credits') return notLowBalance(ctx, prepared.model, prepared.price);
             await ctx.reply(`⚠️ ${gen.userMessage(error)}`);
         }

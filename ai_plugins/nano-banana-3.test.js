@@ -99,8 +99,11 @@ function mockProvider(t, outcome) {
 
 test('реальный плагин с тестовым транспортом загружает 14 фото, создаёт один заказ и опрашивает его',async t=>{
     const {ops,uploads,polls,image}=mockProvider(t);
+    const stages=[];
     const result=await plugin.processRequest({spec,prompt,quality:'normal_4k',aspectRatio:'21:9',
+        onStage: stage => stages.push(stage),
         tune:{background:'transparent'},fileBuffers:Array(14).fill(image),pauseMs:0});
+    assert.deepEqual(stages,['upload','queued','generating','download']);
     assert.equal(uploads.length,14);
     assert.equal(ops.length,1);
     assert.equal(polls.length,2);
@@ -129,8 +132,12 @@ for (const audience of ['tg','vk']) test(audience+' · на всех семи т
         const prepared=await gen.prepare(args);
         assert.equal(prepared.plugin,plugin);
         assert.equal(prepared.price,credits);
+        const stages=[];
         const result=await gen.run({...args,prompt,model:prepared.model,keepModel:true,
+            onStage: stage => { stages.push(stage); throw new Error('unavailable chat'); },
             plugin:{processRequest:ctx=>plugin.processRequest({...ctx,pauseMs:0})}});
+        assert.equal(stages[0],'queued');
+        assert.equal(stages.at(-1),'download');
         assert.equal(result.cost,credits);
         assert.equal(result.balance,100-credits);
         assert.equal(debits.at(-1).amount,credits);
