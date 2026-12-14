@@ -328,7 +328,7 @@ function listModels({ includeDisabled = false, audience = 'tg' } = {}) {
         const o = overrides.models[m.key] || {};
         const telegramOn = typeof o.enabled === 'boolean' ? o.enabled : defaultEnabled(m);
         const vkFlag = overrides.vk_models[m.key];
-        const vkOn = vkFlag && typeof vkFlag.enabled === 'boolean' ? vkFlag.enabled : (m.vkDefault ?? telegramOn);
+        const vkOn = vkFlag && typeof vkFlag.enabled === 'boolean' ? vkFlag.enabled : telegramOn;
         return {
             ...m,
             order: idx,

@@ -20,7 +20,7 @@ const options = Object.entries(rates).flatMap(([mode, sizes]) =>
 const spec = {
     key, name: 'Nano Banana 3', short: 'Nano Banana 3',
     desc: 'Создание и правка картинок до 8K. В режиме «Эконом» доступны 1K, 2K и 4K.',
-    group: 'image', kind: 'image', provider: 'bratukha', site: true, image: 'optional', vkDefault: false,
+    group: 'image', kind: 'image', provider: 'bratukha', site: true, image: 'optional',
     ratio: true, aspects, cost: options[0].cost, quality: options[0].id,
     qualities: options.map(({ id, name, cost }) => ({ id, name, cost }))
 };

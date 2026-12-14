@@ -61,3 +61,56 @@ test('приложение ВК остаётся на своём адресе и
     assert.equal(html.includes('Кафедра НЕЙРОЯГА AI'), true);
     assert.equal(html.includes('data-go="academy"'), false);
 });
+
+for (const audience of ['tg', 'vk']) {
+    test(`Nano Banana 3 · поиск, цены и отправка в мини-приложении ${audience}`,
+        { timeout: 45000, skip: !process.env.CHROME_PATH }, async t => {
+            const { openPage, goTab, loadPlaywright, TG_BASE } = require('../scripts/miniapp-layout');
+            const vk = audience === 'vk';
+            if (vk) require('./build.js');
+            const publicDir = path.resolve(__dirname, '../public');
+            const html = path.join(vk ? path.join(__dirname, 'build') : publicDir, 'index.html');
+            const browser = await loadPlaywright().chromium.launch({
+                executablePath: process.env.CHROME_PATH, args: ['--no-sandbox']
+            });
+            t.after(() => browser.close());
+            const { page } = await openPage(browser, {
+                html, publicDir, audience, model: 'flash', tg: vk ? undefined : TG_BASE,
+                search: vk ? '?vk_app_id=54901511&vk_platform=mobile_iphone&vk_user_id=77&sign=abc' : ''
+            });
+            page.setDefaultTimeout(6000);
+            const posts = [];
+            await page.route('**/api/set-model', route => {
+                const model = route.request().postDataJSON().model;
+                posts.push(model);
+                return route.fulfill({ json: { success: true, model } });
+            });
+            await page.route('**/api/generate', route => {
+                posts.push(route.request().postDataJSON());
+                return route.fulfill({ json: { type:'text', text:'ok', cost:24, balance:1226 } });
+            });
+            await goTab(page, 'gen');
+            await page.click('#chatmodel');
+            await page.fill('#sheetq', 'Nano Banana 3');
+            await page.click('[data-pick="nano-banana-3"]');
+            await page.click('#chatgear');
+            const modes = page.locator('[data-q]');
+            assert.equal(await modes.count(), 7);
+            assert.equal(await page.locator('[data-asp]').count(), 11);
+            for (const [i, cost] of [12,12,12,12,15,24,60].entries()) {
+                await modes.nth(i).click();
+                assert.ok((await page.getAttribute('#chatline', 'data-price')).includes(String(cost)));
+            }
+            await page.click('[data-q="normal_4k"]');
+            await page.click('[data-asp="16:9"]');
+            await page.click('#chatgear');
+            await page.fill('#prompt', 'Летний пейзаж');
+            const response = page.waitForResponse('**/api/generate');
+            await page.click('#go');
+            await response;
+            assert.equal(posts.length, 2);
+            assert.equal(posts[0], 'nano-banana-3');
+            assert.deepEqual([posts[1].model, posts[1].quality, posts[1].format],
+                [posts[0], 'normal_4k', '16:9']);
+        });
+}
