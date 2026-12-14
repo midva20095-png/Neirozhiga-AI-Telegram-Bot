@@ -20,7 +20,7 @@ async function start(t,extra={}) {
   const ready = async()=>{ await p.waitForFunction(()=>!!window.nyCabinet?.editor); await p.waitForSelector('#prompt'); };
   const reload = async()=>{await p.reload();await ready();};
   await ready();
-  return {p,tab,reload,posts};
+  return {p,tab,reload,posts,browser};
 }
 test('Telegram drafts survive reload, stay per account and keep new prompts when switching works',options,async t=>{
   const {p,tab,reload,posts}=await start(t);
@@ -165,7 +165,8 @@ test('Reopening during a long job resumes the same job, only a failed job restor
   const send=async value=>{
     await p.fill('#prompt',value);
     await p.click('#go');
-    await p.waitForFunction(id=>JSON.parse(localStorage.getItem('nyEditor.v1.501.active')||'{}').jobId===id,jobId);
+    await p.waitForFunction(id=>Object.keys(localStorage).some(k=>k.startsWith('nyEditor.v1.501.') &&
+      JSON.parse(localStorage.getItem(k) || '{}')?.jobId===id),jobId);
   };
   await send(text);
   status='done';
@@ -184,4 +185,164 @@ test('Reopening during a long job resumes the same job, only a failed job restor
   await p.waitForFunction(()=>!readGenStore() && !busy && last?.error==='Отказ');
   assert.equal(await p.inputValue('#prompt'),'Второй запрос');
   assert.deepEqual(posts,['/api/generate','/api/generate']);
+});
+test('Two Telegram windows sharing one origin can type, park, reload and delete independently', options,async t=>{
+  const {p,browser,posts}=await start(t);
+  const {page:q}=await openPage(browser,{context:p.context(),publicDir,html:path.join(publicDir,'index.html'),
+    audience:'tg',model:'nano-banana',tg:TG_BASE,history:true});
+  q.setDefaultTimeout(4500);
+  q.on('request',r=>{if (r.method()==='POST') posts.push(new URL(r.url()).pathname);});
+  await q.waitForFunction(()=>!!window.nyCabinet?.editor);
+  const pages=[p,q];
+  const openList=async page=>{await page.click('#tabs [data-t="hist"]');await page.waitForSelector('.ny-drafts')};
+  const labels=page=>page.locator('.ny-resume span').allTextContents();
+  await Promise.all(pages.map((page,i)=>page.fill('#prompt','Окно '+i)));
+  await Promise.all(pages.map(async(page,i)=>{
+    await page.reload();
+    await page.waitForFunction(()=>!!window.nyCabinet?.editor);
+    assert.equal(await page.inputValue('#prompt'),'Окно '+i);
+  }));
+  await Promise.all(pages.map(page=>page.click('.ny-fresh')));
+  await Promise.all(pages.map(openList));
+  for(const page of pages)assert.deepEqual((await labels(page)).sort(),['Окно 0','Окно 1']);
+  const del=p.locator('.ny-draft').filter({hasText:'Окно 0'}).locator('.ny-remove');
+  await del.click();await del.click();
+  await q.waitForFunction(()=>document.querySelectorAll('.ny-resume').length===1);
+  assert.deepEqual(await labels(q),['Окно 1']);
+  await q.click('.ny-resume');
+  assert.equal(await q.inputValue('#prompt'),'Окно 1');
+  await q.fill('#prompt','Заменён только второй');
+  await q.click('.ny-fresh');
+  await p.reload();await openList(p);
+  assert.deepEqual(await labels(p),['Заменён только второй']);
+  assert.deepEqual(posts,[]);
+});
+test('Opening an existing work never replaces the original text when either storage write fails',options,async t=>{
+  const {p,tab,reload,posts}=await start(t);
+  for(const failAt of [1,2]){
+    const msg='Сохранить мою идею '+failAt;
+    await p.fill('#prompt',msg);
+    await tab('hist');
+    await p.evaluate(n=>{
+      let writes=0;
+      const set=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(k,v){
+        if(this===localStorage && k.startsWith('nyEditor.') && ++writes===n)
+          throw new DOMException('Full','QuotaExceededError');
+        return set.call(this,k,v);
+      };
+    },failAt);
+    await p.locator('.gallery .ny-edit').first().click();
+    assert.match(await p.innerText('.ny-editor-note'),/Не удалось сохранить/);
+    await tab('gen');
+    assert.equal(await p.inputValue('#prompt'),msg);
+    await reload();
+    assert.equal(await p.inputValue('#prompt'),msg);
+    await tab('hist');
+    assert.deepEqual(await p.locator('.ny-resume span').allTextContents(),[msg]);
+    await tab('gen');
+  }
+  assert.deepEqual(posts,[]);
+});
+test('An attachment reminder survives editing, multiple restarts and parking without retaining a file',options,async t=>{
+  const {p,tab,reload,posts}=await start(t);
+  await p.fill('#prompt','Вариант с фото');
+  await p.setInputFiles('#genfile',path.join(publicDir,'cover.jpg'));
+  await p.waitForSelector('[data-unchat]');
+  for(let i=0;i<3;i++){
+    await reload();
+    assert.equal(await p.locator('[data-unchat]').count(),0);
+    assert.match(await p.innerText('.ny-draft-line'),/Прикрепите файлы заново/);
+    await p.fill('#prompt','Правка '+i);
+    assert.match(await p.innerText('.ny-draft-line'),/Прикрепите файлы заново/);
+  }
+  await p.click('.ny-fresh');
+  await tab('hist');await p.click('.ny-resume');
+  assert.match(await p.innerText('.ny-draft-line'),/Прикрепите файлы заново/);
+  await p.setInputFiles('#genfile',path.join(publicDir,'cover.jpg'));
+  await p.waitForSelector('[data-unchat]');
+  assert.doesNotMatch(await p.innerText('.ny-draft-line'),/Прикрепите файлы заново/);
+  await p.click('[data-unchat]');
+  await reload();
+  assert.doesNotMatch(await p.innerText('.ny-draft-line'),/Прикрепите файлы заново/);
+  assert.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/data:image|data:audio|base64/);
+  assert.deepEqual(posts,[]);
+});
+test('Old active and saved drafts, settings and account ownership survive an upgrade',options,async t=>{
+  const {p,tab,reload,posts}=await start(t);
+  await p.evaluate(()=>{
+    const old={model:'nano-banana',aspect:'4:5',text:'Старая идея',updated:100,files:true};
+    localStorage.setItem('nyEditor.v1.501.active',JSON.stringify(old));
+    localStorage.setItem('nyEditor.v1.501.saved',JSON.stringify([{...old,text:'Архив один'},{...old,text:'Архив два'}]));
+    localStorage.setItem('nyEditor.v1.502.saved',JSON.stringify([{...old,text:'Чужая идея'}]));
+  });
+  for(let i=0;i<2;i++){
+    await reload();
+    assert.equal(await p.inputValue('#prompt'),'Старая идея');
+    assert.equal(await p.evaluate(()=>pickedAspect),'4:5');
+    assert.match(await p.innerText('.ny-draft-line'),/Прикрепите файлы заново/);
+    await tab('hist');
+    assert.deepEqual((await p.locator('.ny-resume span').allTextContents()).sort(),['Архив два','Архив один','Старая идея']);
+  }
+  assert.match(await p.evaluate(()=>localStorage.getItem('nyEditor.v1.502.saved')),/Чужая идея/);
+  assert.deepEqual(posts,[]);
+});
+test('A full draft list allows swapping and never evicts a draft to open a work',options,async t=>{
+  const {p,tab,reload,posts}=await start(t);
+  const texts=Array.from({length:13},(_,i)=>'Идея '+(i+1));
+  for(const text of texts){
+    await p.fill('#prompt',text);
+    await p.click('.ny-fresh');
+  }
+  assert.equal(await p.inputValue('#prompt'),texts[12]);
+  await tab('hist');
+  await p.locator('.gallery .ny-edit').first().click();
+  assert.match(await p.innerText('.ny-editor-note'),/освободить место/);
+  await p.click('.ny-drafts summary');
+  await p.locator('.ny-resume').last().click();
+  assert.equal(await p.inputValue('#prompt'),texts[0]);
+  await reload();await tab('hist');
+  assert.deepEqual((await p.locator('.ny-resume span').allTextContents()).sort(),texts.sort());
+  assert.deepEqual(posts,[]);
+});
+test('Interrupted legacy import keeps the original copy and does not duplicate rows on retry',options,async t=>{
+  const {p,tab,reload,posts}=await start(t);
+  await p.evaluate(()=>{
+    const v={model:'flash',text:'Активный'};
+    localStorage.setItem('nyEditor.v1.501.active',JSON.stringify(v));
+    localStorage.setItem('nyEditor.v1.501.saved',JSON.stringify([{...v,text:'Первый'},{...v,text:'Второй'}]));
+  });
+  await p.addInitScript(()=>{
+    if(sessionStorage.getItem('already-blocked')) return;
+    sessionStorage.setItem('already-blocked','1');
+    const set=Storage.prototype.setItem;
+    let count=0;
+    Storage.prototype.setItem=function(k,v){
+      if(k.includes('.draft.') && ++count>=2) throw new DOMException('Full','QuotaExceededError');
+      return set.call(this,k,v);
+    };
+  });
+  await reload();
+  assert.equal(await p.inputValue('#prompt'),'Активный');
+  assert.match(await p.innerText('.ny-draft-line'),/Не удалось/);
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('nyEditor.v1.501.saved')).length),2);
+  await reload();
+  assert.equal(await p.inputValue('#prompt'),'Активный');
+  await tab('hist');
+  assert.deepEqual((await p.locator('.ny-resume span').allTextContents()).sort(),['Активный','Второй','Первый']);
+  assert.deepEqual(posts,[]);
+});
+test('Clearing a draft inherited by a second window preserves the first window’s text',options,async t=>{
+  const {p,browser,reload}=await start(t);
+  await p.fill('#prompt','Важный запрос');
+  const {page:q}=await openPage(browser,{context:p.context(),publicDir,html:path.join(publicDir,'index.html'),
+    audience:'tg',model:'nano-banana',tg:TG_BASE,history:true});
+  await q.waitForFunction(()=>!!window.nyCabinet?.editor);
+  assert.equal(await q.inputValue('#prompt'),'Важный запрос');
+  await q.fill('#prompt','');
+  await q.fill('#prompt','Отдельный запрос');
+  await reload();
+  assert.equal(await p.inputValue('#prompt'),'Важный запрос');
+  await p.click('#tabs [data-t="hist"]');
+  assert.deepEqual((await p.locator('.ny-resume span').allTextContents()).sort(),['Важный запрос','Отдельный запрос']);
 });

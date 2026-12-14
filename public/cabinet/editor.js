@@ -13,7 +13,6 @@
   const hasFiles = () => !!(genVoice || genPhoto || genPhotos.length);
   const MAX = 12;
   let unavailable = false;
-  let listError = false;
   function read(name, fallback) {
     try {
       const value = localStorage.getItem(key + name);
@@ -33,9 +32,86 @@
     const list = read(name, []);
     return Array.isArray(list) ? list.filter(valid) : [];
   };
-  const initial = read('active', null);
-  let active = valid(initial) ? initial : null;
-  let saved = records('saved').slice(0, MAX);
+  // Never rewrite another document's snapshot of the user's entire draft list.
+  // Each draft has its own storage key. A freshly opened page forks on first edit.
+  const uid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(36)).join('-');
+  const writer = uid();
+  const draftKey = id => 'draft.' + id + '.saved';
+  const rememberFocus = id => {
+    try { sessionStorage.setItem(key + 'focus', id || ''); } catch (_) {}
+  };
+  let focus = null;
+  try { focus = sessionStorage.getItem(key + 'focus'); } catch (_) {}
+  function getDraft(id) {
+    const row = read(draftKey(id), null);
+    return valid(row) ? {...row, id} : null;
+  }
+  function allDrafts() {
+    try {
+      const ids = Object.keys(localStorage).filter(k => k.startsWith(key + 'draft.') && k.endsWith('.saved'))
+        .map(k => k.slice(key.length + 6,-6));
+      return ids.map(getDraft).filter(Boolean).sort((a,b) => b.updated - a.updated || b.id.localeCompare(a.id));
+    } catch (_) { unavailable = true; return []; }
+  }
+  // Deterministic keys make importing the old list repeatable if two windows start together.
+  // Retain the old data until every record has been written successfully.
+  function importLegacy() {
+    const old = read('active', null);
+    const archive = records('saved');
+    const rows = archive.map((item,i) => ({...item, id:'legacy-'+i, parked:true}));
+    if (valid(old)) rows.push({...old,id:'legacy-current',parked:false});
+    for (const row of rows) {
+      // A tab running the previous release can have written a newer legacy copy.
+      const previous = getDraft(row.id);
+      if (previous && same(row,previous)) continue;
+      if (previous) row.id = uid();
+      if (!write(draftKey(row.id),row)) return false;
+    }
+    if (archive.length && !write('saved', null)) return false;
+    if (valid(old) && !write('active', null)) return false;
+    return true;
+  }
+  const imported = importLegacy();
+  if (!imported) unavailable = true;
+  const initial = imported ? allDrafts() : records('saved').map((row,i)=>({...row,id:'legacy-'+i,parked:true}));
+  const oldActive = imported ? null : read('active',null);
+  let active = valid(oldActive) ? {...oldActive,id:'legacy-current'} :
+    initial.find(r => !r.parked && (focus === null || r.id === focus)) || null;
+  let saved = initial.filter(r => r.id !== active?.id);
+  let missingFiles = false;
+  function refreshList() {
+    if (imported) saved = allDrafts().filter(r => r.id !== active?.id);
+  }
+  function live(row) {
+    const other = row?.id && getDraft(row.id);
+    return !!other && other.version === row.version;
+  }
+  function ours(row) {
+    return row && (row.writer === writer || row.id === focus || !row.writer);
+  }
+  function forget(row) {
+    return !row || !live(row) || write(draftKey(row.id),null);
+  }
+  function storeDraft(record, parked, previous) {
+    if (!imported) return null;
+    const reuse = previous && previous.writer === writer && live(previous);
+    const id = reuse ? previous.id : uid();
+    const row = {text:record.text, model:record.model, aspect:record.aspect, duration:record.duration,
+      quality:record.quality, files:!!record.files, jobId:record.jobId,
+      id,writer,parked,version:uid(),updated:Date.now()};
+    if (!write(draftKey(id),row)) return null;
+    // Never remove an older copy until the replacement is durable.
+    if (!reuse && ours(previous)) {
+      forget(previous);
+    }
+    return row;
+  }
+  function select(row) {
+    active = row;
+    rememberFocus(row?.id);
+    unavailable = false;
+    refreshList();
+  }
   let recent = records('recent').slice(0, 30);
   let started = false;
   let notice = '';
@@ -55,20 +131,38 @@
   }
   function snapshot(text) {
     return {text, model: String(me.current_model || ''), aspect: pickedAspect, duration: pickedDuration,
-      quality: pickedQuality, files: hasFiles(), updated: Date.now()};
+      quality: pickedQuality, files: hasFiles() || missingFiles, updated: Date.now()};
   }
   function same(a, b) {
     return a === b || !!(a && b && a.jobId === b.jobId && a.text === b.text && a.model === b.model && a.aspect === b.aspect &&
       a.duration === b.duration && a.quality === b.quality && a.files === b.files);
   }
-  function keep(next) {
-    if (same(active, next)) return;
-    active = next;
-    unavailable = !write('active', active);
+  function keep(next, completed = false) {
+    if (same(active,next) && !unavailable) return;
+    if (!next) {
+      // Clearing an inherited field in a new window must not delete the original.
+      if ((completed || ours(active)) && !forget(active)) { unavailable = true; return; }
+      missingFiles = false;
+      select(null);
+      return;
+    }
+    const row = storeDraft(next,false,active);
+    if (row) {
+      active = row;
+      unavailable = false;
+      rememberFocus(row.id);
+    } else {
+      // Keep the live text even when storage is disabled. Never claim that it was saved.
+      active = {...active,...next};
+      unavailable = true;
+    }
   }
-  function saveList(next) {
-    saved = next;
-    listError = !write('saved', next.length ? next : null);
+  function park() {
+    refreshList();
+    if (saved.length >= MAX) return 'В «Работах» уже 12 черновиков. Удалите один.';
+    const row = storeDraft(active,true,active);
+    if (!row) return 'Не удалось сохранить черновик. Текст остался в «Создать».';
+    return '';
   }
   function tell(text) {
     let status = view.querySelector('.ny-editor-note');
@@ -102,7 +196,7 @@
     } else if (record.model) {
       hints.push('Прежняя модель недоступна. Проверьте выбранную модель.');
     }
-    if (record.files) hints.push('Прикрепите файлы заново.');
+    missingFiles = !!record.files && !hasFiles();
     notice = hints.join(' ');
     draft = record.text;
     const input = document.getElementById('prompt');
@@ -118,17 +212,28 @@
     if (!cfgReady) { tell('Дождитесь загрузки моделей.'); return false; }
     return true;
   }
-  function edit(record, reason, savedIndex = -1) {
+  function edit(record, reason, fromList = false) {
     if (!mayReplace()) return;
-    const next = saved.filter((_,i) => i !== savedIndex);
-    if (active && !same(active,record) && !next.some(r => same(r,active))) {
-      if (next.length >= MAX) { tell('Удалите один из сохранённых черновиков, чтобы освободить место.'); return; }
-      next.unshift(active);
+    if (active !== record) {
+      if (fromList && !live(record)) {
+        draftList();
+        return tell('Этот черновик изменился в другом окне. Выберите его заново.');
+      }
+      // Stage a new copy before touching either the current text or the selected entry.
+      // If any write fails the composer, model, and previous drafts remain untouched.
+      refreshList();
+      if (active && !fromList && saved.length >= MAX) return tell('Удалите один из сохранённых черновиков, чтобы освободить место.');
+      const next = record.text.trim() ? storeDraft(record,false,null) : null;
+      if (!next && record.text.trim()) return tell('Не удалось сохранить черновик. Текст остался в «Создать».');
+      if (active && !storeDraft(active,true,active)) {
+        forget(next);
+        return tell('Не удалось сохранить черновик. Текст остался в «Создать».');
+      }
+      if (fromList && record.parked) forget(record);
+      select(next);
     }
-    if (savedIndex >= 0 || next.length !== saved.length) saveList(next);
     setComposer(record, reason);
     window.__tune = {};
-    keep(draft.trim() ? snapshot(draft) : null);
     confirmId = '';
     document.querySelector('#tabs [data-t="gen"]').click();
     const field = document.getElementById('prompt');
@@ -145,6 +250,7 @@
       return;
     }
     const text = String(w.prompt || '');
+    recent = records('recent').slice(0,30);
     const cached = recent.find(x => x.id === String(w.id) && x.text.replace(/\s+/g,' ').trim().slice(0,280) === text);
     const reason = cached ? 'Запрос из работы.' : !text ? 'Добавьте описание работы.' :
       text.length >= 280 ? 'Текст может быть обрезан до 280 символов.' : 'Запрос из работы.';
@@ -154,15 +260,15 @@
   function remember(record, workId) {
     if (!workId || !valid(record)) return;
     const id = String(workId);
-    recent = [{...record,id},...recent.filter(x => x.id !== id)].slice(0,30);
+    recent = [{...record,id},...records('recent').filter(x => x.id !== id)].slice(0,30);
     while (!write('recent', recent) && recent.length > 1) recent.pop();
   }
   // The host resumes a long job after reload. Link the text to its exact job, never just its model.
   cabinet.queued = jobId => {
     if (!enabled() || !jobId || !inFlight || !active || active !== inFlight.original ||
         active.text.trim() !== inFlight.record.text || active.jobId === jobId) return;
-    active.jobId = jobId;
-    unavailable = !write('active',active);
+    keep({...active,jobId});
+    inFlight.original = active;
   };
   // Match the exact chat send to its result, never a template, a balance refresh or another job.
   function followSend() {
@@ -179,7 +285,7 @@
     inFlight = null;
     if (!row || row.status !== 'done') return;
     remember(sent.record,row.workId);
-    if (active === sent.original && !draft.trim()) keep(null);
+    if (active === sent.original && !draft.trim()) keep(null,true);
     notice = '';
   }
   function status() {
@@ -194,13 +300,10 @@
       const fresh = button('ny-fresh','Новый запрос',() => {
         if (!active || occupied()) return;
         if (hasFiles()) { notice = 'Уберите вложения перед сменой запроса.'; status(); return; }
-        if (saved.length >= MAX) { notice = 'В «Работах» уже 12 черновиков. Удалите один.'; status(); return; }
-        if (!write('saved',[active,...saved])) {
-          listError = true; status(); return;
-        }
-        listError = false;
-        saved.unshift(active);
-        keep(null);
+        const error = park();
+        if (error) { notice = error; status(); return; }
+        select(null);
+        missingFiles = false;
         notice = '';
         draft = input.value = '';
         input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -210,29 +313,33 @@
       row.append(label,fresh);
       (input.closest('.chatbar') || input).after(row);
     }
-    row.firstElementChild.textContent = unavailable || listError ? 'Не удалось сохранить на устройстве' :
-      notice || (hasFiles() ? 'Сохранён только текст' : 'Черновик на устройстве');
+    row.firstElementChild.textContent = unavailable ? 'Не удалось сохранить на устройстве' :
+      [notice, missingFiles && !hasFiles() ? 'Прикрепите файлы заново.' : ''].filter(Boolean).join(' ') ||
+      (hasFiles() ? 'Сохранён только текст' : 'Черновик на устройстве');
     row.lastElementChild.hidden = !input.value.trim() || occupied();
   }
   function draftList() {
-    view.querySelector('.ny-drafts')?.remove();
+    refreshList();
+    const previous = view.querySelector('.ny-drafts');
+    const expanded = previous?.open;
+    previous?.remove();
     const rows = active ? [active,...saved] : saved;
     if (!rows.length) return;
     const panel = node('details','ny-drafts');
-    panel.open = rows.length <= 3;
+    panel.open = expanded ?? (rows.length <= 3);
     const head = node('summary');
     head.append(node('strong','','Черновики'), node('span','',String(rows.length)));
-    panel.append(head,node('p','',unavailable || listError ? 'Хранилище недоступно. Скопируйте текст до закрытия.' :
+    panel.append(head,node('p','',unavailable ? 'Хранилище недоступно. Скопируйте текст до закрытия.' :
       'На этом устройстве сохраняются текст и настройки. Файлы нужно прикрепить заново.'));
-    rows.forEach((entry,i) => {
+    rows.forEach(entry => {
       const current = entry === active;
       const row = node('div','ny-draft');
-      const open = button('ny-resume','',() => edit(entry,'Черновик открыт.',current ? -1 : saved.indexOf(entry)));
+      const open = button('ny-resume','',() => edit(entry,'Черновик открыт.',!current));
       const model = findModel(entry.model);
       open.append(node('small','',(current ? 'В редакторе · ' : '') + (model?.name || 'Черновик')),
         node('span','',entry.text));
       open.title = 'Открыть в редакторе';
-      const id = String(i);
+      const id = entry.id || 'unsaved';
       const del = button('ny-remove','Удалить', b => {
         if (occupied()) return tell('Дождитесь завершения текущей операции.');
         if (confirmId !== id) {
@@ -242,8 +349,8 @@
           return;
         }
         confirmId = '';
-        if (current) { keep(null); draft = ''; notice = ''; }
-        else saveList(saved.filter(x => x !== entry));
+        if (!imported || !forget(entry)) return tell('Не удалось удалить черновик с устройства.');
+        if (current) { select(null); missingFiles = false; draft = ''; notice = ''; }
         draftList();
       });
       row.append(open,del);
@@ -254,6 +361,7 @@
     else view.prepend(panel);
   }
   function localData() {
+    refreshList();
     const panel = node('details','ny-drafts ny-data');
     const title = node('summary');
     title.append(node('strong','','Данные редактора'));
@@ -267,13 +375,13 @@
           b.textContent = 'Удалить черновики и копии запросов?';
           return;
         }
-        const removed = ['active','saved','recent'].map(k => write(k,null));
+        const removed = ['active','saved','recent',...allDrafts().map(r => draftKey(r.id))].map(k => write(k,null));
         if (!removed.every(Boolean)) { tell('Не удалось очистить все данные.'); return; }
-        active = null;
+        select(null);
+        missingFiles = false;
         saved = [];
         recent = [];
         notice = draft = '';
-        listError = unavailable = false;
         b.replaceWith(node('p','','Локальные данные удалены. Работы остались в кабинете.'));
       }));
     }
@@ -281,11 +389,12 @@
   }
   function render() {
     if (!enabled()) return;
+    if (hasFiles()) missingFiles = false;
     followSend();
     if (!started && cfgReady) {
       if (active && active.jobId && last && last.jobId === active.jobId) {
         remember(active,last.workId);
-        keep(null);
+        keep(null,true);
       }
       const stored = active && active.jobId && readGenStore();
       started = !occupied() && !(stored && stored.jobId === active.jobId);
@@ -315,6 +424,13 @@
     notice = '';
     keep(text.trim() ? snapshot(text) : null);
     status();
+  });
+  window.addEventListener('storage', event => {
+    if (!enabled() || !event.key?.startsWith(key + 'draft.')) return;
+    if (tab === 'hist') {
+      confirmId = '';
+      draftList();
+    }
   });
   cabinet.editor = render;
   cabinet.paint();
