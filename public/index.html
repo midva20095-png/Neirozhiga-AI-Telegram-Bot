@@ -1071,6 +1071,13 @@ async function load(){
   const bal = document.getElementById('bal');
   if (bal) bal.textContent = (me.balance||0)+' кр';
   markVkChrome();
+  if (me && Number(me.user_id) > 0 && tgOnly() && !window.__cabinetRequested &&
+      new URLSearchParams(location.search).get('cabinet') !== 'classic') {
+    window.__cabinetRequested = true;
+    const skin = document.createElement('script');
+    skin.src = '/cabinet/telegram.js';
+    document.head.appendChild(skin);
+  }
   if (!isVk() && (tab==='rate' || tab==='shop' || tab==='menu' || tab==='cab')) tab = 'gen';
   if (isVk() && tab === 'menu' && !window.__vkGoal && !communitySettings() && !coverPreview) tab = 'gen';
   if (window.__vkGoal === 'rate') tab = 'rate';
@@ -1665,6 +1672,7 @@ function draw(){
   if (inVkApp() && !helpLive && tab !== 'gen' && tab !== 'tpl' && tab !== 'rate' && tab !== 'shop' && tab !== 'cab') {
     box.insertAdjacentHTML('afterbegin', '<button type="button" class="back" id="cab-back">Кабинет</button>');
   }
+  if (window.nyCabinet) window.nyCabinet.paint();
   bind();
   if (tab === 'hist' || document.querySelector('[data-iosimage]')) watchWorkImages();
   pinSupportBar();
@@ -4300,6 +4308,7 @@ function paintSupportBadge(on){
   let dot = btn.querySelector('.sdot');
   if (on && !dot) { dot = document.createElement('span'); dot.className = 'sdot'; btn.appendChild(dot); }
   if (!on && dot) dot.remove();
+  if (window.nyCabinet) window.nyCabinet.unread(on);
 }
 async function pollSupportBadge(){
   if (!userId && !token && !initData) return;

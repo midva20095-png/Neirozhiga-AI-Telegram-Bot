@@ -226,7 +226,7 @@ async function openPage(browser, opts) {
             }
             const file = path.join(publicDir, u.pathname.replace(/^\/+/, ''));
             if (fs.existsSync(file) && fs.statSync(file).isFile()) {
-                const type = file.endsWith('.js') ? 'application/javascript' : file.endsWith('.jpg') ? 'image/jpeg' : 'application/octet-stream';
+                const type = { '.js':'application/javascript', '.jpg':'image/jpeg', '.webp':'image/webp', '.css':'text/css' }[path.extname(file)] || 'application/octet-stream';
                 return route.fulfill({ contentType: type, body: fs.readFileSync(file) });
             }
             return route.fulfill({ status: 404, body: '' });
