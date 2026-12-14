@@ -29,13 +29,12 @@
   sync.className = 'sync-line';
   const paintStatus = () => {
     retry.hidden = !academyPending || academyBusy;
-    retry.textContent = academyConflict ? 'Загрузить с сервера' : 'Повторить';
+    retry.textContent = academyConflict ? 'Обновить прогресс' : 'Повторить';
     sync.classList.toggle('pending', academyPending);
   };
   paintStatus();
   new MutationObserver(paintStatus).observe(status, {childList:true});
   document.querySelector('.top').append(sync);
-  document.querySelector('.footer').textContent = 'НЕЙРОЯГА AI  /  КАФЕДРА  ·  Материалы редакции 96';
   const chunks = {catalog:0, library:0, progress:0};
   let track = 'started', group = '', tool = '', query = '', origin, kit = '';
   const started = l => !state.done[l.id] && (Object.values(state.checks[l.id] || {}).some(Boolean) ||
@@ -95,7 +94,7 @@
   myProgress = function () {
     const groups = {started: ['В работе', started], saved:['Избранное', l => state.saved[l.id]], done:['Завершено', l => state.done[l.id]]};
     return section('Мой прогресс','') + progress() +
-      '<p class="minor">Ответы и избранное сохраняются в аккаунте ВК после подтверждения сервера. За пройденную главу начисляется 100 учебных XP.</p>' +
+      '<p class="minor">За каждую пройденную главу вы получаете 100 учебных XP. Ответы и избранное привязаны к вашему аккаунту ВК.</p>' +
       `<div class="desk-pills">${Object.entries(groups).map(([id,[label,test]]) =>
         `<button data-track="${id}" aria-pressed="${track===id}">${label} · ${lessons.filter(test).length}</button>`).join('')}</div>
       ${lessonList(lessons.filter(groups[track][1]))}

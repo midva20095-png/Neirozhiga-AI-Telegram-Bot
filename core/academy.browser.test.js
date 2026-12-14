@@ -179,6 +179,19 @@ function dashboardProbe() {
 }
 
 
+test('student text keeps lesson boundaries and omits production notes', async () => {
+  const html = (await require('../academy/page').build()).toString('utf8');
+  const lessons = JSON.parse(html.split('const lessons=')[1].split(';\nconst FACULTY_ART=')[0]);
+  assert.equal(lessons.length, 262);
+  for (const item of lessons) {
+    assert.doesNotMatch(item.scope || '', /редакция \d|версия 1\.0|поисковым выдержкам|не загрузил|не открыл|проверен[аоы]? 12\.12/iu, item.id);
+  }
+  assert.doesNotMatch(html, /редакци[ия] 96|при подготовке урока|политика действующей кафедры|архитектура самой кафедры|только в этом браузере, без аккаунта/iu);
+  assert.ok(lessons.some(l => l.scope?.includes('налоговую или юридическую консультацию')));
+  assert.ok(lessons.some(l => l.scope?.includes('структуру ответа')));
+  assert.ok(html.includes('Несохранённые изменения этой вкладки будут потеряны'));
+});
+
 test('full academy opens in Chromium from the cabinet srcdoc', { timeout: 60000, skip: chrome ? false : 'нет google-chrome' }, async () => {
   const host = fs.readFileSync(path.join(__dirname, '../academy/host.js'), 'utf8');
   const marker = "return '<script>window.__academyBoot=' + boot + '";
@@ -279,7 +292,7 @@ fetch('/academy').then(function (response) { return response.text(); }).then(fun
     assert.equal(report.err, '');
     assert.match(report.app, /обучение|урок/iu);
     assert.equal(report.active, 'Главная');
-    assert.match(report.sync, /Прогресс загружен с сервера/);
+    assert.equal(report.sync, 'Прогресс загружен');
   } finally {
     child.kill('SIGKILL');
     server.close();
