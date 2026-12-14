@@ -172,6 +172,7 @@ async function processRequest(context) {
     if (!key) throw userError('Эта модель пока не подключена.');
     const prompt = String(context.prompt || '').trim();
     if (!prompt) throw userError(spec.kind === 'text' ? 'Напишите сообщение.' : 'Опишите картинку текстом.');
+    if (spec.key === 'gemini-4-neon') return require('./neon').request(axios, API, key, prompt, context.plan);
     if (kie.promptTooLong(spec, prompt)) {
         throw userError(`Для этой модели сообщение не длиннее ${spec.kieChat.maxChars} символов. Так цена остаётся фиксированной.`);
     }

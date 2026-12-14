@@ -798,6 +798,7 @@ function costLabel(m){ return (m && m.label) || (m && m.free ? 'бесплатн
 function quote(m, o){
   o = o || {};
   if (!m || m.free) return 0;
+  if (m.metered) return m.from;
   if (m.durationPrices){
     var d = String(o.duration || (m.durations && m.durations[0]) || '');
     if (m.durationPrices[d] != null) return Number(m.durationPrices[d]);
@@ -1474,7 +1475,24 @@ function closeChatOpts(){
   const box = document.getElementById('chatopts');
   if (box) box.hidden = true;
 }
+function neonResetButton(m){
+  return m && m.metered ? '<button type="button" class="chatgear" id="neonreset"'+(busy?' disabled':'')+'>Новый диалог</button>' : '';
+}
 function bindChat(){
+  const reset = document.getElementById('neonreset');
+  if (reset) reset.onclick = async function(){
+    if (busy || !window.confirm('Очистить память Gemini 4 Neon в этом чате?')) return;
+    draft = (document.getElementById('prompt')||{}).value || '';
+    busy = true;
+    reset.disabled = true;
+    try {
+      const r = await fetch('/api/neon/reset',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({group:vkGroupId()}))});
+      if (!r.ok || !(await r.json()).ok) throw new Error();
+      chatItems = chatItems.filter(function(row){ return row.modelKey !== 'gemini-4-neon'; });
+      if (last && last.model === 'gemini-4-neon') last = null;
+    } catch(e){ window.alert('Не удалось очистить память. Попробуйте ещё раз.'); }
+    finally { busy=false; draw(); }
+  };
   if (!chatUiOn()) return;
   const feed = document.getElementById('chatfeed');
   if (feed) feed.onscroll = function(){
@@ -2081,7 +2099,7 @@ function viewGenForm(){
   const price = m && m.audio
     ? (genVoiceSeconds ? quote(m, {quality:pickedQuality, duration: genVoiceSeconds}) : 0)
     : (m ? quote(m, {quality:pickedQuality, duration:pickedDuration}) : 0);
-  const info = modelPicker(cur) + (m ? ('<div class="now">'+(m.audio && !genVoiceSeconds ? esc(costLabel(m)) : ('К списанию: <b>'+price+' кр</b>'))+'</div>') : '');
+  const info = modelPicker(cur) + (m ? ('<div class="now">'+(m.metered ? esc(m.memoryHint)+neonResetButton(m) : m.audio && !genVoiceSeconds ? esc(costLabel(m)) : ('К списанию: <b>'+price+' кр</b>'))+'</div>') : '');
   let opts = '';
   if (m && m.qualities && m.qualities.length > 1) opts += '<div class="hint">Режим</div>'+chips(m.qualities, pickedQuality, 'q');
   if (m && m.durations && m.durations.length > 1) opts += '<div class="hint">Длина</div>'+chips(m.durations.map(function(d){ return {id:d, name:d+' сек · '+quote(m,{quality:pickedQuality,duration:d})+' кр'}; }), pickedDuration, 'dur');
@@ -2105,7 +2123,7 @@ function viewGenForm(){
     ? '<button class="btn" type="button" disabled>Сгенерировать</button>'
     : (lack
     ? '<button class="btn" type="button" disabled>Недостаточно кредитов</button><p class="err">'+esc(lack)+'</p><button class="btn ghost" id="goTop" type="button">Пополнить</button>'
-    : '<button class="btn" id="go"'+(busy?' disabled':'')+'>'+(busy?'<span class="spin"></span>Генерирую…':'Сгенерировать · '+price+' кр')+'</button>');
+    : '<button class="btn" id="go"'+(busy?' disabled':'')+'>'+(busy?'<span class="spin"></span>Генерирую…':m && m.metered ? 'Отправить · '+esc(costLabel(m)) : 'Сгенерировать · '+price+' кр')+'</button>');
   const hello = inVkApp() ? '<div class="kicker">Чат</div><p class="now">Напишите, что сделать: картинка, текст или видео.</p>' : '';
   return '<div class="card">'+hello+info+opts+
     '<textarea id="prompt" placeholder="Опишите, что сгенерировать">'+esc(draft || (last&&last._prompt) || '')+'</textarea>'+
@@ -2285,8 +2303,8 @@ function viewGenChat(){
     return sessionResultHtml(item);
   }).join('');
   const jump = '<button type="button" class="chatjump" id="chatjump"'+(nyChat.jumpVisible(chatStick, chatUnseen) ? '' : ' hidden')+'>Новые сообщения ↓</button>';
-  const priceBit = m && m.audio && !genVoiceSeconds ? costLabel(m) : (price + ' кр');
-  const priceText = m ? ('К списанию ' + priceBit) : '';
+  const priceBit = m && (m.metered || (m.audio && !genVoiceSeconds)) ? costLabel(m) : (price + ' кр');
+  const priceText = m && m.metered ? 'По расходу · память до 3 пар за 24 ч' : m ? ('К списанию ' + priceBit) : '';
   const limitText = nyChat.photoLimit(m);
   const line = nyChat.statusLine({ priceText: priceText, limit: limitText, reason: gate.reason });
   const gearLabel = nyChat.settingsChipLabel(m, picks);
@@ -2326,7 +2344,8 @@ function viewGenChat(){
   const status = line.empty ? '' : ('<p class="chatstatusline" id="chatline" data-price="'+esc(priceText)+'" data-limit="'+esc(limitText)+'">'+esc(line.text)+(line.reason ? ((line.text ? ' · ' : '')+'<span class="hot">'+esc(line.reason)+'</span>') : '')+'</p>');
   return '<div class="chatcol"><div class="chatfeedwrap"><div class="chatfeed" id="chatfeed">'+feed+'</div>'+jump+'</div><div class="chatdock">'+
     modelHint+'<div class="chatrow"><button type="button" class="chatmodel" id="chatmodel"'+(sheetGate.canOpen ? '' : ' disabled')+'>'+modelFace+'</button>'+
-    gear+'</div>'+optsBox+
+    gear+neonResetButton(m)+'</div>'+optsBox+
+    (m && m.metered ? '<details class="hint"><summary>Цена, лимиты и память</summary>'+esc(m.memoryHint)+'</details>' : '')+
     '<div class="chatbar">'+clip+
     '<textarea id="prompt" rows="1" placeholder="Опишите, что сгенерировать">'+esc(draft)+'</textarea>'+
     '<button type="button" class="chatsend'+(gate.canSend ? '' : ' off')+'" id="go" aria-disabled="'+(gate.canSend ? 'false' : 'true')+'" aria-label="Отправить">➤</button></div>'+
@@ -4120,6 +4139,7 @@ async function generateForm(){
   try {
     const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({
       prompt, model: me&&me.current_model,
+      requestId: m && m.metered && window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : undefined,
       image: (m && m.image !== 'forbidden' && genPhotos.length === 1) ? genPhotos[0] : null,
       photos: (m && m.image !== 'forbidden' && !m.audio) ? genPhotos.slice() : [],
       audio: (m && m.audio) ? genVoice : null,
@@ -4175,7 +4195,7 @@ async function generateChat(){
     aspect: pickedAspect,
     modelKey: m ? m.key : ((me&&me.current_model)||''),
     modelName: m ? m.name : '',
-    priceLabel: (m && m.free) ? 'бесплатно' : (price + ' кр'),
+    priceLabel: m && m.metered ? costLabel(m) : (m && m.free) ? 'бесплатно' : (price + ' кр'),
     settings: nyChat.settingsLabel(m, { aspect: pickedAspect, quality: pickedQuality, duration: pickedDuration })
   };
   const cleared = nyChat.clearedComposer();
@@ -4196,6 +4216,7 @@ async function generateChat(){
   try {
     const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({
       prompt: pack.prompt, model: me&&me.current_model,
+      requestId: m && m.metered && window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : undefined,
       image: (m && m.image !== 'forbidden' && pack.photos.length === 1) ? pack.photos[0] : null,
       photos: (m && m.image !== 'forbidden' && !m.audio) ? pack.photos.slice() : [],
       audio: (m && m.audio) ? pack.voice : null,

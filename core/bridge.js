@@ -1,3 +1,4 @@
+const ledger = require('./neon-ledger');
 // Перенос кредитов между Telegram и ВК. Списывает только у того, кто запросил перенос.
 
 function vkAccount(raw) {
@@ -61,7 +62,7 @@ async function moveCredits(db, { fromId, toId, amount, takeReason, giveReason })
             `UPDATE users
              SET balance = balance - $1, updated_at = NOW()
              WHERE user_id = $2 AND balance >= $1
-             RETURNING balance`,
+             RETURNING balance,balance_sparks`,
             [amt, from]
         );
         if (!debited.rows[0]) {
@@ -69,23 +70,23 @@ async function moveCredits(db, { fromId, toId, amount, takeReason, giveReason })
             closed = true;
             return { ok: false, error: 'Недостаточно кредитов.' };
         }
-        const balance = parseInt(debited.rows[0].balance, 10);
+        const balance = ledger.balance(debited.rows[0]);
         await client.query(
-            'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-            [from, -amt, balance, takeReason || 'Списание']
+            'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+            [from, -amt, Math.floor(balance), takeReason || 'Списание', debited.rows[0].balance_sparks || 0]
         );
         const credited = await client.query(
             `UPDATE users
              SET balance = GREATEST(0, balance + $1), updated_at = NOW()
              WHERE user_id = $2
-             RETURNING balance`,
+             RETURNING balance,balance_sparks`,
             [amt, to]
         );
         if (!credited.rows[0]) throw new Error('получатель пропал');
-        const destBalance = parseInt(credited.rows[0].balance, 10);
+        const destBalance = ledger.balance(credited.rows[0]);
         await client.query(
-            'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-            [to, amt, destBalance, giveReason || 'Начисление']
+            'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+            [to, amt, Math.floor(destBalance), giveReason || 'Начисление', credited.rows[0].balance_sparks || 0]
         );
         await client.query('COMMIT');
         closed = true;

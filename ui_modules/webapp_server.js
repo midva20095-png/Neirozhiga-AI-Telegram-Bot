@@ -1,3 +1,4 @@
+const ledger = require('../core/neon-ledger');
 const express = require('express');
 const path = require('path');
 const axios = require('axios');
@@ -77,6 +78,7 @@ function publicModels(audience) {
         key: m.key, name: m.name, short: m.short, desc: m.desc,
         group: m.group, kind: m.kind || '',
         cost: m.cost, from: catalog.fromPrice(m), label: catalog.priceLabel(m),
+        ...(m.metered ? {metered:true, memoryHint:require('../core/neon').hint} : {}),
         image: m.image, maxPhotos: Math.min(photoInput.limit(m), templateFields.MAX_PHOTOS), ratio: !!m.ratio && !m.noAspect,
         aspects: m.aspects || null,
         qualities: (m.qualities || []).map(q => ({
@@ -474,14 +476,14 @@ async function creditPrize(pool, { group, period, userId, amount, reason }) {
             `UPDATE users
              SET balance = GREATEST(0, balance + $1), updated_at = NOW()
              WHERE user_id = $2
-             RETURNING balance`,
+             RETURNING balance,balance_sparks`,
             [credits, String(userId)]
         );
         if (!updated.rows[0]) throw new Error('user');
-        const balance = parseInt(updated.rows[0].balance, 10);
+        const balance = ledger.balance(updated.rows[0]);
         await client.query(
-            'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-            [String(userId), credits, balance, reason]
+            'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+            [String(userId), credits, Math.floor(balance), reason, updated.rows[0].balance_sparks || 0]
         );
         await client.query('COMMIT');
         closed = true;
@@ -1018,7 +1020,8 @@ function startWebApp(options) {
             const user = await db.getUser(req.userId);
             const history = await db.listHistory(req.userId, 40);
             let current = user.current_model || catalog.defaultModelKey();
-            if (!catalog.getModel(current)) current = catalog.defaultModelKey();
+            const audience = Number(req.userId)<0 ? 'vk' : 'tg';
+            if (!catalog.getModel(current,{audience})) current = catalog.defaultModelKey(audience);
             res.json({
                 user_id: user.user_id,
                 balance: user.balance,
@@ -1280,6 +1283,13 @@ function startWebApp(options) {
         res.json({ ok: true });
     });
 
+    app.post('/api/neon/reset', requireUser, async (req,res) => {
+        try {
+            await ledger.reset(db.pool,req.userId,'app:'+(communityGroup(req,req.userId) || 0));
+            res.json({ok:true});
+        } catch (_) { res.status(503).json({error:'Не удалось очистить память.'}); }
+    });
+
     app.post('/api/generate', requireUser, async (req, res) => {
         const body = req.body || {};
         let modelKey = body.model;
@@ -1358,6 +1368,10 @@ function startWebApp(options) {
             }
             const fields = {
                 userId: req.userId,
+                ...(liveModel.metered ? {
+                    room:'app:'+(askedGroup || 0),
+                    requestId:typeof body.requestId==='string' && /^[a-zA-Z0-9-]{12,64}$/.test(body.requestId) ? body.requestId : null
+                } : {}),
                 prompt,
                 modelKey,
                 fileBuffer: files.length === 1 ? file.buffer : null,
@@ -1934,7 +1948,7 @@ function startWebApp(options) {
             const extra = await db.pool.query(
                 `SELECT u.user_id::text AS id,
                         COALESCE((SELECT SUM(p.credits)::int FROM yookassa_payment p WHERE p.user_id = u.user_id::text), 0) AS ltv,
-                        COALESCE((SELECT (-SUM(h.delta))::int FROM history h WHERE h.user_id = u.user_id AND h.delta < 0
+                        COALESCE((SELECT (-SUM(h.delta+h.delta_sparks/100.0))::float8 FROM history h WHERE h.user_id = u.user_id AND (h.delta < 0 OR h.delta_sparks < 0)
                           AND (h.reason LIKE 'Генерация · %' OR h.reason LIKE 'Шаблон · %' OR h.reason LIKE 'ВК · %')), 0) AS spent
                  FROM users u WHERE u.user_id::text = ANY($1::text[])`,
                 [ids]
@@ -1965,7 +1979,7 @@ function startWebApp(options) {
                 `SELECT to_char((h.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Moscow', 'HH24') AS hour,
                         COUNT(*)::int AS n
                  FROM history h JOIN users u ON u.user_id = h.user_id
-                 WHERE ${scope.where} AND h.delta < 0
+                 WHERE ${scope.where} AND (h.delta < 0 OR h.delta_sparks < 0)
                    AND (h.reason LIKE 'Генерация · %' OR h.reason LIKE 'Шаблон · %' OR h.reason LIKE 'ВК · %')
                    AND h.created_at >= ${span}
                  GROUP BY 1`,
@@ -2051,7 +2065,7 @@ function startWebApp(options) {
         try {
             const q = (req.query.q || '').toString().trim();
             const blocked = req.query.blocked === '1' ? 'blocked' : req.query.blocked === '0' ? 'blocked = false' : '';
-            const balance = req.query.balance === 'plus' ? 'balance > 0' : req.query.balance === 'zero' ? 'balance <= 0' : '';
+            const balance = req.query.balance === 'plus' ? '(balance > 0 OR balance_sparks > 0)' : req.query.balance === 'zero' ? '(balance <= 0 AND balance_sparks=0)' : '';
             const seen = req.query.seen === '1' ? "last_seen >= NOW() - INTERVAL '1 day'"
                 : req.query.seen === '7' ? "last_seen >= NOW() - INTERVAL '7 days'"
                 : req.query.seen === '30' ? "last_seen >= NOW() - INTERVAL '30 days'"
@@ -2074,7 +2088,7 @@ function startWebApp(options) {
             }
             const extra = [blocked, balance, seen].filter(Boolean).map(part => ` AND ${part}`).join('');
             const result = await db.pool.query(
-                `SELECT user_id::text AS user_id, username, balance, current_model, blocked, gens, spent, created_at, last_seen, vk_group::text AS vk_group,
+                `SELECT user_id::text AS user_id, username, (balance+balance_sparks/100.0)::float8 AS balance, current_model, blocked, gens, (COALESCE(spent,0)+spent_sparks/100.0)::float8 AS spent, created_at, last_seen, vk_group::text AS vk_group,
                         COALESCE((SELECT string_agg(m.group_id::text, ',' ORDER BY m.seen_at DESC) FROM vk_member m WHERE m.user_id = users.user_id), '') AS groups
                  FROM users
                  WHERE ${search} ${gate}${groupSql}${extra}
@@ -2272,7 +2286,7 @@ function startWebApp(options) {
         try {
             const q = (req.query.q || '').toString().trim();
             const blocked = req.query.blocked === '1' ? 'blocked' : req.query.blocked === '0' ? 'blocked = false' : '';
-            const balance = req.query.balance === 'plus' ? 'balance > 0' : req.query.balance === 'zero' ? 'balance <= 0' : '';
+            const balance = req.query.balance === 'plus' ? '(balance > 0 OR balance_sparks > 0)' : req.query.balance === 'zero' ? '(balance <= 0 AND balance_sparks=0)' : '';
             const seen = req.query.seen === '1' ? "last_seen >= NOW() - INTERVAL '1 day'"
                 : req.query.seen === '7' ? "last_seen >= NOW() - INTERVAL '7 days'"
                 : req.query.seen === '30' ? "last_seen >= NOW() - INTERVAL '30 days'"
@@ -2295,8 +2309,8 @@ function startWebApp(options) {
             }
             const extra = [blocked, balance, seen].filter(Boolean).map(part => ` AND ${part}`).join('');
             const result = await db.pool.query(
-                `SELECT user_id::text AS user_id, COALESCE(username, '') AS username, balance,
-                        blocked, COALESCE(gens, 0) AS gens, COALESCE(spent, 0) AS spent, created_at, last_seen
+                `SELECT user_id::text AS user_id, COALESCE(username, '') AS username, (balance+balance_sparks/100.0)::float8 AS balance,
+                        blocked, COALESCE(gens, 0) AS gens, (COALESCE(spent,0)+spent_sparks/100.0)::float8 AS spent, created_at, last_seen
                  FROM users WHERE ${search} ${gate}${groupSql}${extra}
                  ORDER BY last_seen DESC NULLS LAST LIMIT 20000`,
                 params
@@ -2343,10 +2357,10 @@ function startWebApp(options) {
                 const n = params.length;
                 search = ` AND (h.reason ILIKE $${n} OR u.user_id::text ILIKE $${n} OR COALESCE(u.username,'') ILIKE $${n})`;
             }
-            const sign = req.query.sign === 'plus' ? ' AND h.delta > 0' : req.query.sign === 'minus' ? ' AND h.delta < 0' : '';
+            const sign = req.query.sign === 'plus' ? ' AND h.delta > 0' : req.query.sign === 'minus' ? ' AND (h.delta < 0 OR h.delta_sparks < 0)' : '';
             const result = await db.pool.query(
                 `SELECT h.created_at, u.user_id::text AS user_id, COALESCE(u.username, '') AS username,
-                        h.delta, h.balance, h.reason
+                        (h.delta+h.delta_sparks/100.0)::float8 AS delta, (h.balance+h.balance_sparks/100.0)::float8 AS balance, h.reason
                  FROM history h JOIN users u ON u.user_id = h.user_id
                  WHERE ${scope.where}
                    AND h.reason NOT LIKE 'Генерация · %'

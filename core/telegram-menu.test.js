@@ -401,3 +401,30 @@ test('Telegram · у других моделей не теряется неск�
     assert.match(f.last().text,/1 из 2/);
     assert.match(f.last().text,/не списаны/);
 });
+
+test('Telegram · Gemini 4 Neon, длинный ответ, одна квитанция и новый диалог',async t=>{
+    const from={...actor,id:99901};
+    const key='gemini-4-neon';
+    const model=catalog.getModel(key);
+    const selected=(await update('set_model_'+key,true,from)).at(-1);
+    assert.match(selected.text,/1 800 токенов/);
+    const answer='Я'.repeat(7390);
+    const run=t.mock.method(gen,'run',async opt=>{
+        assert.equal(opt.room,'tg:99901:0');
+        assert.ok(opt.requestId);
+        return {type:'text',model:key,text:answer,cost:0.13,balance:4.87};
+    });
+    t.mock.method(gen,'prepare',async()=>({model,price:0.01}));
+    const received=await update('Напиши текст',false,from);
+    assert.equal(run.mock.calls.length,1);
+    const chunks=received.slice(-3);
+    assert.ok(chunks.every(c=>c.text.length<=3400));
+    assert.equal(chunks.map(c=>c.text).join('').split('\n\n')[0],answer);
+    assert.equal(chunks.filter(c=>/Списано/.test(c.text)).length,1);
+    assert.equal(chunks.at(-1).reply_markup.inline_keyboard[0][0].callback_data,'neon_reset');
+    const reset=t.mock.method(require('./neon-ledger'),'reset',noop);
+    await update('neon_reset',true,from);
+    assert.deepEqual(reset.mock.calls[0].arguments.slice(1),[from.id,'tg:99901:0']);
+    await update('а'.repeat(4001),false,from);
+    assert.equal(run.mock.calls.length,1);
+});

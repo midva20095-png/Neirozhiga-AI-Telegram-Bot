@@ -1,4 +1,5 @@
 const { Pool } = require('pg');
+const ledger = require('./neon-ledger');
 const worksLib = require('./works');
 
 const pool = new Pool({
@@ -149,6 +150,7 @@ async function initDB() {
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS spent INTEGER DEFAULT 0`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS gens INTEGER DEFAULT 0`);
+  await ledger.install(pool);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen TIMESTAMP DEFAULT NOW()`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS vk_group BIGINT NOT NULL DEFAULT 0`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS vk_mode TEXT`);
@@ -1036,11 +1038,11 @@ async function getAnalytics(platform, groupId, period) {
   const generators = await pool.query(
     `SELECT COUNT(DISTINCT h.user_id)::int AS n
      FROM history h JOIN users u ON u.user_id = h.user_id
-     WHERE ${where} AND h.delta < 0 AND ${gen} AND ${spec.span('h.created_at')}`, params);
+     WHERE ${where} AND (h.delta < 0 OR h.delta_sparks < 0) AND ${gen} AND ${spec.span('h.created_at')}`, params);
   const funnel = await pool.query(
     `SELECT COUNT(*)::int AS regs,
             COUNT(*) FILTER (WHERE EXISTS (
-              SELECT 1 FROM history h WHERE h.user_id = u.user_id AND h.delta < 0 AND ${gen}
+              SELECT 1 FROM history h WHERE h.user_id = u.user_id AND (h.delta < 0 OR h.delta_sparks < 0) AND ${gen}
             ))::int AS gens,
             COUNT(*) FILTER (WHERE EXISTS (
               SELECT 1 FROM yookassa_payment p WHERE p.user_id = u.user_id::text
@@ -1057,22 +1059,22 @@ async function getAnalytics(platform, groupId, period) {
         WHEN h.reason LIKE 'Генерация · %' THEN split_part(h.reason, ' · ', 2)
         ELSE split_part(h.reason, ' · ', 2)
       END AS title,
-      COUNT(*)::int AS n, COALESCE(-SUM(h.delta),0)::int AS credits
+      COUNT(*)::int AS n, COALESCE(-SUM(h.delta+h.delta_sparks/100.0),0)::float8 AS credits
      FROM history h JOIN users u ON u.user_id = h.user_id
-     WHERE ${where} AND h.delta < 0 AND (h.reason LIKE 'Генерация · %' OR h.reason LIKE 'ВК · %')
+     WHERE ${where} AND (h.delta < 0 OR h.delta_sparks < 0) AND (h.reason LIKE 'Генерация · %' OR h.reason LIKE 'ВК · %')
        AND ${spec.span('h.created_at')}
      GROUP BY 1 ORDER BY n DESC, credits DESC LIMIT 5`, params);
   const templates = await pool.query(
-    `SELECT split_part(h.reason, ' · ', 2) AS title, COUNT(*)::int AS n, COALESCE(-SUM(h.delta),0)::int AS credits
+    `SELECT split_part(h.reason, ' · ', 2) AS title, COUNT(*)::int AS n, COALESCE(-SUM(h.delta+h.delta_sparks/100.0),0)::float8 AS credits
      FROM history h JOIN users u ON u.user_id = h.user_id
-     WHERE ${where} AND h.delta < 0 AND h.reason LIKE 'Шаблон · %' AND ${spec.span('h.created_at')}
+     WHERE ${where} AND (h.delta < 0 OR h.delta_sparks < 0) AND h.reason LIKE 'Шаблон · %' AND ${spec.span('h.created_at')}
      GROUP BY 1 ORDER BY n DESC LIMIT 10`, params);
   const faults = await pool.query(
-    `SELECT COUNT(*) FILTER (WHERE h.delta < 0 AND ${gen})::int AS spends,
+    `SELECT COUNT(*) FILTER (WHERE (h.delta < 0 OR h.delta_sparks < 0) AND ${gen})::int AS spends,
             COUNT(*) FILTER (WHERE h.reason = 'Возврат · генерация не вышла')::int AS fails
      FROM history h JOIN users u ON u.user_id = h.user_id
      WHERE ${where} AND ${spec.span('h.created_at')}
-       AND ((h.delta < 0 AND ${gen}) OR h.reason = 'Возврат · генерация не вышла')`, params);
+       AND (((h.delta < 0 OR h.delta_sparks < 0) AND ${gen}) OR h.reason = 'Возврат · генерация не вышла')`, params);
   const payers = await pool.query(
     `SELECT u.user_id::text AS id, COALESCE(u.username, '') AS name,
             COALESCE(SUM(p.credits),0)::int AS rub, COUNT(*)::int AS n
@@ -1081,9 +1083,9 @@ async function getAnalytics(platform, groupId, period) {
      GROUP BY u.user_id, u.username ORDER BY rub DESC LIMIT 10`, params);
   const busy = await pool.query(
     `SELECT u.user_id::text AS id, COALESCE(u.username, '') AS name,
-            COUNT(*)::int AS n, COALESCE(-SUM(h.delta),0)::int AS credits
+            COUNT(*)::int AS n, COALESCE(-SUM(h.delta+h.delta_sparks/100.0),0)::float8 AS credits
      FROM history h JOIN users u ON u.user_id = h.user_id
-     WHERE ${where} AND h.delta < 0 AND ${gen} AND ${spec.span('h.created_at')}
+     WHERE ${where} AND (h.delta < 0 OR h.delta_sparks < 0) AND ${gen} AND ${spec.span('h.created_at')}
      GROUP BY u.user_id, u.username ORDER BY n DESC LIMIT 10`, params);
   const payDays = await pool.query(
     `SELECT ${spec.label.replaceAll('{col}', 'p.created_at')} AS label, COALESCE(SUM(p.credits),0)::int AS value
@@ -1095,7 +1097,7 @@ async function getAnalytics(platform, groupId, period) {
   const genDays = await pool.query(
     `SELECT ${spec.label.replaceAll('{col}', 'h.created_at')} AS label, COUNT(*)::int AS value
      FROM history h JOIN users u ON u.user_id = h.user_id
-     WHERE ${where} AND h.delta < 0 AND ${gen} AND ${spec.span('h.created_at')} GROUP BY 1`, params);
+     WHERE ${where} AND (h.delta < 0 OR h.delta_sparks < 0) AND ${gen} AND ${spec.span('h.created_at')} GROUP BY 1`, params);
   let labels;
   if (spec.hours) {
     labels = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
@@ -1156,9 +1158,9 @@ async function getStats(platform, groupId) {
       (SELECT COUNT(*)::int FROM users WHERE blocked AND ${where}) AS users_blocked,
       (SELECT COUNT(*)::int FROM users WHERE last_seen >= NOW() - INTERVAL '1 day' AND ${where}) AS active_day,
       (SELECT COUNT(*)::int FROM users WHERE created_at >= NOW() - INTERVAL '1 day' AND ${where}) AS new_day,
-      (SELECT COALESCE(SUM(balance),0)::int FROM users WHERE ${where}) AS balance_total,
+      (SELECT COALESCE(SUM(balance+balance_sparks/100.0),0)::float8 FROM users WHERE ${where}) AS balance_total,
       (SELECT COALESCE(SUM(gens),0)::int FROM users WHERE ${where}) AS gens_total,
-      (SELECT COALESCE(SUM(spent),0)::int FROM users WHERE ${where}) AS spent_total,
+      (SELECT COALESCE(SUM(COALESCE(spent,0)+spent_sparks/100.0),0)::float8 FROM users WHERE ${where}) AS spent_total,
       (SELECT COALESCE(SUM(delta),0)::int FROM history WHERE delta > 0 AND ${where}) AS credited_total,
       (SELECT COUNT(*)::int FROM support_tickets WHERE status = 'open' ${platform === 'vk' ? 'AND user_id < 0' : platform === 'tg' ? 'AND user_id > 0' : ''} ${group ? `AND user_id IN (SELECT user_id FROM users WHERE vk_group = ${group})` : ''}) AS tickets_open
   `);
@@ -1166,8 +1168,8 @@ async function getStats(platform, groupId) {
 }
 
 async function findUser(userId) {
-  const res = await pool.query('SELECT user_id, blocked, balance FROM users WHERE user_id = $1', [String(userId)]);
-  return res.rows[0] || null;
+  const res = await pool.query('SELECT user_id, blocked, balance, balance_sparks FROM users WHERE user_id = $1', [String(userId)]);
+  return ledger.user(res.rows[0]) || null;
 }
 
 async function getUser(userId) {
@@ -1180,7 +1182,7 @@ async function getUser(userId) {
     );
     res = await pool.query('SELECT * FROM users WHERE user_id = $1', [id]);
   }
-  return res.rows[0];
+  return ledger.user(res.rows[0]);
 }
 
 async function ensureUser(userId, username) {
@@ -1190,20 +1192,20 @@ async function ensureUser(userId, username) {
     if (username) {
       await pool.query('UPDATE users SET username = $2, last_seen = NOW() WHERE user_id = $1', [id, username]);
     }
-    return { user: res.rows[0], isNew: false };
+    return { user: ledger.user(res.rows[0]), isNew: false };
   }
   const ins = await pool.query(
     'INSERT INTO users (user_id, balance, current_model, username) VALUES ($1, 0, $2, $3) ON CONFLICT (user_id) DO NOTHING RETURNING *',
     [id, 'flash', username || null]
   );
   const user = ins.rows[0] || (await pool.query('SELECT * FROM users WHERE user_id = $1', [id])).rows[0];
-  return { user, isNew: ins.rows.length > 0 };
+  return { user: ledger.user(user), isNew: ins.rows.length > 0 };
 }
 
 async function getUserBalance(userId) {
   try {
     const user = await getUser(userId);
-    return user ? parseInt(user.balance, 10) : 0;
+    return user ? Number(user.balance) : 0;
   } catch (err) {
     console.error('❌ getUserBalance error:', err.message);
     return 0;
@@ -1235,14 +1237,14 @@ async function updateBalance(userId, amount, reason) {
          UPDATE users
          SET balance = GREATEST(0, balance + $1), updated_at = NOW()
          WHERE user_id = $2
-         RETURNING balance
+         RETURNING balance,balance_sparks
        )
-       INSERT INTO history (user_id, delta, balance, reason)
-       SELECT $2::bigint, $1::int, balance, $3 FROM updated
-       RETURNING balance`,
+       INSERT INTO history (user_id, delta, balance, reason, balance_sparks)
+       SELECT $2::bigint, $1::int, balance, $3, balance_sparks FROM updated
+       RETURNING balance,balance_sparks`,
       [amount, id, reason || (amount >= 0 ? 'Начисление' : 'Списание')]
     );
-    return res.rows[0] ? parseInt(res.rows[0].balance, 10) : null;
+    return res.rows[0] ? ledger.balance(res.rows[0]) : null;
   } catch (err) {
     console.error('❌ updateBalance error:', err.message);
     return null;
@@ -1260,15 +1262,15 @@ async function debitBalance(userId, amount, reason) {
          UPDATE users
          SET balance = balance - $1, updated_at = NOW()
          WHERE user_id = $2 AND balance >= $1
-         RETURNING balance
+         RETURNING balance,balance_sparks
        )
-       INSERT INTO history (user_id, delta, balance, reason)
-       SELECT $2::bigint, (-$1)::int, balance, $3 FROM updated
-       RETURNING balance`,
+       INSERT INTO history (user_id, delta, balance, reason, balance_sparks)
+       SELECT $2::bigint, (-$1)::int, balance, $3, balance_sparks FROM updated
+       RETURNING balance,balance_sparks`,
       [amt, id, reason || 'Списание']
     );
     if (!res.rows[0]) return { ok: false, error: 'balance' };
-    return { ok: true, balance: parseInt(res.rows[0].balance, 10) };
+    return { ok: true, balance: ledger.balance(res.rows[0]) };
   } catch (err) {
     console.error('❌ debitBalance error:', err.message);
     return { ok: false, error: 'balance' };
@@ -1316,7 +1318,7 @@ async function creditPayment({ paymentId, userId, credits }) {
       `UPDATE users
        SET balance = balance + $1, updated_at = NOW()
        WHERE user_id = $2
-       RETURNING balance`,
+       RETURNING balance,balance_sparks`,
       [amount, id]
     );
     if (!updated.rows[0]) {
@@ -1324,10 +1326,10 @@ async function creditPayment({ paymentId, userId, credits }) {
       missing.code = 'no_user';
       throw missing;
     }
-    const balance = parseInt(updated.rows[0].balance, 10);
+    const balance = ledger.balance(updated.rows[0]);
     await client.query(
-      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-      [id, amount, balance, 'Пополнение ЮKassa']
+      'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+      [id, amount, Math.floor(balance), 'Пополнение ЮKassa', updated.rows[0].balance_sparks || 0]
     );
     await client.query('COMMIT');
     closed = true;
@@ -1394,8 +1396,8 @@ async function lookupCharge(id) {
 }
 
 async function userBalance(userId) {
-  const res = await pool.query('SELECT balance FROM users WHERE user_id = $1', [String(userId)]);
-  return res.rows[0] ? parseInt(res.rows[0].balance, 10) : null;
+  const res = await pool.query('SELECT balance,balance_sparks FROM users WHERE user_id = $1', [String(userId)]);
+  return res.rows[0] ? ledger.balance(res.rows[0]) : null;
 }
 
 function connectionBroken(error) {
@@ -1505,7 +1507,7 @@ async function beginGenCharge({ id, userId, amount, reason }) {
         `UPDATE users
          SET balance = balance - $1, updated_at = NOW()
          WHERE user_id = $2 AND balance >= $1
-         RETURNING balance`,
+         RETURNING balance,balance_sparks`,
         [sum, uid]
       );
       if (!updated.rows[0]) {
@@ -1513,10 +1515,10 @@ async function beginGenCharge({ id, userId, amount, reason }) {
         finished = true;
         pending = { ok: false, code: 'no_credits' };
       } else {
-        const balance = parseInt(updated.rows[0].balance, 10);
+        const balance = ledger.balance(updated.rows[0]);
         await client.query(
-          'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1, $2, $3, $4)',
-          [uid, -sum, balance, why]
+          'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+          [uid, -sum, Math.floor(balance), why, updated.rows[0].balance_sparks || 0]
         );
         await client.query('COMMIT');
         finished = true;
@@ -1657,7 +1659,7 @@ async function refundGenCharge(id) {
           `UPDATE users
            SET balance = balance + $1, updated_at = NOW()
            WHERE user_id = $2
-           RETURNING balance`,
+           RETURNING balance,balance_sparks`,
           [amount, row.user_id]
         );
         if (!updated.rows[0]) {
@@ -1665,10 +1667,10 @@ async function refundGenCharge(id) {
           missing.code = 'no_user';
           throw missing;
         }
-        const balance = parseInt(updated.rows[0].balance, 10);
+        const balance = ledger.balance(updated.rows[0]);
         await client.query(
-          'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1, $2, $3, $4)',
-          [row.user_id, amount, balance, GEN_REFUND_REASON]
+          'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+          [row.user_id, amount, Math.floor(balance), GEN_REFUND_REASON, updated.rows[0].balance_sparks || 0]
         );
         const flipped = await client.query(
           `UPDATE gen_charge
@@ -1855,6 +1857,7 @@ async function genRecoveryTick() {
   genRecoveryRunning = true;
   try {
     await recoverGenRefunds(20);
+    await ledger.sweep(pool).catch(() => console.error('Neon · восстановление резерва отложено'));
     genRecoveryDown = false;
   } catch (error) {
     if (!genRecoveryDown) {
@@ -1912,25 +1915,25 @@ async function creditIncoming({ id, userId, email, credits }) {
       [id, String(userId), email, credits]
     );
     if (!ins.rows.length) {
-      const bal = await client.query('SELECT balance FROM users WHERE user_id = $1', [String(userId)]);
+      const bal = await client.query('SELECT balance,balance_sparks FROM users WHERE user_id = $1', [String(userId)]);
       await client.query('COMMIT');
-      return { ok: true, duplicate: true, balance: bal.rows[0] ? parseInt(bal.rows[0].balance, 10) : 0 };
+      return { ok: true, duplicate: true, balance: bal.rows[0] ? ledger.balance(bal.rows[0]) : 0 };
     }
     const res = await client.query(
       `UPDATE users
        SET balance = balance + $1, updated_at = NOW()
        WHERE user_id = $2 AND blocked = false
-       RETURNING balance`,
+       RETURNING balance,balance_sparks`,
       [credits, String(userId)]
     );
     if (!res.rows[0]) {
       await client.query('ROLLBACK');
       return { ok: false, error: 'Аккаунт в боте не найден или заблокирован' };
     }
-    const balance = parseInt(res.rows[0].balance, 10);
+    const balance = ledger.balance(res.rows[0]);
     await client.query(
-      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-      [String(userId), credits, balance, `Перенос с сайта · ${email}`]
+      'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+      [String(userId), credits, Math.floor(balance), `Перенос с сайта · ${email}`, res.rows[0].balance_sparks || 0]
     );
     await client.query('COMMIT');
     return { ok: true, balance };
@@ -2001,25 +2004,25 @@ async function creditSitePull({ id, userId, credits, email }) {
       const status = cur.rows[0] ? cur.rows[0].status : '';
       let balance = 0;
       if (status === 'credited') {
-        const bal = await client.query('SELECT balance FROM users WHERE user_id = $1', [String(userId)]);
-        balance = bal.rows[0] ? parseInt(bal.rows[0].balance, 10) : 0;
+        const bal = await client.query('SELECT balance,balance_sparks FROM users WHERE user_id = $1', [String(userId)]);
+        balance = bal.rows[0] ? ledger.balance(bal.rows[0]) : 0;
       }
       await client.query('COMMIT');
       if (status === 'credited') return { ok: true, already: true, balance };
       return { ok: false, status };
     }
     const res = await client.query(
-      `UPDATE users SET balance = balance + $1, updated_at = NOW() WHERE user_id = $2 RETURNING balance`,
+      `UPDATE users SET balance = balance + $1, updated_at = NOW() WHERE user_id = $2 RETURNING balance,balance_sparks`,
       [credits, String(userId)]
     );
     if (!res.rows[0]) {
       await client.query('ROLLBACK');
       return { ok: false, error: 'user' };
     }
-    const balance = parseInt(res.rows[0].balance, 10);
+    const balance = ledger.balance(res.rows[0]);
     await client.query(
-      'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-      [String(userId), credits, balance, `Перенос с сайта · ${email}`]
+      'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+      [String(userId), credits, Math.floor(balance), `Перенос с сайта · ${email}`, res.rows[0].balance_sparks || 0]
     );
     await client.query('COMMIT');
     return { ok: true, balance };
@@ -2132,7 +2135,7 @@ async function releaseShare(userId, id) {
 
 async function listHistory(userId, limit = 40) {
   const res = await pool.query(
-    'SELECT id, delta, balance, reason, created_at FROM history WHERE user_id = $1 ORDER BY id DESC LIMIT $2',
+    'SELECT id, (delta+delta_sparks/100.0)::float8 AS delta, (balance+balance_sparks/100.0)::float8 AS balance, reason, created_at FROM history WHERE user_id = $1 ORDER BY id DESC LIMIT $2',
     [String(userId), limit]
   );
   return res.rows;
@@ -2142,8 +2145,8 @@ async function adminClient(userId) {
   const id = String(userId || '').trim();
   if (!/^-?\d+$/.test(id)) return null;
   const res = await pool.query(
-    `SELECT user_id::text AS user_id, COALESCE(username, '') AS username, balance, current_model,
-            blocked, COALESCE(gens, 0) AS gens, COALESCE(spent, 0) AS spent,
+    `SELECT user_id::text AS user_id, COALESCE(username, '') AS username, balance,balance_sparks, current_model,
+            blocked, COALESCE(gens, 0) AS gens, COALESCE(spent, 0) AS spent,spent_sparks,
             created_at, last_seen, vk_group::text AS vk_group
      FROM users WHERE user_id = $1`,
     [id]
@@ -2154,7 +2157,7 @@ async function adminClient(userId) {
     [id]
   );
   res.rows[0].groups = homes.rows.map(row => row.group_id).join(',');
-  return { user: res.rows[0], history: await listHistory(id, 40) };
+  return { user: ledger.user(res.rows[0]), history: await listHistory(id, 40) };
 }
 
 function audienceSql(audience, params) {

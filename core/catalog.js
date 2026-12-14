@@ -34,6 +34,7 @@ const BASE_MODELS = [
     { key: 'pro', name: 'Чат Pro', short: 'Чат Pro', desc: 'Текст. Длинные ответы, аналитика и код', group: 'text_pro', kind: 'text', provider: 'google', cost: 15, image: 'optional' },
 
     // Kie.ai. Без KIE_API_KEY раздел скрыт. Длина текста ограничена в плагине.
+    require('./neon').spec,
     { key: 'kie-deepseek', name: 'DeepSeek Flash', short: 'DeepSeek', desc: 'Дешёвый текст. Короткий ответ', group: 'cheap', kind: 'text', provider: 'kie', cost: 2, image: 'forbidden', kieChat: { style: 'responses', path: '/openai/v1/responses', model: 'deepseek-v4-1-flash', maxTokens: 800, maxChars: 3500 } },
 
     { key: 'kie-flux', name: 'Flux Klein', short: 'Flux Klein', desc: 'Дешёвая картинка, можно с фото', group: 'cheap_image', kind: 'image', provider: 'kie', cost: 3, image: 'optional', ratio: true, aspects: ['1:1', '16:9', '9:16', '4:3', '3:4'], qualities: [{ id: '1K', name: '1K', desc: 'Самый дешёвый', cost: 3 }, { id: '2K', name: '2K', desc: 'Чётче', cost: 4 }, { id: '4K', name: '4K', desc: 'Крупно', cost: 10 }], quality: '1K', kieModel: 'flux-3/klein-text-to-image', kieEdit: 'flux-3/klein-edit-image', kieImage: 'image_urls', kieAspect: 'aspect_ratio', kieSize: 'resolution', kieExtra: { output_format: 'jpeg', num_images: 1, enhance_prompt: false } },
@@ -196,6 +197,7 @@ function applyPrice(model, amount) {
 }
 
 function fromPrice(model) {
+    if (model?.metered) return 0.01;
     if (!model) return 0;
     if (model.provider === 'giga') return Math.max(0, Math.round(Number(model.cost) || 0));
     if (model.durationPrices) return Math.min(...Object.values(model.durationPrices).map(v => applyPrice(model, v)));
@@ -241,7 +243,7 @@ function clientHelp(audience) {
         if (!models.length) return;
         lines.push('', GROUPS[group]);
         models.forEach(model => {
-            const about = clientDesc(model);
+            const about = model.metered ? require('./neon').hint : clientDesc(model);
             lines.push(`${model.name} — ${about ? about + '. ' : ''}${clientPhoto(model)}. ${priceLabel(model)}.`);
         });
     });
@@ -284,6 +286,7 @@ function clientHelp(audience) {
 }
 
 function priceLabel(model) {
+    if (model?.metered) return 'до ' + model.cost + ' кр';
     if (!model || !(Number(model.cost) > 0)) return 'бесплатно';
     if (model.unit === 'sec') {
         const raw = Math.min(...(model.qualities || []).map(q => q.cost).concat(model.rate || model.cost));
@@ -301,6 +304,7 @@ function priceLabel(model) {
 
 // Цена конкретного запуска. seconds — длина голосовой записи для говорящего фото.
 function quote(model, opts) {
+    if (model?.metered) return fromPrice(model);
     const o = opts || {};
     if (!model) return 0;
     if (model.provider === 'giga') return Math.max(0, Math.round(Number(model.cost) || 0));
@@ -335,7 +339,7 @@ function listModels({ includeDisabled = false, audience = 'tg' } = {}) {
             name: o.name || m.name,
             short: o.short || m.short,
             desc: o.desc !== undefined ? o.desc : m.desc,
-            cost: Number.isFinite(Number(o.cost)) && o.cost !== '' && o.cost !== null ? Math.max(0, Math.round(Number(o.cost))) : m.cost,
+            cost: !m.metered && Number.isFinite(Number(o.cost)) && o.cost !== '' && o.cost !== null ? Math.max(0, Math.round(Number(o.cost))) : m.cost,
             limit: resolvedLimit(m, Object.prototype.hasOwnProperty.call(overrides.models, m.key) ? overrides.models[m.key] : null),
             vkEnabled: vkOn,
             enabled: audience === 'vk' ? vkOn : telegramOn
@@ -427,6 +431,7 @@ function sanitizeModelOverrides(input) {
         if (typeof o.enabled === 'boolean') item.enabled = o.enabled;
         if (o.cost !== undefined && o.cost !== '' && Number.isFinite(Number(o.cost))) item.cost = Math.max(0, Math.round(Number(o.cost)));
         const base = BASE_MODELS.find(m => m.key === key);
+        if (base?.metered) delete item.cost;
         if (base && base.provider === 'giga' && Object.prototype.hasOwnProperty.call(o, 'limit')) {
             if (o.limit === null || o.limit === '') item.limit = null;
             else if (Number.isFinite(Number(o.limit))) item.limit = Math.max(0, Math.round(Number(o.limit)));
