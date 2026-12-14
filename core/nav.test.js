@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { crumb, hereLine, menuText, NAV_MENU, navCollides } = require('./nav');
 const catalog = require('./catalog');
-const { shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite } = require('./bot');
+const chatMenu = require('./telegram-menu');
+const { shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite } = require('./bot');
 
 const botSrc = fs.readFileSync(path.join(__dirname, 'bot.js'), 'utf8');
 
@@ -41,155 +42,117 @@ test('nav_menu не попадает в чужие regexp', () => {
     }
 });
 
-test('на экранах первого уровня нет кнопки «← Назад»', () => {
-    const home = sliceFn('getModelSelectionKeyboard');
-    const packs = sliceFn('packagesKeyboard');
-    const button = sliceFn('menuButton');
-    assert.equal(button.includes("'nav_menu'"), true);
-    assert.equal(home.includes('← Назад'), false);
-    assert.equal(home.includes('menuButton()'), true);
-    assert.equal(packs.includes('← Назад'), false);
-    assert.equal(packs.includes('buy_pkg_'), true);
-    assert.equal(packs.includes('menuButton()'), true);
-    const group = sliceFn('getGroupKeyboard');
-    assert.equal(group.includes('← Назад'), true);
-    assert.equal(group.includes('models_home'), true);
-    assert.equal(group.includes('menuButton()'), true);
-    assert.equal(botSrc.split('← Назад').length - 1, 1);
+test('основная клавиатура открывает пять задач, баланс, кабинет и помощь', () => {
+    const markup = chatMenu.mainKeyboard('https://example.org/').reply_markup;
+    assert.equal(markup.is_persistent, true);
+    assert.equal(markup.resize_keyboard, true);
+    assert.deepEqual(markup.keyboard.map(row => row.map(b => b.text || b)), [
+        ['💬 Текст', '🖼 Картинки'], ['🎬 Видео', '🎵 Музыка и голос'],
+        ['✨ Улучшить фото', '💳 Баланс'], ['📱 Кабинет', '❓ Помощь']
+    ]);
+    assert.equal(markup.keyboard[3][0].web_app.url, 'https://example.org/');
+    const home = chatMenu.homeKeyboard('https://example.org/').reply_markup.inline_keyboard;
+    assert.deepEqual(home.map(row => row.map(b => b.text)), markup.keyboard.map(row => row.map(b => b.text || b)));
 });
 
-test('клавиатуры шагов переноса не получили новых кнопок', () => {
-    for (const name of ['transferMenuKeyboard', 'amountKeyboard', 'confirmKeyboard', 'pullAmountKeyboard', 'pullConfirmKeyboard']) {
+const buttons = view => view.keyboard.reply_markup.inline_keyboard.flat();
+const choices = view => buttons(view).filter(b => b.callback_data.startsWith('set_model_'));
+const keys = view => choices(view).map(b => b.callback_data.slice('set_model_'.length));
+const page = id => chatMenu.modelScreen(chatMenu.parseGroup(id), catalog.getModel('flash'));
+async function catalogue(t, changes = {}) {
+    const models = Object.fromEntries(catalog.BASE_MODELS.map(m => [m.key, {enabled:true}]));
+    Object.assign(models, changes);
+    await catalog.load({getSettings: async () => ({ models })});
+    t.after(() => catalog.load({getSettings: async () => ({})}));
+}
+
+test('все текстовые модели видны сразу, с актуальными ценами, лимитами и поддержкой фото', async t => {
+    await catalogue(t, { 'giga-lite': {enabled:true, cost:0, limit:30}, 'giga-max': {enabled:true, cost:3,limit:null},
+        'flash': {cost:2, short:'Мой чат'} });
+    const view = page('text');
+    const list = choices(view);
+    assert.equal(list.length, catalog.listModels().filter(m => m.kind === 'text').length);
+    assert.equal(list.filter(b => b.text.includes('✅')).length,1);
+    assert.ok(list.some(b => b.text === '✅ Мой чат 📷 · 2 кр'));
+    assert.ok(list.some(b => b.text.includes('бесплатно · 30/день')));
+    assert.ok(list.some(b => b.text === 'Giga Max · 3 кр'));
+    assert.ok(!view.text.includes('админке'));
+    assert.equal(buttons(view).length, list.length + 1);
+    for (const old of ['free','text_pro','cheap']) assert.deepEqual(keys(page(old)), keys(view));
+    assert.deepEqual(keys(page('cheap_image')), keys(page('image')));
+    for (const old of ['video_mid','video_top']) assert.deepEqual(keys(page(old)), keys(page('video')));
+});
+
+function walk(start) {
+    const result = [];
+    let next = start;
+    const seen = new Set();
+    while (next) {
+        assert.ok(!seen.has(next));
+        seen.add(next);
+        const view = page(next);
+        for (const b of buttons(view)) {
+            assert.ok(Buffer.byteLength(b.callback_data) <= 64, b.callback_data);
+        }
+        assert.ok(buttons(view).some(b => b.callback_data === 'nav_menu'));
+        if (start !== 'text') assert.ok(choices(view).length <= 6);
+        result.push(...keys(view));
+        next = buttons(view).find(b => b.text.includes('Следующие'))?.callback_data.slice(7);
+    }
+    return result;
+}
+
+test('весь каталог доступен ровно по одному разу, выбор ведёт назад к странице модели', async t => {
+    await catalogue(t);
+    const all = catalog.listModels();
+    const actual = Object.keys(chatMenu.SECTIONS).flatMap(walk);
+    assert.deepEqual(actual.sort(), all.map(m => m.key).sort());
+    for (const model of all) {
+        const view = chatMenu.selectedScreen(model);
+        assert.ok(view.text.includes(catalog.priceLabel(model)));
+        assert.ok(keys(page(buttons(view)[0].callback_data.slice(7))).includes(model.key), model.key);
+    }
+    assert.equal(chatMenu.parseGroup('constructor'), null);
+    assert.equal(chatMenu.parseGroup('toString'), null);
+    assert.equal(chatMenu.parseGroup('text:-1:all'), null);
+    assert.ok(keys(page('video:999:all')).length > 0);
+});
+
+test('фильтры видео учитывают требования к фото и не сбрасываются при перелистывании', async t => {
+    await catalogue(t);
+    const models = catalog.listModels().filter(m => m.kind === 'video');
+    const ids = rows => rows.map(m => m.key).sort();
+    assert.deepEqual(walk('video:0:photo').sort(), ids(models.filter(m => m.image === 'optional' || m.image === 'required')));
+    assert.deepEqual(walk('video:0:prompt').sort(), ids(models.filter(m => m.image !== 'required')));
+    assert.match(chatMenu.selectedScreen(catalog.getModel('wan-2-2-avatar')).text,/фото, затем голосовое/);
+    assert.match(chatMenu.selectedScreen(catalog.getModel('qwen3-tts')).text,/озвучить/);
+});
+
+test('выключенные модели не появляются, у пустого раздела есть выход', async t => {
+    await catalogue(t, Object.fromEntries(catalog.BASE_MODELS.filter(m => m.kind === 'text').map(m => [m.key, {enabled:false}])));
+    const view = page('text');
+    assert.equal(keys(view).length,0);
+    assert.match(view.text,/нет доступных моделей/);
+    assert.ok(buttons(view).some(b => b.callback_data === 'nav_menu'));
+});
+
+test('этапы ввода суммы и подтверждения сохраняют прежние кнопки', () => {
+    for (const name of ['amountKeyboard','confirmKeyboard','pullAmountKeyboard','pullConfirmKeyboard']) {
         const body = sliceFn(name);
-        assert.equal(body.includes('nav_menu'), false, name);
-        assert.equal(body.includes('← Назад'), false, name);
+        assert.doesNotMatch(body,/nav_menu|balanceBack|menuButton|← Назад/);
+        assert.match(body,/transfer_cancel/);
     }
 });
 
-test('старые подписи остаются в MENU_TEXTS и hears', () => {
-    const menu = botSrc.slice(botSrc.indexOf('const MENU_TEXTS'), botSrc.indexOf('];', botSrc.indexOf('const MENU_TEXTS')));
-    for (const label of ['Во ВК', '📢 Канал', 'Канал', 'Ещё боты', 'Еще боты', 'Сайт', 'ВК', 'Макс', 'Ещё']) {
-        assert.equal(menu.includes(`'${label}'`), true, label);
-    }
-    for (const label of ['Во ВК', '📢 Канал', 'Канал', 'Ещё боты', 'Еще боты', 'Сайт', 'ВК', 'Макс']) {
-        assert.equal(botSrc.includes(`bot.hears('${label}'`) || botSrc.includes(`'${label}'`), true, label);
-    }
-    assert.notEqual(botSrc.indexOf("bot.hears('Во ВК'"), -1);
-    assert.notEqual(botSrc.indexOf("bot.hears(['📢 Канал', 'Канал']"), -1);
-    assert.notEqual(botSrc.indexOf("bot.hears(['Ещё боты', 'Еще боты', 'ВК', 'Макс']"), -1);
-    assert.notEqual(botSrc.indexOf("bot.hears('Сайт'"), -1);
-    assert.notEqual(botSrc.indexOf("bot.hears('Ещё'"), -1);
-});
-
-test('главная клавиатура из семи кнопок', () => {
-    const body = sliceFn('mainKeyboard');
-    for (const label of ['📱 Кабинет', '✨ Модель', '💳 Баланс', '➕ Пополнить', '↔️ Перенос', '💬 Поддержка', '❓ Справка', 'Ещё']) {
-        assert.equal(body.includes(label), true, label);
-    }
-    for (const label of ['Во ВК', '📢 Канал', 'Ещё боты', 'Сайт']) {
-        assert.equal(body.includes(label), false, label);
-    }
-    assert.equal(body.includes('← Назад'), false);
-});
-
-test('nav_menu правит сообщение на месте и без parse_mode', () => {
-    const start = botSrc.indexOf("bot.action('nav_menu'");
-    assert.notEqual(start, -1);
-    const body = botSrc.slice(start, start + 1200);
-    const answer = body.indexOf('answerCbQuery');
-    const edit = body.indexOf('editMessageText');
-    assert.equal(answer > 0 && edit > answer, true);
-    assert.equal(body.includes('parse_mode'), false);
-    assert.equal(body.includes('bot.start'), false);
-});
-
-test('короткая справка режется по первой пустой строке', () => {
-    assert.equal(shortHelp('Как пользоваться\n1. Шаг\n\nМодели\nЧат'), 'Как пользоваться\n1. Шаг');
-    assert.equal(shortHelp('Текст без пустой строки'), 'Текст без пустой строки');
-    const full = catalog.clientHelp('tg');
-    const cut = shortHelp(full);
-    assert.equal(full.includes('\n\n'), true);
-    assert.equal(cut.includes('\n\n'), false);
-    assert.equal(cut.includes('Модели'), false);
-    assert.match(cut, /^Как пользоваться/);
-});
-
-test('«Меню обновлено» не уходит повторно тому же пользователю', () => {
+test('обновление старой клавиатуры предлагается один раз и не вызывается обычным запросом', () => {
     assert.equal(shouldSendMenuRefresh(424242, 'Ещё'), true);
     assert.equal(shouldSendMenuRefresh(424242, '💳 Баланс'), false);
-    assert.equal(shouldSendMenuRefresh(424242, 'нарисуй кота'), false);
     assert.equal(shouldSendMenuRefresh(424243, 'привет'), false);
-    assert.equal(shouldSendMenuRefresh(424243, 'Ещё'), true);
-    const mark = botSrc.indexOf('bot.use(async (ctx, next) => {\n        await next();');
-    assert.notEqual(mark, -1);
-    const block = botSrc.slice(mark, mark + 400);
-    assert.equal(block.indexOf('await next()') < block.indexOf("'Меню обновлено'"), true);
-    assert.equal(block.includes('shouldSendMenuRefresh'), true);
-    const gen = botSrc.indexOf('async function collectAndGenerate');
-    const genEnd = botSrc.indexOf('\nasync function ', gen + 10);
-    assert.equal(botSrc.slice(gen, genEnd).includes('Меню обновлено'), false);
-    const start = botSrc.indexOf('bot.start(');
-    const startBody = botSrc.slice(start, start + 2200);
-    assert.equal(startBody.includes("'Меню обновлено'"), true);
-    assert.equal(startBody.includes('Меню внизу'), false);
-    assert.equal(startBody.includes('menuRefreshed.add'), true);
-});
-
-test('экран «Ещё» и справка без нижней клавиатуры', () => {
-    const more = sliceFn('moreKeyboard');
-    for (const label of ['Сайт', 'Бот во ВК', 'Бот в Макс', 'Канал']) {
-        assert.equal(more.includes(label), true, label);
+    assert.equal(shouldSendMenuRefresh(424243, '💬 Текст'), false);
+    assert.equal(shouldSendMenuRefresh(424243, '✨ Модель'), true);
+    for (const id of ['nav_topup','nav_balance','nav_help','nav_more','nav_transfer','nav_support','nav_write']) {
+        assert.equal(navCollides(id),false,id);
     }
-    assert.equal(more.includes('menuButton()'), true);
-    assert.equal(more.includes('← Назад'), false);
-    assert.equal(more.includes('mainKeyboard'), false);
-    const hears = botSrc.slice(botSrc.indexOf("bot.hears('Ещё'"), botSrc.indexOf("bot.hears('Сайт'"));
-    assert.equal(hears.includes("crumb('🏠 Меню', 'Ещё')"), true);
-    assert.equal(hears.includes('mainKeyboard'), false);
-    const help = botSrc.slice(botSrc.indexOf("bot.hears(['ℹ Справка'"), botSrc.indexOf("bot.action('vk_move_start'"));
-    assert.equal(help.includes('shortHelp('), true);
-    assert.equal(help.includes('mainKeyboard'), false);
-    assert.equal(sliceFn('helpKeyboard').includes("'nav_support'"), true);
-    const balance = botSrc.slice(botSrc.indexOf("bot.hears(['💳 Баланс'"), botSrc.indexOf("bot.hears(['🤖 Модель'"));
-    assert.equal(balance.includes('mainKeyboard'), false);
-    assert.equal(balance.includes('balanceKeyboard()'), true);
-    assert.equal(sliceFn('balanceKeyboard').includes("'nav_topup'"), true);
-    assert.equal(sliceFn('balanceKeyboard').includes("'nav_transfer'"), true);
-});
-
-test('новые nav не пересекаются со старыми regexp', () => {
-    for (const id of ['nav_topup', 'nav_transfer', 'nav_support', 'nav_write']) {
-        assert.equal(navCollides(id), false, id);
-    }
-    for (const id of ['nav_topup', 'nav_transfer']) {
-        const body = botSrc.slice(botSrc.indexOf(`bot.action('${id}'`), botSrc.indexOf(`bot.action('${id}'`) + 280);
-        assert.equal(body.includes('answerCbQuery'), true, id);
-        assert.equal(body.includes('userAwaitingEmail.delete'), true, id);
-        assert.equal(body.includes('userAwaitingSupport.delete'), true, id);
-    }
-    const nav = sliceFn('replySupportNav');
-    assert.equal(nav.includes('answerCbQuery'), true);
-    assert.equal(nav.includes('userAwaitingEmail.delete'), true);
-    assert.equal(nav.includes('userAwaitingSupport.delete'), true);
-    assert.equal(nav.includes('openSupport(ctx)'), true);
-    assert.equal(sliceFn('replySupport').includes('openSupport(ctx)'), true);
-    assert.equal(sliceFn('replySupportWrite').includes('writeSupport(ctx)'), true);
-    assert.equal(sliceFn('supportUnavailable').includes('Поддержка временно недоступна. Попробуйте позже.'), true);
-    assert.equal(botSrc.split('Поддержка временно недоступна').length - 1, 1);
-    assert.notEqual(botSrc.indexOf("bot.action('nav_write'"), -1);
-    const chooser = sliceFn('supportChooser');
-    assert.equal(chooser.includes('Открыть чат поддержки'), true);
-    assert.equal(chooser.includes('&go=help'), true);
-    assert.equal(chooser.includes('Написать здесь'), true);
-    assert.equal(chooser.includes("'nav_write'"), true);
-    assert.equal(chooser.includes('#help'), false);
-    const opened = botSrc.slice(botSrc.indexOf('async function openSupport'), botSrc.indexOf('async function writeSupport'));
-    const writing = botSrc.slice(botSrc.indexOf('async function writeSupport'), botSrc.indexOf('async function replySupport'));
-    assert.equal(opened.includes('userAwaitingSupport.set'), false);
-    assert.equal(writing.includes('userAwaitingSupport.set'), true);
-    assert.equal(writing.includes('cancel_support'), true);
-    assert.equal(writing.includes('mainKeyboard'), false);
-    assert.equal(opened.includes('mainKeyboard'), false);
 });
 
 test('при support_enabled=false кнопка и nav отвечают одинаково', async () => {

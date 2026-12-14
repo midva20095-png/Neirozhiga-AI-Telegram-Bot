@@ -17,7 +17,9 @@ const pay = require('./pay');
 const payAttempt = require('./pay-attempt');
 const videoWait = require('./video-wait');
 const works = require('./works');
-const { crumb, hereLine, menuText } = require('./nav');
+const { crumb, hereLine } = require('./nav');
+const chatMenu = require('./telegram-menu');
+const { menuButton } = chatMenu;
 const { createTelegramLock, ownPolling, launchPolling, stopLaunch } = require('./telegram-lock');
 
 const bot = new Telegraf(process.env.BOT_TOKEN, { handlerTimeout: 16 * 60 * 1000 });
@@ -32,7 +34,7 @@ const userPendingPhotos = new Map();
 const userTransfer = new Map();
 const menuRefreshed = new Set();
 
-const MENU_TEXTS = [
+const LEGACY_BUTTONS = [
     '📱 Кабинет',
     '✨ Модель', '🤖 Модель', '🤖 Выбрать модель ИИ', '🤖 Сменить модель', '🤖 Модели',
     '💳 Мой баланс', '💳 Баланс',
@@ -47,6 +49,7 @@ const MENU_TEXTS = [
     '💬 Поддержка', 'ℹ Справка', 'ℹ️ Справка', '❓ Справка',
     'Ещё'
 ];
+const MENU_TEXTS = [...LEGACY_BUTTONS, ...chatMenu.TASKS, chatMenu.HELP];
 
 bot.catch((err, ctx) => {
     console.error(`⚠️ Ошибка в Telegraf для ${ctx?.updateType || 'события'}:`, err.message);
@@ -74,52 +77,72 @@ function worksOpenUrl(userId) {
 }
 
 function mainKeyboard(userId) {
-    return Markup.keyboard([
-        [Markup.button.webApp('📱 Кабинет', webappUrlFor(userId))],
-        ['✨ Модель', '💳 Баланс'],
-        ['➕ Пополнить', '↔️ Перенос'],
-        ['💬 Поддержка', '❓ Справка'],
-        ['Ещё']
-    ]).resize().persistent().placeholder('Напишите запрос или пришлите фото');
+    return chatMenu.mainKeyboard(webappUrlFor(userId));
 }
 
-function shortHelp(text) {
-    const raw = String(text || '');
-    const cut = raw.indexOf('\n\n');
-    return cut === -1 ? raw : raw.slice(0, cut);
-}
-
-function takeMenuRefresh(sent, userId, text, menuTexts) {
-    if (!userId || !text || !menuTexts.includes(text)) return false;
-    if (sent.has(userId)) return false;
-    sent.add(userId);
+// Existing clients can still send a button from the previous reply keyboard.
+function shouldSendMenuRefresh(userId, text) {
+    if (!userId || !LEGACY_BUTTONS.includes(text) || menuRefreshed.has(userId)) return false;
+    menuRefreshed.add(userId);
     return true;
 }
 
-function shouldSendMenuRefresh(userId, text) {
-    return takeMenuRefresh(menuRefreshed, userId, text, MENU_TEXTS);
+function leaveInput(userId) {
+    userAwaitingEmail.delete(userId);
+    userAwaitingSupport.delete(userId);
+    userTransfer.delete(userId);
+}
+
+async function screen(ctx, text, keyboard) {
+    if (ctx.callbackQuery) {
+        try {
+            return await ctx.editMessageText(text, keyboard);
+        } catch (error) {
+            if (/message is not modified/i.test(error.description || error.message || '')) return;
+        }
+    }
+    return ctx.reply(text, keyboard);
+}
+
+async function activeModel(userId) {
+    const key = await db.getCurrentModel(userId);
+    return catalog.getModel(key) || catalog.getModel(catalog.defaultModelKey());
+}
+
+async function showHome(ctx) {
+    const userId = ctx.from.id;
+    leaveInput(userId);
+    userPendingRatio.delete(userId);
+    const model = await activeModel(userId);
+    const text = chatMenu.welcome(await getUserBalance(userId), model);
+    if (ctx.callbackQuery) return screen(ctx, text, chatMenu.homeKeyboard(webappUrlFor(userId)));
+    menuRefreshed.add(userId);
+    return ctx.reply(text, mainKeyboard(userId));
+}
+
+async function showModels(ctx, value) {
+    const userId = ctx.from.id;
+    leaveInput(userId);
+    const current = await activeModel(userId);
+    const route = chatMenu.parseGroup(value);
+    if (!route) {
+        return screen(ctx, 'Выберите, что хотите сделать.\n' + chatMenu.activeLine(current),
+            chatMenu.homeKeyboard(webappUrlFor(userId)));
+    }
+    const { text, keyboard } = chatMenu.modelScreen(route, current);
+    return screen(ctx, text, keyboard);
+}
+
+async function showBalance(ctx) {
+    leaveInput(ctx.from.id);
+    const balance = await getUserBalance(ctx.from.id);
+    const model = await activeModel(ctx.from.id);
+    return screen(ctx, '💳 Баланс · ' + balance + ' кр.\n' + chatMenu.activeLine(model) +
+        '\n\nПополните баланс или перенесите кредиты между ботом, сайтом и ВК.', balanceKeyboard());
 }
 
 function withHere(path, text) {
     return `${hereLine(path)}\n\n${text}`;
-}
-
-function menuButton() {
-    return Markup.button.callback('🏠 Меню', 'nav_menu');
-}
-
-function currentModelLine(currentMode) {
-    const now = catalog.getModel(currentMode);
-    if (!now) return `Сейчас: ${currentMode}`;
-    return `Сейчас: ${now.name} · ${catalog.priceLabel(now)}`;
-}
-
-function modelHomeText(currentMode) {
-    return `${crumb('🏠 Меню', '✨ Модель')}\n${currentModelLine(currentMode)}\nВыберите раздел: текст, картинки, видео или музыка.`;
-}
-
-function modelGroupText(group, currentMode) {
-    return `${crumb('🏠 Меню', '✨ Модель', catalog.GROUPS[group])}\n${currentModelLine(currentMode)}`;
 }
 
 function siteUrl() {
@@ -129,7 +152,8 @@ function siteUrl() {
 function otherBotsKeyboard() {
     return Markup.inlineKeyboard([
         [Markup.button.url('Бот во ВКонтакте', catalog.vkBotUrl())],
-        [Markup.button.url('Бот в Макс', 'https://max.ru/se14387925_bot')]
+        [Markup.button.url('Бот в Макс', 'https://max.ru/se14387925_bot')],
+        [menuButton()]
     ]);
 }
 
@@ -139,7 +163,7 @@ function moreKeyboard() {
         [Markup.button.url('Бот во ВК', catalog.vkBotUrl())],
         [Markup.button.url('Бот в Макс', 'https://max.ru/se14387925_bot')],
         [Markup.button.url('Канал', channel.CHANNEL_URL)],
-        [menuButton()]
+        [Markup.button.callback('‹ Помощь', 'nav_help'), menuButton()]
     ]);
 }
 
@@ -152,14 +176,39 @@ function balanceKeyboard() {
 
 function helpKeyboard(userId) {
     return Markup.inlineKeyboard([
-        [Markup.button.webApp('📱 Открыть кабинет', webappUrlFor(userId))],
-        [Markup.button.callback('Поддержка', 'nav_support')],
+        [Markup.button.callback('💬 Написать в поддержку', 'nav_write')],
+        [Markup.button.webApp('📱 Чат поддержки в кабинете', webappUrlFor(userId) + '&go=help')],
+        [Markup.button.url('📢 Канал', channel.CHANNEL_URL), Markup.button.callback('Сайт и боты', 'nav_more')],
         [menuButton()]
     ]);
 }
 
+async function showHelp(ctx) {
+    leaveInput(ctx.from.id);
+    return screen(ctx, [
+        '❓ Как пользоваться ботом',
+        '',
+        '1. Нажмите «Текст», «Картинки», «Видео», «Музыка и голос» или «Улучшить фото».',
+        '2. Выберите модель по названию и цене. Сам выбор бесплатный.',
+        '3. Отправьте запрос в этот чат. Модель останется выбранной для следующих сообщений.',
+        '',
+        '«Баланс» — пополнение и перенос кредитов.',
+        '«Кабинет» — история работ и шаблоны.',
+        'Если клавиатура скрыта, отправьте /menu.'
+    ].join('\n'), helpKeyboard(ctx.from.id));
+}
+
+function balanceBack() {
+    return [Markup.button.callback('‹ Баланс', 'nav_balance'), menuButton()];
+}
+
 async function showTopup(ctx) {
-    await ctx.reply(`${crumb('🏠 Меню', '➕ Пополнить')}\nВыберите пакет пополнения:`, packagesKeyboard());
+    leaveInput(ctx.from.id);
+    await screen(ctx, '💳 Баланс › Пополнение\nВыберите пакет кредитов.', packagesKeyboard());
+}
+
+function cancelTopupKeyboard() {
+    return Markup.inlineKeyboard([[Markup.button.callback('❌ Отмена', 'cancel_topup')]]);
 }
 
 async function supportUnavailable(ctx) {
@@ -169,7 +218,8 @@ async function supportUnavailable(ctx) {
 function supportChooser(userId) {
     return Markup.inlineKeyboard([
         [Markup.button.webApp('Открыть чат поддержки', `${webappUrlFor(userId)}&go=help`)],
-        [Markup.button.callback('Написать здесь', 'nav_write')]
+        [Markup.button.callback('Написать здесь', 'nav_write')],
+        [Markup.button.callback('‹ Помощь', 'nav_help'), menuButton()]
     ]);
 }
 
@@ -178,9 +228,7 @@ async function openSupport(ctx) {
         await supportUnavailable(ctx);
         return;
     }
-    userAwaitingEmail.delete(ctx.from.id);
-    userAwaitingSupport.delete(ctx.from.id);
-    await ctx.reply(crumb('🏠 Меню', '💬 Поддержка'), supportChooser(ctx.from.id));
+    await screen(ctx, '💬 Где вам удобнее написать в поддержку?', supportChooser(ctx.from.id));
 }
 
 async function writeSupport(ctx) {
@@ -189,36 +237,35 @@ async function writeSupport(ctx) {
         return;
     }
     userAwaitingSupport.set(ctx.from.id, true);
-    await ctx.reply(
+    await screen(ctx,
         withHere(crumb('🏠 Меню', '💬 Поддержка'),
-            `💬 *Служба поддержки*\n\nОпишите вопрос одним сообщением — администратор ответит в ближайшее время:`),
-        { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('❌ Отмена', 'cancel_support')]]) }
+            'Опишите вопрос одним сообщением. Ответ придёт в этот чат.'),
+        Markup.inlineKeyboard([[Markup.button.callback('❌ Отмена', 'cancel_support')]])
     );
 }
 
 async function replySupport(ctx) {
-    userAwaitingEmail.delete(ctx.from.id);
+    leaveInput(ctx.from.id);
     await openSupport(ctx);
 }
 
 async function replySupportNav(ctx) {
     try { await ctx.answerCbQuery(); } catch (e) {}
-    userAwaitingEmail.delete(ctx.from.id);
-    userAwaitingSupport.delete(ctx.from.id);
+    leaveInput(ctx.from.id);
     await openSupport(ctx);
 }
 
 async function replySupportWrite(ctx) {
     try { await ctx.answerCbQuery(); } catch (e) {}
-    userAwaitingEmail.delete(ctx.from.id);
-    userAwaitingSupport.delete(ctx.from.id);
+    leaveInput(ctx.from.id);
     await writeSupport(ctx);
 }
 
 function transferMenuKeyboard() {
     return Markup.inlineKeyboard([
         [Markup.button.callback('↗️ На сайт', 'transfer_start'), Markup.button.callback('↙️ С сайта', 'pull_start')],
-        [Markup.button.callback('Во ВК', 'vk_move_start')]
+        [Markup.button.callback('Во ВК', 'vk_move_start')],
+        balanceBack()
     ]);
 }
 
@@ -253,13 +300,11 @@ async function beginVkMove(ctx) {
 }
 
 async function showTransferMenu(ctx) {
-    userAwaitingEmail.delete(ctx.from.id);
-    userAwaitingSupport.delete(ctx.from.id);
+    leaveInput(ctx.from.id);
     const balance = await getUserBalance(ctx.from.id);
     const site = catalog.getGeneral().site_url || 'сайт';
-    await ctx.reply(
-        `${crumb('🏠 Меню', '↔️ Перенос')}\n\n` +
-        `↔️ Перенос баланса\n\n` +
+    await screen(ctx,
+        `💳 Баланс › Перенос\n\n` +
         `В боте сейчас: ${balance} кр.\n` +
         `Ваш номер в Telegram: ${ctx.from.id}. Его вписывают в кабинете ВК, чтобы перенести кредиты сюда.\n` +
         `«На сайт» переносит кредиты на почту кабинета ${site}.\n` +
@@ -506,36 +551,9 @@ async function getTelegramFileBuffer(ctx, fileId) {
     }
 }
 
-function modelButton(model, currentMode) {
-    const mark = model.key === currentMode ? '✅ ' : '';
-    const cap = model.provider === 'giga' ? (model.limit === null ? ' · без лимита' : ` · ${model.limit}/день`) : '';
-    return Markup.button.callback(`${mark}${model.short} · ${catalog.priceLabel(model)}${cap}`, `set_model_${model.key}`);
-}
-
-function getModelSelectionKeyboard(currentMode) {
-    const rows = [];
-    const groups = Object.keys(catalog.GROUPS).filter(g => catalog.modelsByGroup(g).length > 0);
-    for (let i = 0; i < groups.length; i += 2) {
-        const row = [Markup.button.callback(catalog.GROUPS[groups[i]], `models_${groups[i]}`)];
-        if (groups[i + 1]) row.push(Markup.button.callback(catalog.GROUPS[groups[i + 1]], `models_${groups[i + 1]}`));
-        rows.push(row);
-    }
-    const now = catalog.getModel(currentMode);
-    rows.push([Markup.button.callback(`Сейчас: ${now ? now.short : currentMode}`, 'noop_current')]);
-    rows.push([menuButton()]);
-    return Markup.inlineKeyboard(rows);
-}
-
-function getGroupKeyboard(group, currentMode) {
-    const rows = catalog.modelsByGroup(group).map(model => [modelButton(model, currentMode)]);
-    rows.push([Markup.button.callback('← Назад', 'models_home')]);
-    rows.push([menuButton()]);
-    return Markup.inlineKeyboard(rows);
-}
-
 function packagesKeyboard() {
     const rows = catalog.listPackages().map(p => [Markup.button.callback(`💎 ${p.title} · ${p.price} ₽`, `buy_pkg_${p.id}`)]);
-    rows.push([menuButton()]);
+    rows.push(balanceBack());
     return Markup.inlineKeyboard(rows);
 }
 
@@ -751,22 +769,6 @@ async function startBot(app, ready) {
     // Бот обращается к боту (ответ на обращение из админки, рассылка и т.п.) через app.locals.
     if (app) app.locals.bot = bot;
 
-    bot.use(async (ctx, next) => {
-        const text = ctx.message && ctx.message.text;
-        if (ctx.from && text && (MENU_TEXTS.includes(text) || text.startsWith('✅ '))) {
-            userTransfer.delete(ctx.from.id);
-        }
-        return next();
-    });
-
-    bot.use(async (ctx, next) => {
-        await next();
-        const text = ctx.message && ctx.message.text;
-        const userId = ctx.from && ctx.from.id;
-        if (!shouldSendMenuRefresh(userId, text)) return;
-        try { await ctx.reply('Меню обновлено', mainKeyboard(userId)); } catch (e) {}
-    });
-
     function channelKeyboard() {
         return Markup.inlineKeyboard([
             [Markup.button.url('Подписаться на канал', channel.CHANNEL_URL)],
@@ -811,41 +813,36 @@ async function startBot(app, ready) {
             return;
         }
         try { await ctx.answerCbQuery('Подписка есть'); } catch (e) {}
-        await ctx.reply('Подписка есть. Можно пользоваться ботом.', mainKeyboard(ctx.from.id));
+        menuRefreshed.add(ctx.from.id);
+        await ctx.reply('Подписка есть. Выберите задачу на клавиатуре.', mainKeyboard(ctx.from.id));
+    });
+
+    bot.use(async (ctx, next) => {
+        const text = ctx.message?.text;
+        const userId = ctx.from?.id;
+        if (userId && (MENU_TEXTS.includes(text) || text?.startsWith('✅ '))) {
+            userTransfer.delete(userId);
+            if (chatMenu.TASKS.includes(text) || text === chatMenu.HELP) menuRefreshed.add(userId);
+            if (shouldSendMenuRefresh(userId, text)) {
+                try { await ctx.reply('Выберите задачу на клавиатуре. Все текстовые модели теперь в «Тексте».', mainKeyboard(userId)); }
+                catch (e) { menuRefreshed.delete(userId); }
+            }
+        }
+        return next();
     });
 
     bot.start(async (ctx) => {
-        userAwaitingEmail.delete(ctx.from.id);
-        userAwaitingSupport.delete(ctx.from.id);
+        leaveInput(ctx.from.id);
         userPendingRatio.delete(ctx.from.id);
-        userTransfer.delete(ctx.from.id);
         if (await db.isBlocked(ctx.from.id)) {
             await ctx.reply('Доступ к боту ограничен. Напишите в поддержку, если это ошибка.');
             return;
         }
         const username = ctx.from.username ? '@' + ctx.from.username : ctx.from.first_name;
         await db.ensureUser(ctx.from.id, username);
-        const savedModel = (await db.getCurrentModel(ctx.from.id)) || catalog.defaultModelKey();
-        const model = catalog.getModel(savedModel) || catalog.getModel(catalog.defaultModelKey());
-        const balance = await getUserBalance(ctx.from.id);
-
-        await ctx.reply(
-            `🤖 *Главное меню*\n\n` +
-            `💳 Баланс: *${balance} кредитов*\n` +
-            `🎯 Модель: *${model ? model.name : savedModel}*\n\n` +
-            `Весь функционал — в кабинете. Откройте его кнопкой ниже или кнопкой «Кабинет» рядом с полем ввода.`,
-            {
-                parse_mode: 'Markdown',
-                ...Markup.inlineKeyboard([
-                    [Markup.button.webApp('📱 Открыть кабинет', webappUrlFor(ctx.from.id))],
-                    [Markup.button.url('📢 Канал', channel.CHANNEL_URL)]
-                ])
-            }
-        );
+        await showHome(ctx);
         const templateId = share.parseStart(ctx.startPayload);
         if (templateId) await openSharedTemplate(ctx, templateId);
-        menuRefreshed.add(ctx.from.id);
-        await ctx.reply('Меню обновлено', mainKeyboard(ctx.from.id));
         try {
             await ctx.telegram.setChatMenuButton({
                 chat_id: ctx.chat.id,
@@ -854,73 +851,41 @@ async function startBot(app, ready) {
         } catch (e) {}
     });
 
-    bot.hears(['💳 Баланс', '💳 Мой баланс'], async (ctx) => {
+    bot.command('menu', showHome);
+    bot.command('models', ctx => showModels(ctx, 'home'));
+    bot.command('help', showHelp);
+    bot.command('cancel', async ctx => {
+        userPendingPhotos.delete(ctx.from.id);
+        userPendingAvatar.delete(ctx.from.id);
+        await showHome(ctx);
+    });
+    for (const [section, label] of Object.entries(chatMenu.SECTIONS)) {
+        bot.hears(label, ctx => showModels(ctx, section));
+    }
+    bot.hears(['💳 Баланс', '💳 Мой баланс'], showBalance);
+    bot.hears(['🤖 Модель', '✨ Модель', '🤖 Выбрать модель ИИ', '🤖 Модели', '🤖 Сменить модель'],
+        ctx => showModels(ctx, 'home'));
+
+    function navigate(trigger, handler) {
+        bot.action(trigger, async ctx => {
+            try { await ctx.answerCbQuery(); } catch (e) {}
+            return handler(ctx);
+        });
+    }
+    navigate('nav_menu', showHome);
+    navigate('nav_help', showHelp);
+    navigate('nav_balance', showBalance);
+    navigate('nav_more', ctx => {
+        leaveInput(ctx.from.id);
+        return screen(ctx, 'Сайт, канал и другие боты НейроЯги', moreKeyboard());
+    });
+    navigate(/^models_(.+)$/, ctx => showModels(ctx, ctx.match[1]));
+    navigate(/^noop_.+$/, ctx => showModels(ctx, 'home'));
+    navigate('nav_topup', showTopup);
+    navigate('nav_transfer', showTransferMenu);
+    navigate('cancel_topup', async ctx => {
         userAwaitingEmail.delete(ctx.from.id);
-        userAwaitingSupport.delete(ctx.from.id);
-        const balance = await getUserBalance(ctx.from.id);
-        const model = catalog.getModel((await db.getCurrentModel(ctx.from.id)) || catalog.defaultModelKey());
-        await ctx.reply(
-            `${crumb('🏠 Меню', '💳 Баланс')}\nБаланс: ${balance} кр.\nМодель: ${model ? model.name : ''}`,
-            balanceKeyboard()
-        );
-    });
-
-    bot.hears(['🤖 Модель', '✨ Модель', '🤖 Выбрать модель ИИ', '🤖 Модели', '🤖 Сменить модель'], async (ctx) => {
-        userAwaitingEmail.delete(ctx.from.id);
-        userAwaitingSupport.delete(ctx.from.id);
-        const currentMode = (await db.getCurrentModel(ctx.from.id)) || catalog.defaultModelKey();
-        await ctx.reply(modelHomeText(currentMode), getModelSelectionKeyboard(currentMode));
-    });
-
-    bot.action('nav_menu', async (ctx) => {
-        const userId = ctx.from.id;
-        userAwaitingEmail.delete(userId);
-        userAwaitingSupport.delete(userId);
-        userPendingRatio.delete(userId);
-        userTransfer.delete(userId);
-        try { await ctx.answerCbQuery(); } catch (e) {}
-        let text = crumb('🏠 Меню');
-        const keyboard = Markup.inlineKeyboard([[Markup.button.webApp('📱 Открыть кабинет', webappUrlFor(userId))]]);
-        try {
-            const savedModel = (await db.getCurrentModel(userId)) || catalog.defaultModelKey();
-            const model = catalog.getModel(savedModel) || catalog.getModel(catalog.defaultModelKey());
-            const balance = await getUserBalance(userId);
-            text = menuText(balance, model ? model.name : savedModel);
-        } catch (e) {}
-        try {
-            await ctx.editMessageText(text, keyboard);
-        } catch (e) {
-            try { await ctx.reply(text, keyboard); } catch (err) {}
-        }
-    });
-
-    bot.action(/^models_(.+)$/, async (ctx) => {
-        const group = ctx.match[1];
-        const currentMode = (await db.getCurrentModel(ctx.from.id)) || catalog.defaultModelKey();
-        await ctx.answerCbQuery();
-        try {
-            if (group === 'home') {
-                await ctx.editMessageText(modelHomeText(currentMode), getModelSelectionKeyboard(currentMode));
-            } else if (catalog.GROUPS[group]) {
-                await ctx.editMessageText(modelGroupText(group, currentMode), getGroupKeyboard(group, currentMode));
-            }
-        } catch (e) {}
-    });
-
-    bot.action(/^noop_.+$/, async (ctx) => { await ctx.answerCbQuery('Выберите модель ниже 👇'); });
-
-    bot.action('nav_topup', async (ctx) => {
-        try { await ctx.answerCbQuery(); } catch (e) {}
-        userAwaitingEmail.delete(ctx.from.id);
-        userAwaitingSupport.delete(ctx.from.id);
-        await showTopup(ctx);
-    });
-
-    bot.action('nav_transfer', async (ctx) => {
-        try { await ctx.answerCbQuery(); } catch (e) {}
-        userAwaitingEmail.delete(ctx.from.id);
-        userAwaitingSupport.delete(ctx.from.id);
-        await showTransferMenu(ctx);
+        return screen(ctx, 'Ввод данных для оплаты отменён.', Markup.inlineKeyboard([balanceBack()]));
     });
 
     bot.action('nav_support', async (ctx) => {
@@ -931,11 +896,7 @@ async function startBot(app, ready) {
         await replySupportWrite(ctx);
     });
 
-    bot.hears(['💰 Пополнить', '💰 Пополнить баланс', '➕ Пополнить'], async (ctx) => {
-        userAwaitingEmail.delete(ctx.from.id);
-        userAwaitingSupport.delete(ctx.from.id);
-        await showTopup(ctx);
-    });
+    bot.hears(['💰 Пополнить', '💰 Пополнить баланс', '➕ Пополнить'], showTopup);
 
     bot.hears(['↔️ Перенос', 'Перенос'], async (ctx) => {
         await showTransferMenu(ctx);
@@ -997,12 +958,7 @@ async function startBot(app, ready) {
         try { await ctx.editMessageText('❌ Обращение в поддержку отменено.'); } catch (e) {}
     });
 
-    bot.hears(['ℹ Справка', 'ℹ️ Справка', '❓ Справка'], async (ctx) => {
-        userAwaitingEmail.delete(ctx.from.id);
-        userAwaitingSupport.delete(ctx.from.id);
-        const help = shortHelp(catalog.clientHelp('tg'));
-        await ctx.reply(`${crumb('🏠 Меню', '❓ Справка')}\n\n${help}`, helpKeyboard(ctx.from.id));
-    });
+    bot.hears([chatMenu.HELP, 'ℹ Справка', 'ℹ️ Справка', '❓ Справка'], showHelp);
 
     bot.action('vk_move_start', async (ctx) => {
         await ctx.answerCbQuery();
@@ -1143,37 +1099,40 @@ async function startBot(app, ready) {
         await ctx.reply('Меню:', mainKeyboard(ctx.from.id));
     });
 
-    bot.action('action_choose_ai', async (ctx) => {
-        await ctx.answerCbQuery();
-        const currentMode = (await db.getCurrentModel(ctx.from.id)) || catalog.defaultModelKey();
-        await ctx.reply(modelHomeText(currentMode), getModelSelectionKeyboard(currentMode));
-    });
+    navigate('action_choose_ai', ctx => showModels(ctx, 'home'));
 
     bot.action(/^set_model_(.+)$/, async (ctx) => {
-        userAwaitingEmail.delete(ctx.from.id);
-        const key = ctx.match[1];
-        const model = catalog.getModel(key);
-        if (!model) return ctx.answerCbQuery('Модель недоступна');
-        await db.setCurrentModel(ctx.from.id, key);
-        await ctx.answerCbQuery(`Выбрано: ${model.short}`);
-        try { await ctx.editMessageText(`${crumb('🏠 Меню', '✨ Модель')}\n✅ ${model.short} · ${catalog.priceLabel(model)}. Пишите запрос.`); } catch (e) {}
-        await ctx.reply('Меню:', mainKeyboard(ctx.from.id));
+        const model = catalog.getModel(ctx.match[1]);
+        if (!model) {
+            try { await ctx.answerCbQuery('Модель недоступна. Выберите другую.'); } catch (e) {}
+            return showModels(ctx, 'home');
+        }
+        if (!await db.setCurrentModel(ctx.from.id, model.key)) {
+            const message = 'Не удалось сменить модель. Попробуйте ещё раз.';
+            try { await ctx.answerCbQuery(message, { show_alert: true }); }
+            catch (e) { await ctx.reply(message); }
+            return;
+        }
+        leaveInput(ctx.from.id);
+        const pending = userPendingRatio.get(ctx.from.id);
+        if (pending && pending.modelKey !== model.key) userPendingRatio.delete(ctx.from.id);
+        try { await ctx.answerCbQuery('Выбрано · ' + model.short); } catch (e) {}
+        const { text, keyboard } = chatMenu.selectedScreen(model);
+        return screen(ctx, text, keyboard);
     });
 
-    bot.action('action_buy_credits', async (ctx) => {
-        await ctx.answerCbQuery();
-        await showTopup(ctx);
-    });
+    navigate('action_buy_credits', showTopup);
 
     bot.action(/^buy_pkg_(.+)$/, async (ctx) => {
         const pkg = catalog.getPackage(ctx.match[1]);
         if (!pkg) return ctx.answerCbQuery('⚠️ Пакет не найден');
         await ctx.answerCbQuery();
+        leaveInput(ctx.from.id);
         userAwaitingEmail.set(ctx.from.id, { pkgId: pkg.id, attemptId: crypto.randomUUID() });
         await ctx.reply(
             withHere(crumb('🏠 Меню', '➕ Пополнить'),
                 `✉ Вы выбрали: *${pkg.title}* (${pkg.price} ₽).\n\nЕсли есть промокод, напишите его. Если нет — сразу почту для чека.`),
-            { parse_mode: 'Markdown' }
+            { parse_mode: 'Markdown', ...cancelTopupKeyboard() }
         );
     });
 
@@ -1482,7 +1441,7 @@ async function startBot(app, ready) {
                     const shown = await promo.canUse(code, String(userId), pkgId);
                     if (!shown.ok) return ctx.reply(shown.error);
                     userAwaitingEmail.set(userId, { pkgId, code, pay: shown.pay, attemptId: crypto.randomUUID() });
-                    return ctx.reply(withHere(crumb('🏠 Меню', '➕ Пополнить'), `Промокод принят. К оплате ${shown.pay} ₽ вместо ${shown.full} ₽. Напишите почту для чека.`));
+                    return ctx.reply(withHere(crumb('🏠 Меню', '➕ Пополнить'), `Промокод принят. К оплате ${shown.pay} ₽ вместо ${shown.full} ₽. Напишите почту для чека.`), cancelTopupKeyboard());
                 }
             }
             if (emailRegex.test(text)) {
@@ -1623,4 +1582,4 @@ async function startBot(app, ready) {
     });
 }
 
-module.exports = { startBot, shortHelp, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite, deliveryMissedText, deliveryMissedExtra, worksOpenUrl, confirmedSaves };
+module.exports = { startBot, shouldSendMenuRefresh, replySupport, replySupportNav, replySupportWrite, deliveryMissedText, deliveryMissedExtra, worksOpenUrl, confirmedSaves };
