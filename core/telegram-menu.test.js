@@ -337,3 +337,67 @@ test('Nano Banana 3 — возврат, 8K без прозрачности, от
     const [reply]=await press(optionButton(newCheck,'Создать · 12 кр'));
     assert.match(reply.text,/Цена изменилась/);
 });
+
+function albumTest(t, id) {
+    const real = global.setTimeout;
+    let flush;
+    t.mock.method(global,'setTimeout',(fn,ms,...args)=>{
+        if(ms!==1200) return real(fn,ms,...args);
+        flush=fn;
+        return {};
+    });
+    const from = {...actor,id};
+    const post = async (n,body)=>bot.handleUpdate({update_id:++seq,message:{
+        message_id:n,chat:{...chat,id},date:1700000000,from,...body
+    }});
+    const photo = (n,caption='')=>post(n,{photo:[{file_id:'small'}, {file_id:String(n)}],media_group_id:'album',caption});
+    const doc = n=>post(n,{document:{file_name:'b.png',mime_type:'image/png',file_id:String(n)},media_group_id:'album'});
+    t.mock.method(Telegram.prototype,'getFileLink',async id=>new URL('https://test.invalid/'+id));
+    const last=()=>calls.filter(c=>['sendMessage','editMessageText'].includes(c.method)).at(-1);
+    return {photo,doc,flush:()=>flush(),from,last};
+}
+
+test('Telegram · подпись после альбома ждёт медленный файл, порядок определяется message_id',async t=>{
+    const f=albumTest(t,1201);
+    current.set(f.from.id,'nano-banana-3');
+    let resume;
+    const slow=new Promise(resolve=>{resume=resolve});
+    t.mock.method(require('axios'),'get',async url=>{
+        if (url.endsWith('/1')) await slow;
+        return {data:Buffer.alloc(80,Number(url.at(-1)))};
+    });
+    const runs=[];
+    t.mock.method(gen,'prepare',async args=>({price:12,model:catalog.getModel(args.modelKey)}));
+    t.mock.method(gen,'run',async job=>{
+        runs.push(job);
+        return {model:job.model.key,type:'image',buffer:Buffer.from('89504e470d0a1a0a0000000d49484452','hex'),cost:12,balance:80};
+    });
+    await f.doc(2);
+    await f.photo(1);
+    const stale=f.flush();
+    await update('Соедини их',false,f.from);
+    resume();
+    await stale;
+    await f.flush();
+    assert.match(f.last().text,/Прикреплено фото · 2/);
+    for(const label of ['Эконом 1K','Авто','Создать · 12 кр']){
+        await update(optionButton(f.last(),label),true,f.from);
+    }
+    assert.equal(runs.length,1);
+    assert.equal(runs[0].prompt,'Соедини их');
+    assert.deepEqual(runs[0].fileBuffers.map(b=>b[0]),[1,2]);
+});
+
+test('Telegram · у других моделей не теряется нескачавшийся кадр, запуск блокируется',async t=>{
+    const f=albumTest(t,1202);
+    current.set(f.from.id,'nanobanana');
+    t.mock.method(require('axios'),'get',async url=>{
+        if (url.endsWith('/2')) throw new Error('download');
+        return {data:Buffer.alloc(80,1)};
+    });
+    await f.photo(1,'Собери вместе');
+    await f.photo(2);
+    await f.flush();
+    assert.match(f.last().text,/1 из 2/);
+    assert.match(f.last().text,/не списаны/);
+});

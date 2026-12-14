@@ -2087,7 +2087,7 @@ function viewGenForm(){
   if (m && m.durations && m.durations.length > 1) opts += '<div class="hint">Длина</div>'+chips(m.durations.map(function(d){ return {id:d, name:d+' сек · '+quote(m,{quality:pickedQuality,duration:d})+' кр'}; }), pickedDuration, 'dur');
   if (m && m.ratio && m.aspects && m.aspects.length) opts += '<div class="hint">Формат</div>'+chips(m.aspects, pickedAspect, 'asp');
   let photo = '';
-  if (m && m.audio) {
+  if (m && (m.audio || m.maxPhotos === 1)) {
     photo = '<label class="filebtn">'+(genPhoto?'Фото прикреплено — заменить':'Прикрепить фото')+'<input id="genfile" type="file" accept="image/*"></label>'+(genPhoto?'<img class="preview" style="margin-top:10px" src="'+genPhoto+'" alt="">':'');
   } else if (m && (m.image === 'optional' || m.image === 'required')) {
     const shots = (genPhotos || []).map(function(src){ return '<img class="preview" src="'+src+'" alt="">'; }).join('');
@@ -2311,7 +2311,7 @@ function viewGenChat(){
   const modelFace = '<span>'+esc(nyChat.modelChipLabel(m, priceBit))+'</span>';
   const sheet = chatSheetOpen ? modelSheetHtml(cur) : '';
   const clip = gate.clipEnabled
-    ? '<label class="chatclip" aria-label="Прикрепить фото">📎<input id="genfile" type="file" accept="image/*"'+(m && m.audio ? '' : ' multiple')+'></label>'
+    ? '<label class="chatclip" aria-label="Прикрепить фото">📎<input id="genfile" type="file" accept="image/*"'+(m && (m.audio || m.maxPhotos === 1) ? '' : ' multiple')+'></label>'
     : '<button type="button" class="chatclip off" disabled title="'+esc(gate.clipReason)+'" aria-label="'+esc(gate.clipReason)+'">📎</button>';
   const shown = genThumbs.length === genPhotos.length && genThumbs.length ? genThumbs : genPhotos;
   const previews = shown.map(function(src, i){
@@ -2330,7 +2330,7 @@ function viewGenChat(){
     '<div class="chatbar">'+clip+
     '<textarea id="prompt" rows="1" placeholder="Опишите, что сгенерировать">'+esc(draft)+'</textarea>'+
     '<button type="button" class="chatsend'+(gate.canSend ? '' : ' off')+'" id="go" aria-disabled="'+(gate.canSend ? 'false' : 'true')+'" aria-label="Отправить">➤</button></div>'+
-    (previews ? '<div class="chatpre">'+previews+'</div>' : '')+
+    (previews ? '<div class="hint">Прикреплено фото · '+shown.length+'</div><div class="chatpre">'+previews+'</div>' : '')+
     voice+status+topUp+'</div></div>'+sheet;
 }
 function userBubble(item){
@@ -3605,9 +3605,27 @@ function fileToJpeg(file, max, quality){
     img.src = url;
   });
 }
-async function onGenPhoto(input){
-  const files = Array.from(input.files || []).slice(0, 6);
+let photoReads = 0;
+let photoQueue = Promise.resolve();
+function onGenPhoto(input){
+  const files = Array.from(input.files || []);
   if (!files.length) return;
+  const key = me && me.current_model;
+  const multiple = input.multiple;
+  input.value = '';
+  photoReads++;
+  photoQueue = photoQueue.then(function(){ return readGenPhotos(files, multiple, key); })
+    .finally(function(){ photoReads--; });
+  return photoQueue;
+}
+async function readGenPhotos(files, multiple, key){
+  if (key !== (me && me.current_model)) return;
+  const model = modelOf(key);
+  const cap = model && model.maxPhotos || nyChat.PHOTO_CAP;
+  if (multiple && genPhotos.length + files.length > cap) {
+    alert('Можно прикрепить до '+cap+' фото. Уменьшите набор и выберите файлы ещё раз.');
+    return;
+  }
   draft = (document.getElementById('prompt')||{}).value || draft;
   const thumbsOn = chatUiOn();
   try {
@@ -3617,8 +3635,9 @@ async function onGenPhoto(input){
       ready.push(await fileToJpeg(file));
       if (thumbsOn) thumbs.push(await fileToJpeg(file, nyChat.THUMB_EDGE, nyChat.THUMB_QUALITY));
     }
-    if (input.multiple) {
-      genPhotos = thumbsOn ? nyChat.appendPhotos(genPhotos, ready) : genPhotos.concat(ready).slice(-6);
+    if (key !== (me && me.current_model)) return;
+    if (multiple) {
+      genPhotos = genPhotos.concat(ready);
       if (thumbsOn) genThumbs = nyChat.appendPhotos(genThumbs, thumbs);
     } else {
       genPhotos = ready.slice(0, 1);
@@ -3627,9 +3646,10 @@ async function onGenPhoto(input){
     genPhoto = genPhotos[0] || null;
     if (genThumbs.length > genPhotos.length) genThumbs = genThumbs.slice(-genPhotos.length);
   } catch (e) {
-    if (!input.multiple) { genPhoto = null; genPhotos = []; genThumbs = []; }
-    alert(e.message);
+    alert('Не все фото загрузились. Выберите файлы ещё раз.');
   }
+  const activePrompt = document.getElementById('prompt');
+  if (activePrompt) draft = activePrompt.value;
   composerCause = 'photo';
   draw();
 }
@@ -4069,6 +4089,12 @@ function buy(pkgId){
   else alert('Откройте оплату в чате бота кнопкой «Пополнить».');
 }
 async function generate(){
+  if (photoReads) { alert('Фото ещё загружаются. Проверьте вложения и нажмите отправку ещё раз.'); return; }
+  const picked = modelOf((me&&me.current_model)||'');
+  if (picked && picked.maxPhotos != null && genPhotos.length > picked.maxPhotos) {
+    alert('Проверьте число фото. В этом режиме доступно до '+picked.maxPhotos+'.');
+    return;
+  }
   if (chatUiOn()) return generateChat();
   return generateForm();
 }
@@ -4094,7 +4120,7 @@ async function generateForm(){
   try {
     const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({
       prompt, model: me&&me.current_model,
-      image: (m && m.image !== 'forbidden') ? (genPhotos[0] || null) : null,
+      image: (m && m.image !== 'forbidden' && genPhotos.length === 1) ? genPhotos[0] : null,
       photos: (m && m.image !== 'forbidden' && !m.audio) ? genPhotos.slice() : [],
       audio: (m && m.audio) ? genVoice : null,
       audioSeconds: (m && m.audio) ? genVoiceSeconds : 0,
@@ -4170,7 +4196,7 @@ async function generateChat(){
   try {
     const r = await fetch('/api/generate',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({
       prompt: pack.prompt, model: me&&me.current_model,
-      image: (m && m.image !== 'forbidden') ? (pack.photos[0] || null) : null,
+      image: (m && m.image !== 'forbidden' && pack.photos.length === 1) ? pack.photos[0] : null,
       photos: (m && m.image !== 'forbidden' && !m.audio) ? pack.photos.slice() : [],
       audio: (m && m.audio) ? pack.voice : null,
       audioSeconds: (m && m.audio) ? pack.voiceSeconds : 0,

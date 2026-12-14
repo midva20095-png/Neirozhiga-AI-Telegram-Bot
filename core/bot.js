@@ -29,7 +29,9 @@ vk.setTelegramNotify((id, text) => bot.telegram.sendMessage(id, text));
 
 const userAwaitingEmail = new Map();
 const userAwaitingSupport = new Map();
-const mediaGroupBuffers = new Map();
+const photoInput = require('./photo-input');
+const mediaGroupBuffers = photoInput.inbox();
+const mediaSlot = ctx => ctx.chat.id + ':' + ctx.from.id;
 const userPendingRatio = new Map();
 const userPendingAvatar = new Map();
 const userPendingPhotos = new Map();
@@ -556,7 +558,7 @@ async function getUserBalance(userId) {
 async function getTelegramFileBuffer(ctx, fileId) {
     try {
         const fileLink = await ctx.telegram.getFileLink(fileId);
-        const response = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const response = await axios.get(fileLink.href, { responseType: 'arraybuffer', timeout:30000 });
         return Buffer.from(response.data);
     } catch (e) {
         return null;
@@ -805,6 +807,29 @@ async function startBot(app, ready) {
         return false;
     }
 
+    // Register incoming photo updates before asynchronous access checks so a quick
+    // follow-up prompt cannot overtake the album. Only enqueue files after access checks.
+    const arriving = new Map();
+    bot.use(async (ctx, next) => {
+        if (!ctx.from || !ctx.chat || !ctx.message || ctx.from.is_bot) return next();
+        const key = mediaSlot(ctx);
+        const prev = arriving.get(key);
+        if (!ctx.message.photo && !ctx.message.document) {
+            if (prev) await prev;
+            return next();
+        }
+        let release;
+        const current = new Promise(resolve => { release = resolve; });
+        arriving.set(key, current);
+        try {
+            if (prev) await prev;
+            return await next();
+        } finally {
+            release();
+            if (arriving.get(key) === current) arriving.delete(key);
+        }
+    });
+
     bot.use(async (ctx, next) => {
         if (!ctx.from || ctx.from.is_bot) return next();
         if (auth.isAdminId(ctx.from.id)) return next();
@@ -873,7 +898,8 @@ async function startBot(app, ready) {
     bot.command('models', ctx => showModels(ctx, 'home'));
     bot.command('help', showHelp);
     bot.command('cancel', async ctx => {
-        userPendingPhotos.delete(ctx.from.id);
+        mediaGroupBuffers.clear(mediaSlot(ctx));
+        userPendingPhotos.delete(mediaSlot(ctx));
         userPendingAvatar.delete(ctx.from.id);
         await showHome(ctx);
     });
@@ -1132,6 +1158,7 @@ async function startBot(app, ready) {
             return;
         }
         leaveInput(ctx.from.id);
+        if (userPendingPhotos.get(mediaSlot(ctx))?.failed) userPendingPhotos.delete(mediaSlot(ctx));
         const pending = userPendingRatio.get(ctx.from.id);
         if (pending && pending.modelKey !== model.key) userPendingRatio.delete(ctx.from.id);
         try { await ctx.answerCbQuery('Выбрано · ' + model.short); } catch (e) {}
@@ -1171,6 +1198,7 @@ async function startBot(app, ready) {
             const view = bananaPicker.render(model, job);
             return screen(ctx, view.text, view.keyboard);
         }
+        const attached = photoInput.label(job.fileBuffers, model);
         const qualities = model.qualities || [];
         if (qualities.length > 1 && !job.quality) {
             const buttons = qualities.map(q => {
@@ -1178,7 +1206,7 @@ async function startBot(app, ready) {
                 return Markup.button.callback(`${q.name} · ${price}`, `optq_${q.id}`);
             });
             buttons.push(Markup.button.callback('❌ Отмена', 'optq_cancel'));
-            return ctx.reply(`🎚 Режим · ${model.name}`, Markup.inlineKeyboard(rowsOf(buttons, 1)));
+            return ctx.reply(`🎚 Режим · ${model.name}${attached}`, Markup.inlineKeyboard(rowsOf(buttons, 1)));
         }
         if ((model.durations || []).length > 1 && !job.duration) {
             const buttons = model.durations.map(d => {
@@ -1186,14 +1214,14 @@ async function startBot(app, ready) {
                 return Markup.button.callback(`${d} сек · ${price} кр`, `optd_${d}`);
             });
             buttons.push(Markup.button.callback('❌ Отмена', 'optd_cancel'));
-            return ctx.reply(`⏱ Длина · ${model.name}`, Markup.inlineKeyboard(rowsOf(buttons, 2)));
+            return ctx.reply(`⏱ Длина · ${model.name}${attached}`, Markup.inlineKeyboard(rowsOf(buttons, 2)));
         }
         if (model.ratio && !model.noAspect && !job.aspect) {
             const aspects = (model.aspects && model.aspects.length) ? model.aspects : catalog.RATIOS;
             const buttons = aspects.map(a => Markup.button.callback(a, `brat_ratio_${a}`));
             if (!model.aspects) buttons.push(Markup.button.callback('Авто', 'brat_ratio_auto'));
             buttons.push(Markup.button.callback('❌ Отмена', 'brat_ratio_cancel'));
-            return ctx.reply(`📐 Формат · ${model.name}`, Markup.inlineKeyboard(rowsOf(buttons, 3)));
+            return ctx.reply(`📐 Формат · ${model.name}${attached}`, Markup.inlineKeyboard(rowsOf(buttons, 3)));
         }
         const ready = job;
         userPendingRatio.delete(userId);
@@ -1203,6 +1231,8 @@ async function startBot(app, ready) {
     bot.action(/^nb3:([0-9a-f]+):(.+)$/, async ctx => {
         const userId = ctx.from.id;
         const job = userPendingRatio.get(userId);
+        if (job && job.slot !== mediaSlot(ctx)) return ctx.answerCbQuery('Откройте исходный чат.');
+        if (mediaGroupBuffers.has(mediaSlot(ctx))) return ctx.answerCbQuery('Ещё загружаю фото. Дождитесь обновлённого меню.');
         const action = bananaPicker.choose(job, ctx.match[1], ctx.match[2]);
         if (action === 'stale') {
             return ctx.answerCbQuery('Эта кнопка устарела. Используйте последнее сообщение.');
@@ -1220,6 +1250,8 @@ async function startBot(app, ready) {
 
     async function takeOption(ctx, field, value) {
         const userId = ctx.from.id;
+        if (mediaGroupBuffers.has(mediaSlot(ctx))) return ctx.answerCbQuery('Ещё загружаю фото. Дождитесь обновлённого меню.');
+        if (userPendingRatio.has(userId) && userPendingRatio.get(userId).slot !== mediaSlot(ctx)) return ctx.answerCbQuery('Откройте исходный чат.');
         if (userPendingRatio.get(userId)?.modelKey === banana3.key) return ctx.answerCbQuery('Эта кнопка устарела.');
         if (value === 'cancel') {
             userPendingRatio.delete(userId);
@@ -1326,7 +1358,7 @@ async function startBot(app, ready) {
         }
     }
 
-    async function collectAndGenerate(ctx, contexts) {
+    async function collectAndGenerate(ctx, contexts, files = []) {
         const userId = ctx.from.id;
         if (await db.isBlocked(userId)) {
             return ctx.reply('Доступ ограничен. Генерации для этого аккаунта выключены.');
@@ -1352,25 +1384,12 @@ async function startBot(app, ready) {
             return ctx.reply(`⚠️ Слишком длинный запрос (${prompt.length}). Лимит — 3500 символов.`);
         }
 
-        const fileBuffers = [];
+        const slot = mediaSlot(ctx);
+        const fileBuffers = files.slice();
         let audioBuffer = null;
         let audioMime = null;
         let audioSeconds = 0;
         for (const c of list) {
-            if (c.message?.photo && c.message.photo.length > 0) {
-                const largest = c.message.photo[c.message.photo.length - 1];
-                const buf = await getTelegramFileBuffer(c, largest.file_id);
-                if (isBanana3 && !buf) return ctx.reply('Не удалось получить фото. Пришлите его заново.');
-                if (buf) fileBuffers.push(buf);
-            }
-            const doc = c.message?.document;
-            const docName = String(doc && doc.file_name || '').toLowerCase();
-            const docMime = String(doc && doc.mime_type || '').toLowerCase();
-            if (doc && (docMime.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/.test(docName))) {
-                const buf = await getTelegramFileBuffer(c, doc.file_id);
-                if (isBanana3 && !buf) return ctx.reply('Не удалось получить файл. Пришлите его заново.');
-                if (buf) fileBuffers.push(buf);
-            }
             const voice = c.message?.voice || c.message?.audio;
             if (isBanana3 && voice) return ctx.reply('Пришлите текст или изображение с подписью.');
             if (voice && !audioBuffer) {
@@ -1379,42 +1398,44 @@ async function startBot(app, ready) {
                 audioSeconds = Number(voice.duration) || 0;
             }
         }
-        if (model.image === 'forbidden') fileBuffers.length = 0;
-
-        if (!model.audio && model.image !== 'forbidden') {
-            const held = userPendingPhotos.get(userId);
-            if (held && Date.now() - held.at < 10 * 60 * 1000 && Array.isArray(held.fileBuffers) && held.fileBuffers.length) {
-                fileBuffers.unshift(...held.fileBuffers);
-            }
-            if (isBanana3 && fileBuffers.length > banana3.maxPhotos) {
-                userPendingPhotos.delete(userId);
-                return ctx.reply('Слишком много фото. Пришлите заново не больше 14 снимков.');
-            }
-            const kept = fileBuffers.filter(Boolean).slice(isBanana3 ? -banana3.maxPhotos : -6);
-            fileBuffers.length = 0;
-            fileBuffers.push(...kept);
-            if (!prompt.trim() && fileBuffers.length) {
-                userPendingPhotos.set(userId, { fileBuffers: fileBuffers.slice(), at: Date.now() });
-                if (isBanana3) expireBananaInput(userPendingPhotos, userId);
-                const line = fileBuffers.length > 1
-                    ? `Фото получил: ${fileBuffers.length}. Напишите, что сделать с этими кадрами.`
-                    : 'Фото получил. Напишите, что сделать с этим кадром.';
-                return ctx.reply(line);
-            }
-            if (prompt.trim()) userPendingPhotos.delete(userId);
-        } else {
-            userPendingPhotos.delete(userId);
+        const held = userPendingPhotos.get(slot);
+        if (!fileBuffers.length && held?.failed) return ctx.reply('Пришлите весь набор фото заново или нажмите /cancel. Кредиты не списаны.');
+        if (!model.audio && held && Date.now() - held.at < 10 * 60 * 1000 && held.fileBuffers?.length) {
+            fileBuffers.unshift(...held.fileBuffers);
+        }
+        userPendingPhotos.delete(slot);
+        const open = userPendingRatio.get(userId);
+        const append = !prompt.trim() && files.length && !model.audio && open?.modelKey === modelKey &&
+            open.slot === slot && Date.now() - open.at < 10 * 60 * 1000;
+        if (append) fileBuffers.unshift(...open.fileBuffers);
+        const issue = photoInput.problem(model, fileBuffers.length);
+        if (issue) {
+            userPendingRatio.delete(userId);
+            userPendingAvatar.delete(userId);
+            return ctx.reply(issue);
+        }
+        if (append) {
+            open.fileBuffers = fileBuffers;
+            return askOptions(ctx, userId);
+        }
+        if (!model.audio && !prompt.trim() && fileBuffers.length) {
+            userPendingPhotos.set(slot, {fileBuffers, at:Date.now()});
+            expireBananaInput(userPendingPhotos, slot);
+            const line = fileBuffers.length > 1
+                ? 'Фото получил: ' + fileBuffers.length + '. Напишите, что сделать с этими кадрами.'
+                : 'Фото получил. Напишите, что сделать с этим кадром.';
+            return ctx.reply(line);
         }
 
         if (model.audio) {
             if (fileBuffers.length && audioBuffer) {
                 userPendingAvatar.delete(userId);
             } else if (fileBuffers.length && !audioBuffer) {
-                userPendingAvatar.set(userId, { fileBuffers: fileBuffers.slice(), prompt, at: Date.now() });
+                userPendingAvatar.set(userId, { slot, fileBuffers: fileBuffers.slice(), prompt, at: Date.now() });
                 return ctx.reply('Фото получил. Теперь отправьте голосовое — человек на фото его произнесёт.');
             } else if (!fileBuffers.length && audioBuffer) {
                 const saved = userPendingAvatar.get(userId);
-                if (!saved || Date.now() - saved.at > 10 * 60 * 1000) {
+                if (!saved || saved.slot !== slot || Date.now() - saved.at > 10 * 60 * 1000) {
                     userPendingAvatar.delete(userId);
                     return ctx.reply('⚠️ Говорящее фото: сначала отправьте фото, затем голосовое сообщение.');
                 }
@@ -1433,10 +1454,10 @@ async function startBot(app, ready) {
         }
 
         const needsChoice = (model.qualities || []).length > 1 || (model.durations || []).length > 1 || (model.ratio && !model.noAspect);
-        const job = { prompt, fileBuffers, modelKey, audioBuffer, audioMime, audioSeconds, quality: null, duration: null, aspect: null };
+        const job = { slot, at:Date.now(), prompt, fileBuffers, modelKey, audioBuffer, audioMime, audioSeconds, quality: null, duration: null, aspect: null };
         if (needsChoice) {
             userPendingRatio.set(userId, job);
-            if (isBanana3) expireBananaInput(userPendingRatio, userId);
+            if (isBanana3 || fileBuffers.length) expireBananaInput(userPendingRatio, userId);
             return askOptions(ctx, userId);
         }
         await executeGeneration(ctx, job);
@@ -1533,34 +1554,40 @@ async function startBot(app, ready) {
             userAwaitingEmail.delete(userId);
         }
 
-        const burstKey = `u:${userId}`;
-        const burst = mediaGroupBuffers.get(burstKey);
-        if (burst) {
-            burst.contexts.push(ctx);
-            clearTimeout(burst.timer);
-            burst.timer = setTimeout(() => flushMedia(burstKey), 300);
-            return;
-        }
+        if (mediaGroupBuffers.has(mediaSlot(ctx))) return queueAlbum(ctx);
         await collectAndGenerate(ctx);
     };
 
-    function flushMedia(key) {
-        const current = mediaGroupBuffers.get(key);
-        mediaGroupBuffers.delete(key);
-        if (current && current.contexts.length > 0) collectAndGenerate(current.contexts[0], current.contexts);
-    }
-
     function queueAlbum(ctx) {
-        const mediaGroupId = ctx.message && ctx.message.media_group_id;
-        const key = mediaGroupId ? `g:${mediaGroupId}` : `u:${ctx.from && ctx.from.id}`;
-        let group = mediaGroupBuffers.get(key);
-        if (!group) {
-            group = { contexts: [] };
-            mediaGroupBuffers.set(key, group);
-        }
-        group.contexts.push(ctx);
-        clearTimeout(group.timer);
-        group.timer = setTimeout(() => flushMedia(key), 1200);
+        const key = mediaSlot(ctx);
+        const fail = note => {
+            userPendingPhotos.set(key, {failed:true, at:Date.now()});
+            expireBananaInput(userPendingPhotos, key);
+            userPendingRatio.delete(ctx.from.id);
+            userPendingAvatar.delete(ctx.from.id);
+            return ctx.reply(note);
+        };
+        mediaGroupBuffers.add(key, async () => {
+            const m = ctx.message;
+            const picture = m.photo?.at(-1) || m.document;
+            if (!picture) return {ctx};
+            let buffer = await getTelegramFileBuffer(ctx, picture.file_id);
+            if (!buffer?.length) buffer = await getTelegramFileBuffer(ctx, picture.file_id);
+            return {ctx, picture:true, buffer};
+        }, 1200, async items => {
+            items.sort((a,b) => a.ctx.message.message_id - b.ctx.message.message_id);
+            const list = items.map(i => i.ctx);
+            const albums = new Set(list.map(c => c.message.media_group_id).filter(Boolean));
+            const captions = list.filter(c => c.message.caption?.trim());
+            if (albums.size > 1 && captions.length > 1) {
+                return fail('Получил разные альбомы с подписями. Пришлите их по одному. Кредиты не списаны.');
+            }
+            const pictures = items.filter(i => i.picture);
+            const files = pictures.map(i => i.buffer).filter(b => b?.length);
+            console.log('Telegram: вложений с фото ' + pictures.length + ', загружено ' + files.length);
+            if (files.length !== pictures.length) return fail(photoInput.missing(files.length, pictures.length));
+            return collectAndGenerate(list[0], list, files);
+        }, () => fail('Не удалось загрузить все фото. Пришлите их заново. Кредиты не списаны.'));
     }
 
     // Данные из Mini App (web_app keyboard button). Основной канал — HTTP API, но шаблоны/оплата приходят сюда.
@@ -1582,7 +1609,7 @@ async function startBot(app, ready) {
 
     bot.on('text', handleTextMessage);
 
-    bot.on(['voice', 'audio'], async (ctx) => collectAndGenerate(ctx));
+    bot.on(['voice', 'audio'], async ctx => mediaGroupBuffers.has(mediaSlot(ctx)) ? queueAlbum(ctx) : collectAndGenerate(ctx));
 
     bot.on('photo', queueAlbum);
 

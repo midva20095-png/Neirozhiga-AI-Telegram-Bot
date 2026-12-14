@@ -8,6 +8,7 @@ const bridge = require('./bridge');
 const catalog = require('./catalog');
 const banana3 = require('./nano-banana-3');
 const bananaPicker = require('./banana-picker');
+const photoInput = require('./photo-input');
 const gen = require('./generate');
 const auth = require('./auth');
 const activity = require('./activity');
@@ -80,7 +81,8 @@ function readIncoming(update) {
         payload: parsePayload(message.payload),
         photos: messagePhotoUrls(message),
         voice: messageVoice(message),
-        messageId: Number(message.id) || 0
+        messageId: Number(message.id) || 0,
+        ...(message.conversation_message_id ? {cmid:Number(message.conversation_message_id)} : {})
     };
 }
 
@@ -95,10 +97,11 @@ function urlsFromAttachments(list) {
             const title = String(doc.title || '').toLowerCase();
             const image = ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'webp' || ext === 'gif' || /\.(jpe?g|png|webp|gif)$/.test(title);
             const url = image && /^https:\/\//i.test(String(doc.url || '')) ? String(doc.url) : '';
-            if (url && urls.indexOf(url) < 0) urls.push(url);
+            if (image) urls.push(url);
             return;
         }
-        if (item.type !== 'photo' || !item.photo) return;
+        if (item.type !== 'photo') return;
+        if (!item.photo) { urls.push(''); return; }
         const sizes = Array.isArray(item.photo.sizes) ? item.photo.sizes : [];
         let best = null;
         sizes.forEach(size => {
@@ -107,7 +110,7 @@ function urlsFromAttachments(list) {
             if (!best || area > best.area) best = { url: size.url, area };
         });
         const url = (item.photo.orig_photo && item.photo.orig_photo.url) || (best && best.url) || '';
-        if (url && urls.indexOf(url) < 0) urls.push(url);
+        urls.push(url);
     });
     return urls;
 }
@@ -136,41 +139,27 @@ function messageVoice(message) {
 function messagePhotoUrls(message) {
     const own = urlsFromAttachments(message && message.attachments);
     const replied = urlsFromAttachments(message && message.reply_message && message.reply_message.attachments);
-    const urls = own.length && replied.length ? replied.concat(own) : own;
-    return urls.filter((url, index) => url && urls.indexOf(url) === index).slice(0, 6);
+    const forwarded = Array.isArray(message?.fwd_messages)
+        ? message.fwd_messages.flatMap(m => urlsFromAttachments(m.attachments)) : [];
+    const direct = own.concat(forwarded);
+    return direct.length ? replied.filter(url => !url || !direct.includes(url)).concat(direct) : [];
 }
 
 const PHOTO_HOLD_MS = 15 * 60 * 1000;
-const PHOTO_JOIN_MS = 2 * 60 * 1000;
-
 function keepPhotos(previous, fresh, ageMs) {
     const held = Array.isArray(previous) && ageMs < PHOTO_HOLD_MS ? previous.filter(Boolean) : [];
-    const incoming = Array.isArray(fresh) ? fresh.filter(Boolean) : [];
-    if (!incoming.length) return held.slice(-6);
-    const recent = ageMs < PHOTO_JOIN_MS ? held : [];
-    return recent.concat(incoming).slice(-6);
-}
-
-function photoMark(item) {
-    if (Buffer.isBuffer(item)) return `${item.length}:${item.subarray(0, 8).toString('hex')}`;
-    return String(item);
+    return held.concat(Array.isArray(fresh) ? fresh.filter(Boolean) : []);
 }
 
 function joinPhotoBurst(previous, incoming) {
     const prior = previous || {};
     const next = incoming || {};
-    const photos = [];
-    const seen = new Set();
-    for (const item of [].concat(prior.photos || [], next.photos || [])) {
-        if (!item) continue;
-        const mark = photoMark(item);
-        if (seen.has(mark)) continue;
-        seen.add(mark);
-        photos.push(item);
-    }
+    // Each attachment is a separate selection. Equal file size and header do not identify a photo.
+    const photos = (prior.photos || []).concat(next.photos || []).filter((item, i, list) =>
+        typeof item !== 'string' || list.indexOf(item) === i);
     return {
         prompt: String(next.prompt || prior.prompt || '').trim(),
-        photos: photos.slice(-6),
+        photos,
         groupId: String(next.groupId || prior.groupId || ''),
         voice: next.voice || prior.voice || null
     };
@@ -586,7 +575,7 @@ function choiceKeyboard(model, job) {
     const rows = step.rows.map(row => row.map(item => textButton(item.label, item.payload)));
     const stepsBack = !!(job && (job.aspect || job.duration || job.quality));
     rows.push([textButton(stepsBack ? 'Назад' : '← Меню', { a: 'pay_back' }, 'secondary')]);
-    return { text: step.text, keyboard: asBoard(rows) };
+    return { text: step.text + photoInput.label(job.photos, model), keyboard: asBoard(rows) };
 }
 
 function payKeyboard() {
@@ -2140,6 +2129,11 @@ async function chooseModel(token, peerId, account, key) {
 
 async function askOrRun(token, peerId, account, job) {
     const model = catalog.getModel(job.modelKey, { audience: 'vk' });
+    const issue = photoInput.problem(model, job.photos?.length || 0);
+    if (issue) {
+        pendingJob.delete(String(account));
+        return sendText(token, peerId, issue);
+    }
     if (job.modelKey === banana3.key) {
         if (!model) {
             pendingJob.delete(String(account));
@@ -2154,6 +2148,16 @@ async function askOrRun(token, peerId, account, job) {
     }
     const step = model && job.confirmedPrice == null && choiceKeyboard(model, job);
     if (step) {
+        if (!job.photoSlot) {
+            job.photoSlot = photoSlot(job.groupId, peerId, account);
+            job.expiresAt = Date.now() + PHOTO_HOLD_MS;
+        }
+        if (job.photos?.length && !job.photoExpiry) {
+            const stamp = job.photoExpiry = Symbol();
+            setTimeout(() => {
+                if (pendingJob.get(String(account))?.photoExpiry === stamp) pendingJob.delete(String(account));
+            }, PHOTO_HOLD_MS).unref?.();
+        }
         pendingJob.set(String(account), job);
         return sendText(token, peerId, step.text, step.keyboard);
     }
@@ -2168,13 +2172,18 @@ const heldPhotos = new Map();
 
 async function loadPhotoBuffers(urls) {
     const buffers = [];
-    for (const url of (urls || []).slice(0, 6)) {
-        if (!/^https:\/\//i.test(String(url || ''))) continue;
-        try {
-            const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 30000, maxRedirects: 3 });
-            const buf = Buffer.from(res.data);
-            if (buf.length > 32) buffers.push(buf);
-        } catch (error) {}
+    for (const url of urls) {
+        let buf = null;
+        if (/^https:\/\//i.test(String(url || ''))) {
+            for (let attempt = 0; attempt < 2 && !buf; attempt++) {
+                try {
+                    const res = await axios.get(url, { responseType:'arraybuffer', timeout:30000, maxRedirects:3 });
+                    const data = Buffer.from(res.data);
+                    if (data.length > 32 && !/^(text\/|application\/json)/i.test(res.headers?.['content-type'] || '')) buf = data;
+                } catch (_) {}
+            }
+        }
+        buffers.push(buf);
     }
     return buffers;
 }
@@ -2192,15 +2201,19 @@ function stashPhotos(account, fresh, prompt) {
     const held = heldPhotos.get(key);
     const age = held ? Date.now() - held.at : PHOTO_HOLD_MS;
     const older = held && age < PHOTO_HOLD_MS ? held.buffers : [];
-    const buffers = older.concat(fresh || []).filter(Boolean).slice(-6);
+    const buffers = older.concat(fresh || []).filter(Boolean);
     const kept = String(prompt || (held && age < PHOTO_HOLD_MS ? held.prompt : '') || '');
-    heldPhotos.set(key, { buffers, at: Date.now(), prompt: kept });
+    const expiry = Symbol();
+    heldPhotos.set(key, { buffers, at: Date.now(), prompt: kept, expiry });
+    setTimeout(() => {
+        if (heldPhotos.get(key)?.expiry === expiry) heldPhotos.delete(key);
+    }, PHOTO_HOLD_MS).unref?.();
     return buffers;
 }
 
 function takeHeldPrompt(account) {
     const held = heldPhotos.get(String(account));
-    return held && held.prompt ? String(held.prompt) : '';
+    return held && Date.now()-held.at < PHOTO_HOLD_MS ? String(held.prompt || '') : '';
 }
 
 async function loadVoiceBuffer(voice) {
@@ -2219,16 +2232,23 @@ async function loadVoiceBuffer(voice) {
 
 async function beginAvatar(token, peerId, account, pack) {
     const modelKey = (await db.getCurrentModel(account)) || catalog.defaultModelKey('vk');
-    const remembered = takeHeldPrompt(account);
+    const slot = photoSlot(pack.groupId, peerId, account);
+    const remembered = takeHeldPrompt(slot);
+    if (pack.fresh.length > 1) {
+        heldPhotos.delete(slot);
+        return sendText(token, peerId, photoInput.problem({audio:true}, pack.fresh.length));
+    }
     if (pack.fresh.length && !pack.voice) {
-        stashPhotos(account, pack.fresh, pack.text || remembered);
+        heldPhotos.delete(slot);
+        stashPhotos(slot, pack.fresh, pack.text || remembered);
         await sendText(token, peerId, 'Фото получил. Теперь отправьте голосовое — человек на фото его произнесёт.');
         return;
     }
-    const photos = pack.fresh.length ? takeReferencePhotos(account, pack.fresh) : takeReferencePhotos(account, []);
+    if (pack.fresh.length) heldPhotos.delete(slot);
+    const photos = takeReferencePhotos(slot, pack.fresh);
     const prompt = pack.text || remembered;
     if (!pack.voice) {
-        if (photos.length) stashPhotos(account, photos, prompt);
+        if (photos.length) stashPhotos(slot, photos, prompt);
         await sendText(token, peerId, 'Говорящее фото: отправьте фото, затем голосовое сообщение.');
         return;
     }
@@ -2238,7 +2258,7 @@ async function beginAvatar(token, peerId, account, pack) {
     }
     const audio = await loadVoiceBuffer(pack.voice);
     if (!audio) {
-        stashPhotos(account, photos, prompt);
+        stashPhotos(slot, photos, prompt);
         await sendText(token, peerId, 'Голосовое не прочиталось. Отправьте его ещё раз.');
         return;
     }
@@ -2249,7 +2269,7 @@ async function beginAvatar(token, peerId, account, pack) {
         duration: 0,
         aspect: '',
         groupId: pack.groupId || '',
-        photos: photos.slice(0, 1),
+        photos,
         audioBuffer: audio.buffer,
         audioMime: audio.mime,
         audioSeconds: audio.seconds
@@ -2257,15 +2277,23 @@ async function beginAvatar(token, peerId, account, pack) {
 }
 
 async function completePhotos(token, incoming) {
-    const urls = Array.isArray(incoming.photos) ? incoming.photos : [];
-    if (urls.length !== 1 || !incoming.messageId) return urls.slice(0, 6);
-    try {
-        const res = await call(token, 'messages.getById', { message_ids: String(incoming.messageId) });
-        const message = res && Array.isArray(res.items) ? res.items[0] : null;
-        const full = messagePhotoUrls(message);
-        if (full.length > urls.length) return full.slice(0, 6);
-    } catch (error) {}
-    return urls.slice(0, 6);
+    const urls = incoming.photos || [];
+    if (!urls.length || (urls.length > 1 && urls.every(Boolean))) return urls;
+    const methods = [];
+    if (incoming.cmid) methods.push(['messages.getByConversationMessageId', {
+        peer_id:String(incoming.peerId), conversation_message_ids:String(incoming.cmid)
+    }]);
+    if (incoming.messageId) methods.push(['messages.getById', {message_ids:String(incoming.messageId)}]);
+    for (const [method, params] of methods) {
+        try {
+            const res = await call(token, method, params, 4000);
+            const msg = res?.items?.[0];
+            if (!msg || (msg.peer_id && Number(msg.peer_id) !== incoming.peerId)) continue;
+            const full = messagePhotoUrls(msg);
+            if (full.length > urls.length || (full.length === urls.length && full.every(Boolean))) return full;
+        } catch (_) {}
+    }
+    return urls;
 }
 
 function watchProgress(token, peerId, messageId, keyboard, progress) {
@@ -2483,7 +2511,9 @@ async function runJob(token, peerId, account, job) {
     let progress;
     try {
         const picked = catalog.getModel(job.modelKey, { audience: 'vk' });
-        const photos = picked && picked.image === 'forbidden' ? [] : (Array.isArray(job.photos) ? job.photos.filter(Boolean) : []);
+        const photos = Array.isArray(job.photos) ? job.photos : [];
+        const issue = photoInput.problem(picked, photos.length);
+        if (issue) return sendText(token, peerId, issue);
         const prepared = await gen.prepare({
             userId: account,
             modelKey: job.modelKey,
@@ -2919,10 +2949,13 @@ async function holdClub(token, peerId, account, text, action, groupId) {
     return true;
 }
 
-async function reply(token, peerId, account, text, payload, groupId, photoUrls, voice) {
+async function reply(token, peerId, account, text, payload, groupId, photoUrls, voice, incoming) {
+    const slot = photoSlot(groupId, peerId, account);
     let action = menuAction(text, payload);
     if (action === 'audit' && !auditHere(groupId) && !(payload && payload.a === 'audit')) action = '';
     if (action === 'opt_cancel') {
+        photoBursts.clear(slot);
+        heldPhotos.delete(slot);
         pendingPay.delete(String(account));
         pendingMove.delete(String(account));
         pendingJob.delete(String(account));
@@ -2939,6 +2972,12 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
     if (mode === 'admin' && modeHolds(mode, action)) return holdAdmin(token, peerId, account, text, action);
     if (modeHolds(mode, action) && auditHere(groupId)) return holdDialog(token, peerId, account, text, action, groupId, mode);
     if (await holdDonutSurvey(token, peerId, account, text, action, payload, groupId)) return;
+    const choosing = ['nb3','quality','duration','size'].includes(action);
+    const open = pendingJob.get(String(account));
+    if (choosing && open?.photoSlot && open.photoSlot !== slot) return;
+    if (choosing && photoBursts.has(slot)) {
+        return sendText(token, peerId, 'Ещё загружаю фото. Дождитесь обновлённого меню.');
+    }
     if (action === 'nb3') {
         const key = String(account);
         const job = pendingJob.get(key);
@@ -3042,6 +3081,7 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         return sendText(token, peerId, screenLine(`${groupName}. Выберите модель внизу.`, 'Модели', groupName), modelKeyboard(payload.g, savedModel || '', payload.page));
     }
     if (action === 'model') {
+        if (heldPhotos.get(slot)?.failedUntil) heldPhotos.delete(slot);
         pendingJob.delete(String(account));
         return chooseModel(token, peerId, account, payload && payload.m);
     }
@@ -3049,9 +3089,12 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         pendingJob.delete(String(account));
         return openMenu(token, peerId, account, action, groupId);
     }
-    const fresh = await loadPhotoBuffers(photoUrls);
-    if (photoBursts.has(String(account)) || fresh.length) {
-        return queuePhotoTurn(token, peerId, account, { prompt: text, photos: fresh, groupId, voice });
+    if (photoBursts.has(slot) || photoUrls?.length) {
+        return queuePhotoTurn(token, peerId, account, { prompt:text, photos:photoUrls || [], groupId, voice, incoming });
+    }
+    const fresh = [];
+    if (text && heldPhotos.get(slot)?.failedUntil > Date.now()) {
+        return sendText(token, peerId, 'Нужны все фото заново. Отправьте их вместе с описанием. Кредиты не списаны.');
     }
     const modelKeyNow = (await db.getCurrentModel(account)) || catalog.defaultModelKey('vk');
     const modelNow = catalog.getModel(modelKeyNow, { audience: 'vk' });
@@ -3062,61 +3105,80 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
         await sendText(token, peerId, 'Напишите запрос или нажмите кнопку внизу.');
         return;
     }
-    const photos = takeReferencePhotos(account, fresh);
+    const photos = takeReferencePhotos(slot, fresh);
     if (photos.length) console.log(`ВК: в запрос взято фото, ${photos.length} шт.`);
     return askOrRun(token, peerId, account, { prompt: text, modelKey: modelKeyNow, quality: '', duration: 0, aspect: '', groupId: groupId || '', photos });
 }
 
-const photoBursts = new Map();
+const photoBursts = photoInput.inbox();
+const photoSlot = (groupId, peerId, account) => [groupId || '', peerId, account].join(':');
 
 function queuePhotoTurn(token, peerId, account, pack) {
-    const key = String(account);
-    const burst = photoBursts.get(key);
-    const joined = joinPhotoBurst(burst, pack);
-    const next = { token, peerId, account, ...joined };
-    clearTimeout(burst && burst.timer);
-    next.timer = setTimeout(() => {
-        finishPhotoBurst(key).catch(error => {
-            console.error(`ВК: фото не собрались. ${error && error.message ? error.message : ''}`);
+    const slot = photoSlot(pack.groupId, peerId, account);
+    const fail = message => {
+        const failedUntil = Date.now() + PHOTO_HOLD_MS;
+        heldPhotos.set(slot, {failedUntil});
+        setTimeout(() => {
+            if (heldPhotos.get(slot)?.failedUntil === failedUntil) heldPhotos.delete(slot);
+        }, PHOTO_HOLD_MS).unref?.();
+        const job = pendingJob.get(String(account));
+        if (job && String(job.groupId || '') === String(pack.groupId || '')) pendingJob.delete(String(account));
+        return sendText(token, peerId, message);
+    };
+    photoBursts.add(slot, async () => {
+        const urls = pack.incoming ? await completePhotos(token, pack.incoming) : pack.photos;
+        const photos = urls.length > banana3.maxPhotos ? Array(urls.length).fill(null) : await loadPhotoBuffers(urls);
+        if (urls.length) console.log('ВК: вложений с фото ' + pack.photos.length + ', после проверки ' + urls.length + ', загружено ' + photos.filter(Boolean).length);
+        return {...pack, photos};
+    }, 1600, async items => {
+        const seen = new Set();
+        const burst = items.filter(item => {
+            const id = item.incoming?.cmid ? 'c' + item.incoming.cmid : item.incoming?.messageId;
+            if (!id) return true;
+            if (seen.has(id)) return false;
+            seen.add(id);
+            return true;
+        }).reduce(joinPhotoBurst, {});
+        const modelKey = (await db.getCurrentModel(account)) || catalog.defaultModelKey('vk');
+        const model = catalog.getModel(modelKey, {audience:'vk'});
+        const issue = photoInput.problem(model, burst.photos.length);
+        if (issue) {
+            heldPhotos.delete(slot);
+            pendingJob.delete(String(account));
+            return sendText(token, peerId, issue);
+        }
+        const got = burst.photos.filter(Boolean).length;
+        if (got !== burst.photos.length) return fail(photoInput.missing(got, burst.photos.length));
+        if (heldPhotos.get(slot)?.failedUntil) heldPhotos.delete(slot);
+        if (model?.audio) {
+            return beginAvatar(token, peerId, account, {
+                text:burst.prompt, groupId:burst.groupId, fresh:burst.photos, voice:burst.voice
+            });
+        }
+        const photos = takeReferencePhotos(slot, burst.photos);
+        const previous = pendingJob.get(String(account));
+        if (!burst.prompt && previous?.modelKey === modelKey && previous.photoSlot === slot &&
+            previous.expiresAt > Date.now()) {
+            // A late photo belongs to the still-open selection. Rebuild the buttons and nonce.
+            return askOrRun(token, peerId, account, {...previous, photos:previous.photos.concat(photos)});
+        }
+        const overflow = photoInput.problem(model, photos.length);
+        if (overflow) {
+            pendingJob.delete(String(account));
+            return sendText(token, peerId, overflow);
+        }
+        if (!burst.prompt) {
+            stashPhotos(slot, photos);
+            const line = photos.length > 1
+                ? 'Фото получил: ' + photos.length + '. Напишите, что сделать с этими кадрами.'
+                : 'Фото получил. Напишите, что сделать с этим человеком или кадром.';
+            return sendText(token, peerId, line);
+        }
+        console.log('ВК: в запрос взято фото, ' + photos.length + ' шт.');
+        return askOrRun(token, peerId, account, {
+            prompt:burst.prompt, modelKey, quality:'', duration:0, aspect:'', groupId:burst.groupId, photos
         });
-    }, 1600);
-    photoBursts.set(key, next);
-}
-
-async function finishPhotoBurst(key) {
-    const burst = photoBursts.get(key);
-    if (!burst) return;
-    photoBursts.delete(key);
-    const modelKey = (await db.getCurrentModel(burst.account)) || catalog.defaultModelKey('vk');
-    const model = catalog.getModel(modelKey, { audience: 'vk' });
-    if (model && model.audio) {
-        return beginAvatar(burst.token, burst.peerId, burst.account, {
-            text: burst.prompt,
-            groupId: burst.groupId,
-            fresh: burst.photos,
-            voice: burst.voice
-        });
-    }
-    if (!burst.prompt) {
-        if (!burst.photos.length) return;
-        const saved = stashPhotos(burst.account, burst.photos);
-        const line = saved.length > 1
-            ? `Фото получил: ${saved.length}. Напишите, что сделать с этими кадрами.`
-            : 'Фото получил. Напишите, что сделать с этим человеком или кадром.';
-        await sendText(burst.token, burst.peerId, line);
-        return;
-    }
-    const photos = takeReferencePhotos(burst.account, burst.photos);
-    if (photos.length) console.log(`ВК: в запрос взято фото, ${photos.length} шт.`);
-    return askOrRun(burst.token, burst.peerId, burst.account, {
-        prompt: burst.prompt,
-        modelKey,
-        quality: '',
-        duration: 0,
-        aspect: '',
-        groupId: burst.groupId || '',
-        photos
-    });
+    }, () => fail('Не удалось загрузить все фото. Пришлите их заново. Кредиты не списаны.'));
 }
 
 async function handleEvent(token, event, groupId) {
@@ -4333,8 +4395,7 @@ async function handleUpdate(token, update, groupId) {
     if (!account) return;
     await db.ensureUser(account, `vk:${incoming.fromId}`);
     try { await db.rememberCommunity(account, groupId); } catch (error) {}
-    const photos = await completePhotos(token, incoming);
-    await reply(token, incoming.peerId, account, incoming.text, incoming.payload, groupId, photos, incoming.voice);
+    await reply(token, incoming.peerId, account, incoming.text, incoming.payload, groupId, incoming.photos, incoming.voice, incoming);
 }
 
 async function noticeGroup(accountIdValue, groupId) {
@@ -4674,5 +4735,5 @@ async function ensureCommunityWidget(groupId) {
 
 module.exports = {
     reply,
-    accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, ensureCommunityWidget, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, isBananaCommunity, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
+    accountId, readIncoming, completePhotos, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, ensureCommunityWidget, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, isBananaCommunity, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };

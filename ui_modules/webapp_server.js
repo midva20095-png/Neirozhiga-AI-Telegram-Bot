@@ -4,6 +4,7 @@ const axios = require('axios');
 const db = require('../core/db');
 const catalog = require('../core/catalog');
 const gen = require('../core/generate');
+const photoInput = require('../core/photo-input');
 const genJobs = require('../core/gen-jobs');
 const auth = require('../core/auth');
 const templatesSrc = require('../core/templates');
@@ -76,7 +77,7 @@ function publicModels(audience) {
         key: m.key, name: m.name, short: m.short, desc: m.desc,
         group: m.group, kind: m.kind || '',
         cost: m.cost, from: catalog.fromPrice(m), label: catalog.priceLabel(m),
-        image: m.image, ratio: !!m.ratio && !m.noAspect,
+        image: m.image, maxPhotos: Math.min(photoInput.limit(m), templateFields.MAX_PHOTOS), ratio: !!m.ratio && !m.noAspect,
         aspects: m.aspects || null,
         qualities: (m.qualities || []).map(q => ({
             id: q.id, name: q.name, desc: q.desc || '',
@@ -1297,7 +1298,13 @@ function startWebApp(options) {
             let exactPrompt = false;
             let photos = [];
             const audience = String(req.userId).startsWith('-') ? 'vk' : 'tg';
-            const listedPhotos = Array.isArray(body.photos) ? body.photos.filter(Boolean).slice(0, templateFields.MAX_PHOTOS) : [];
+            const listedPhotos = Array.isArray(body.photos) ? body.photos.slice() : [];
+            if (listedPhotos.some(photo => !photo || typeof photo !== 'string')) {
+                return res.status(400).json({error:'Не все фото загрузились. Прикрепите их заново.'});
+            }
+            if (listedPhotos.length > templateFields.MAX_PHOTOS) {
+                return res.status(400).json({error:'В приложении можно прикрепить до ' + templateFields.MAX_PHOTOS + ' фото.'});
+            }
             if (body.templateId) {
                 tpl = await templatesSrc.getFull(body.templateId, audience);
                 if (!tpl) return res.status(404).json({ error: 'Шаблон не найден' });
@@ -1313,7 +1320,7 @@ function startWebApp(options) {
                 quality = tpl.quality || null;
                 duration = tpl.duration || null;
                 const answers = body.answers && typeof body.answers === 'object' ? body.answers : {};
-                const listed = Array.isArray(body.photos) ? body.photos.filter(Boolean) : [];
+                const listed = listedPhotos;
                 if (tpl.fields && tpl.fields.length) {
                     photos = (listed.length ? listed : (body.image ? [body.image] : [])).slice(0, templateFields.MAX_PHOTOS);
                     const gap = templateFields.missing(tpl.fields, answers, photos.length);
@@ -1321,7 +1328,7 @@ function startWebApp(options) {
                     prompt = templateFields.buildPrompt(tpl.prompt, tpl.fields, answers);
                 } else {
                     prompt = tpl.prompt || prompt;
-                    const extra = Array.isArray(body.photos) ? body.photos.filter(Boolean) : [];
+                    const extra = listedPhotos;
                     photos = (extra.length ? extra : (body.image ? [body.image] : [])).slice(0, templateFields.MAX_PHOTOS);
                     if (tpl.photo && !photos.length) return res.status(400).json({ error: 'Прикрепите фото' });
                 }
@@ -1331,7 +1338,9 @@ function startWebApp(options) {
             } else {
                 photos = listedPhotos.slice();
                 if (body.image && photos.indexOf(body.image) < 0) photos.unshift(body.image);
-                photos = photos.slice(0, templateFields.MAX_PHOTOS);
+                if (photos.length > templateFields.MAX_PHOTOS) {
+                    return res.status(400).json({error:'В приложении можно прикрепить до ' + templateFields.MAX_PHOTOS + ' фото.'});
+                }
             }
             if (!prompt && !body.image && !photos.length && !body.audio) return res.status(400).json({ error: 'Введите промпт' });
             const liveModel = catalog.getModel(modelKey, { audience });
@@ -1339,7 +1348,9 @@ function startWebApp(options) {
             const pickedModel = catalog.getModel(modelKey, { includeDisabled: true, audience });
             const allowPhoto = !pickedModel || (pickedModel.image !== 'forbidden' && pickedModel.image !== 'no');
             const incoming = photos.length ? photos : (body.image ? [body.image] : []);
-            const files = allowPhoto ? incoming.slice(0, templateFields.MAX_PHOTOS).filter(Boolean).map(decodeImage) : [];
+            const photoIssue = photoInput.problem(liveModel, incoming.length);
+            if (photoIssue) return res.status(400).json({ error: photoIssue });
+            const files = allowPhoto ? incoming.map(decodeImage) : [];
             const file = files[0] || null;
             const askedGroup = communityGroup(req, req.userId);
             if (askedGroup && String(req.userId).startsWith('-')) {
