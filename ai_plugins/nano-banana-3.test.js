@@ -20,7 +20,9 @@ const prices = [
 
 test('семь цен ×3, старые модели и режимы не меняются', () => {
     assert.equal(spec.site,true);
-    assert.equal(catalog.getModel(spec.key,{audience:'vk'}),null);
+    const vkSpec = catalog.getModel(spec.key,{audience:'vk'});
+    assert.equal(vkSpec.provider,'bratukha');
+    assert.deepEqual(vkSpec.qualities,spec.qualities);
     assert.equal(spec.provider,'bratukha');
     assert.equal(catalog.priceLabel(spec),'от 12 кр');
     assert.equal(catalog.quote(spec,{}),12);
@@ -28,6 +30,7 @@ test('семь цен ×3, старые модели и режимы не мен
     assert.deepEqual(spec.qualities.map(q=>q.id), prices.map(p=>p[0]));
     for (const [quality,mode,size,rubles,credits] of prices) {
         assert.equal(catalog.quote(spec,{quality}),credits);
+        assert.equal(catalog.quote(vkSpec,{quality}),credits);
         assert.equal(credits,3*rubles);
         assert.deepEqual(input.siteModes(spec,quality),[null]);
         for (const aspect of spec.aspects) {
@@ -110,7 +113,7 @@ test('реальный плагин с тестовым транспортом �
     assert.deepEqual(result.buffer,image);
 });
 
-test('на всех семи тарифах расчёт, списание и предел закупки совпадают с выбранным режимом',async t=>{
+for (const audience of ['tg','vk']) test(audience+' · на всех семи тарифах расчёт, списание и предел закупки совпадают с выбранным режимом',async t=>{
     const {ops}=mockProvider(t);
     const debits=[];
     t.mock.method(db,'getUser',async()=>({balance:100}));
@@ -122,7 +125,7 @@ test('на всех семи тарифах расчёт, списание и п
     t.mock.method(db,'recordGeneration',async()=>{});
     t.mock.method(db,'saveWork',async()=>1);
     for (const [quality,mode,size,rubles,credits] of prices) {
-        const args={userId:5,modelKey:spec.key,hasText:true,quality};
+        const args={userId:audience==='vk'?-5:5,audience,modelKey:spec.key,hasText:true,quality};
         const prepared=await gen.prepare(args);
         assert.equal(prepared.plugin,plugin);
         assert.equal(prepared.price,credits);

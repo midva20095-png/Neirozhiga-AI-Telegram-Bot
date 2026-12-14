@@ -6,6 +6,8 @@ const sharp = require('sharp');
 const db = require('./db');
 const bridge = require('./bridge');
 const catalog = require('./catalog');
+const banana3 = require('./nano-banana-3');
+const bananaPicker = require('./banana-picker');
 const gen = require('./generate');
 const auth = require('./auth');
 const activity = require('./activity');
@@ -509,13 +511,22 @@ function sectionKeyboard() {
     return asBoard(rows);
 }
 
-function modelKeyboard(group, currentKey) {
-    const rows = catalog.modelsByGroup(group, 'vk').slice(0, 9).map(model => {
+function modelKeyboard(group, currentKey, page = 0) {
+    const models = catalog.modelsByGroup(group, 'vk');
+    const featured = models.findIndex(model => model.key === banana3.key);
+    if (featured > 0) models.unshift(...models.splice(featured, 1));
+    const pages = chunk(models, 9);
+    const index = Number.isInteger(page) && page >= 0 && page < pages.length ? page : 0;
+    const rows = (pages[index] || []).map(model => {
         const on = !!currentKey && model.key === currentKey;
-        const label = `${on ? '● ' : ''}${model.short} · ${catalog.priceLabel(model)}`;
+        const badge = model.key === banana3.key ? '🆕 ' : '';
+        const label = `${on ? '● ' : ''}${badge}${model.short} · ${catalog.priceLabel(model)}`;
         return [textButton(label, { m: model.key }, on ? 'primary' : undefined)];
     });
-    rows.push([textButton('← Разделы', { a: 'models' }, 'secondary')]);
+    const footer = [textButton('← Разделы', { a: 'models' })];
+    if (index > 0) footer.push(textButton('‹ Назад', { g: group, page: index - 1 }));
+    if (index + 1 < pages.length) footer.push(textButton('Далее ›', { g: group, page: index + 1 }));
+    rows.push(footer);
     return asBoard(rows);
 }
 
@@ -563,6 +574,13 @@ function nextChoice(model, job) {
 }
 
 function choiceKeyboard(model, job) {
+    if (model?.key === banana3.key) {
+        const { text, rows, token } = bananaPicker.build(model, job);
+        const buttons = rows.map(row => row.map(({ label, value }) =>
+            textButton(label, { a: 'nb3', nonce: token, value }, value === 'run' ? 'primary' : 'secondary')
+        ));
+        return { text, keyboard: asBoard(buttons) };
+    }
     const step = nextChoice(model, job);
     if (!step) return null;
     const rows = step.rows.map(row => row.map(item => textButton(item.label, item.payload)));
@@ -2097,7 +2115,12 @@ async function answerEvent(token, event, snackbar) {
 async function chooseModel(token, peerId, account, key) {
     const model = catalog.getModel(key, { audience: 'vk' });
     if (!model) return sendText(token, peerId, 'Модель недоступна.');
-    await db.setCurrentModel(account, model.key);
+    if (await db.setCurrentModel(account, model.key) === false) {
+        return sendText(token, peerId, 'Не удалось выбрать модель. Попробуйте ещё раз.', sectionKeyboard());
+    }
+    if (model.key === banana3.key) {
+        return sendText(token, peerId, `${model.name} · ${catalog.priceLabel(model)}. Напишите, что создать или изменить. Можно приложить до 6 фото. Выберите режим и формат, затем подтвердите цену.`);
+    }
     const choice = model.audio
         ? ' Отправьте фото, затем голосовое сообщение.'
         : (modelNeedsChoice(model) ? ' После запроса внизу будут цена и размер, как в Telegram.' : ' Напишите запрос.');
@@ -2106,7 +2129,19 @@ async function chooseModel(token, peerId, account, key) {
 
 async function askOrRun(token, peerId, account, job) {
     const model = catalog.getModel(job.modelKey, { audience: 'vk' });
-    const step = model && choiceKeyboard(model, job);
+    if (job.modelKey === banana3.key) {
+        if (!model) {
+            pendingJob.delete(String(account));
+            return sendText(token, peerId, 'Модель недоступна. Выберите другую.', sectionKeyboard());
+        }
+        try {
+            banana3.validate({ prompt: job.prompt, count: job.photos?.length || 0 });
+        } catch (error) {
+            pendingJob.delete(String(account));
+            return sendText(token, peerId, gen.userMessage(error));
+        }
+    }
+    const step = model && job.confirmedPrice == null && choiceKeyboard(model, job);
     if (step) {
         pendingJob.set(String(account), job);
         return sendText(token, peerId, step.text, step.keyboard);
@@ -2480,6 +2515,9 @@ async function runJob(token, peerId, account, job) {
             duration: job.duration || null,
             audioSeconds: job.audioSeconds || 0
         });
+        if (job.modelKey === banana3.key && prepared.price !== job.confirmedPrice) {
+            return sendText(token, peerId, 'Цена изменилась. Отправьте запрос заново, чтобы проверить новую цену. Кредиты не списаны.');
+        }
         const video = videoWait.isVideo(prepared.model);
         const audio = prepared.model.kind === 'audio';
         const pace = require('./gen-jobs');
@@ -2505,6 +2543,7 @@ async function runJob(token, peerId, account, job) {
             fileBuffer: photos.length === 1 ? photos[0] : null,
             fileBuffers: photos.length > 1 ? photos : undefined,
             aspectRatio: job.aspect && job.aspect !== 'auto' ? job.aspect : null,
+            ...(job.background ? { tune: { background: job.background } } : {}),
             duration: job.duration || null,
             quality: job.quality || null,
             audioBuffer: job.audioBuffer || null,
@@ -2521,7 +2560,14 @@ async function runJob(token, peerId, account, job) {
                 let lastError = null;
                 for (const picture of pictures) {
                     try {
-                        await sendImage(token, peerId, picture, sent === 0 ? done : '');
+                        const caption = sent === 0 ? done : '';
+                        if (job.modelKey === banana3.key) {
+                            const type = works.sniffMime('image', picture);
+                            const filename = 'nano-banana-3.' + type.split('/')[1];
+                            await sendDoc(token, peerId, { buffer: picture, type, filename }, caption, filename);
+                        } else {
+                            await sendImage(token, peerId, picture, caption);
+                        }
                         sent += 1;
                     } catch (pictureError) {
                         lastError = pictureError;
@@ -2731,6 +2777,10 @@ async function goBack(token, peerId, account, groupId) {
         return sendText(token, peerId, 'Ответ ещё готовится.', payLockKeyboard());
     }
     const job = pendingJob.get(key);
+    if (job?.modelKey === banana3.key) {
+        if (String(job.groupId) !== String(groupId || '')) return;
+        if (bananaPicker.choose(job, job.picker?.token, 'back') === 'show') return askOrRun(token, peerId, account, job);
+    }
     if (job && (job.aspect || job.duration || job.quality)) {
         if (job.aspect) job.aspect = '';
         else if (job.duration) job.duration = 0;
@@ -2914,8 +2964,25 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
     if (mode === 'admin' && modeHolds(mode, action)) return holdAdmin(token, peerId, account, text, action);
     if (modeHolds(mode, action) && auditHere(groupId)) return holdDialog(token, peerId, account, text, action, groupId, mode);
     if (await holdDonutSurvey(token, peerId, account, text, action, payload, groupId)) return;
+    if (action === 'nb3') {
+        const key = String(account);
+        const job = pendingJob.get(key);
+        if (!job) {
+            if (runningJob.has(key)) return;
+            return sendText(token, peerId, 'Эта кнопка устарела. Отправьте новый запрос.', mainMenu(peerId, groupId));
+        }
+        if (String(job.groupId) !== String(groupId || '')) return;
+        const result = bananaPicker.choose(job, payload.nonce, payload.value);
+        if (result === 'stale') return;
+        if (result === 'cancel') {
+            pendingJob.delete(key);
+            return sendText(token, peerId, 'Запрос отменён. Кредиты не списаны.', mainMenu(peerId, groupId));
+        }
+        return askOrRun(token, peerId, account, job);
+    }
     if (action === 'quality' || action === 'duration' || action === 'size') {
         const job = pendingJob.get(String(account));
+        if (job?.modelKey === banana3.key) return;
         if (!job) return sendText(token, peerId, 'Запрос устарел. Напишите его ещё раз.', mainMenu(peerId));
         if (action === 'quality') job.quality = payload.q;
         if (action === 'duration') job.duration = Number(payload.d);
@@ -2994,10 +3061,10 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
     }
     if (action === 'group') {
         pendingJob.delete(String(account));
-        if (!payload || !catalog.GROUPS[payload.g]) return sendText(token, peerId, 'Раздел недоступен.');
+        if (!payload || !Object.hasOwn(catalog.GROUPS, payload.g)) return sendText(token, peerId, 'Раздел недоступен.');
         const savedModel = await db.getCurrentModel(account);
         const groupName = catalog.GROUPS[payload.g];
-        return sendText(token, peerId, screenLine(`${groupName}. Выберите модель внизу.`, 'Модели', groupName), modelKeyboard(payload.g, savedModel || ''));
+        return sendText(token, peerId, screenLine(`${groupName}. Выберите модель внизу.`, 'Модели', groupName), modelKeyboard(payload.g, savedModel || '', payload.page));
     }
     if (action === 'model') {
         pendingJob.delete(String(account));
@@ -4631,5 +4698,6 @@ async function ensureCommunityWidget(groupId) {
 }
 
 module.exports = {
+    reply,
     accountId, readIncoming, readEvent, isGreeting, menuAction, mainMenu, cabinetLink, worksOpenUrl, worksOpenKeyboard, workFileUrl, fileFallbackKeyboard, confirmedSaves, appCabinetUrl, payKeyboard, payLockKeyboard, menuBackKeyboard, supportLockKeyboard, payLinkKeyboard, emailOk, createPayment, sectionKeyboard, modelKeyboard, choiceKeyboard, nextChoice, modelNeedsChoice, connectHint, keepsQuiet, startVk, ensureCommunityWidget, notify, sendToUser, sendSavedLink, deliveryRandomId, maySwitchSender, sendUncertain, sendDoc, sendMedia, askTopup, setTelegramNotify, attachFaces, fileForVk, mediaFile, messagePhoto, uploadPhotoField, samePicture, photoAttachment, postFile, uploadFactsOf, formatFacts, uploadNote, communityList, communityId, communityTitle, isBananaCommunity, clubGroupId, communityStatus, adminHomes, communityDonut, checkCommunityToken, monthActivity, setRatingHidden, publishPrize, prepareCover, templateCoverFile, communityCommentAttempts, communitiesForNotice, surveyHolds, modeHolds, spareKeyboard, keepPhotos, joinPhotoBurst, place, here, closedHint, sendHelp, sendParts, WALL_RECOUNT_MS, runJob, deliverAudioTracks, musicDeliveryText, watchLessonPin, stopLessonWatch, setLessonReadPauseMs, loadLessonComments, lessonReadPauseCount, lessonReadPauseLeft, lessonWatchTimerCount
 };
