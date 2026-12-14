@@ -186,7 +186,7 @@ test('student text keeps lesson boundaries and omits production notes', async ()
   for (const item of lessons) {
     assert.doesNotMatch(item.scope || '', /редакция \d|версия 1\.0|поисковым выдержкам|не загрузил|не открыл|проверен[аоы]? 12\.12/iu, item.id);
   }
-  assert.doesNotMatch(html, /редакци[ия] 96|при подготовке урока|политика действующей кафедры|архитектура самой кафедры|только в этом браузере, без аккаунта/iu);
+  assert.doesNotMatch(html, /редакци[ия] 96|при подготовке урока|в момент подготовки урока|в момент подготовки не открылась|в актуальных поисковых выдержках|политика действующей кафедры|архитектура самой кафедры|только в этом браузере, без аккаунта/iu);
   assert.ok(lessons.some(l => l.scope?.includes('налоговую или юридическую консультацию')));
   assert.ok(lessons.some(l => l.scope?.includes('структуру ответа')));
   assert.ok(html.includes('Несохранённые изменения этой вкладки будут потеряны'));
