@@ -119,6 +119,33 @@ async function sampleImage() {
     return require('sharp')({create:{width:120, height:80, channels:4, background:{r:90,g:50,b:100,alpha:0.5}}}).png().toBuffer();
 }
 
+for (const mode of ['original','refused','uncertain','both-refused']) {
+    test('ВК · Nano Banana 3 без сохранённого оригинала · ' + mode, async t => {
+        const f = fixture(t,1010,{image:await sampleImage(), workId:null,
+            rejectDoc:mode==='refused' || mode==='both-refused',
+            rejectPhoto:mode==='both-refused', uncertain:mode==='uncertain'});
+        t.mock.method(global,'setTimeout',callback=>setImmediate(callback));
+        await vk.runJob('test',1010,-1010,{modelKey:key,quality:'normal_4k',confirmedPrice:24,
+            prompt:'Горное озеро',groupId:'123'});
+        assert.equal(f.runs.length,1);
+        assert.ok(f.uploads[0].includes('name="file"'));
+        assert.ok(f.uploads[0].includes(f.image));
+        assert.equal(f.uploads.filter(body=>body.includes('name="file"')).length,1);
+        assert.ok(f.messages.every(m=>!m.keyboard?.includes('Скачать оригинал')));
+        const sent = f.messages.filter(m=>m.attachment);
+        assert.equal(sent.length,mode==='both-refused'?0:1);
+        if (mode==='refused') {
+            assert.equal(f.uploads.length,2);
+            assert.equal(sent[0].attachment,'photo-1_55');
+            assert.match(sent[0].message,/копию/);
+        } else if (mode!=='both-refused') {
+            assert.equal(f.uploads.length,1);
+            assert.equal(sent[0].attachment,'doc1_2');
+        }
+        assert.equal(f.edits.some(e=>e.params.message.includes('100%')),mode==='original'||mode==='refused');
+    });
+}
+
 test('ВК · подтверждение одноразовое, устаревшие кнопки и чужое сообщество не запускают запрос', async t => {
     const f = fixture(t, 1001, {image: await sampleImage(), workId:502, rejectDoc:true});
     await f.start();
