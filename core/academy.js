@@ -152,6 +152,7 @@ function mount(app, opts) {
   const axios = opts.axios;
   const requireUser = opts.requireUser;
   const contentPath = opts.contentPath || path.join(__dirname, '../academy/content.html');
+  const loadPage = require('../academy/page').reader(contentPath);
   const migrate = opts.migrate === true;
   const member = createMembership(vk, axios);
   let contentOpen = 0;
@@ -205,7 +206,9 @@ function mount(app, opts) {
     if (!fs.existsSync(contentPath)) fail(503, 'content_unavailable');
     res.set('X-Content-Type-Options', 'nosniff');
     res.type('text/plain; charset=utf-8');
-    res.sendFile(contentPath, { cacheControl: false });
+    const page = await loadPage();
+    res.set('Content-Length', String(page.length));
+    res.end(page);
   }));
   app.get('/api/academy/progress', occupy, requireUser, gate, handle(async (req, res) => res.json(await read(pool, String(req.userId)))));
   app.post('/api/academy/progress', occupy, requireUser, gate, handle(async (req, res) => {

@@ -22,7 +22,7 @@ test('completed lesson may be reviewed without losing XP',async()=>{const p=fake
 test('VK membership uses existing club and positive VK id; cached and coalesced',async()=>{const m=memberMock();let now=0;const member=A.createMembership(m.vk,m.axios,()=>now);assert.deepEqual(await Promise.all([member('-123'),member('-123')]),[true,true]);assert.equal(m.calls.length,1);assert.equal(m.calls[0].body.get('group_id'),'214554778');assert.equal(m.calls[0].body.get('user_id'),'123');assert.equal(m.calls[0].body.get('access_token'),'fake-club-key');assert.equal(m.calls[0].body.get('v'),'5.199');await member('-123');assert.equal(m.calls.length,1);now=60001;await member('-123');assert.equal(m.calls.length,2);});
 test('nonmember denied',async()=>{const m=memberMock(0);assert.equal(await A.createMembership(m.vk,m.axios)('-123'),false);});
 test('VK error or wrong token config is not membership',async()=>{const m=memberMock(2);await assert.rejects(A.createMembership(m.vk,m.axios)('-123'),/membership_unavailable/);await assert.rejects(A.createMembership({...m.vk,communityList:()=>[]},m.axios)('-123'),/membership_unavailable/);});
-function harness(pool,member=1){const routes=new Map(),m=memberMock(member),app={get(url,...f){routes.set('GET '+url,f);},post(url,...f){routes.set('POST '+url,f);}};const auth=(req,res,next)=>{if(!req.userId)return res.status(401).json({error:'auth_required'});next();};A.mount(app,{db:{pool},vk:m.vk,axios:m.axios,requireUser:auth});async function run(method,route,userId,body){let result;const r={code:200,headers:{},status(n){this.code=n;return this;},json(value){result={status:this.code,value,headers:this.headers};},set(k,v){this.headers[k]=v;return this;},type(){return this;},sendFile(p){this.json({bytes:fs.statSync(p).size,path:p});}};const steps=routes.get(method+' '+route);const req={userId,body,path:route};let index=0;function dispatch(){const fn=steps[index++];if(!fn)return Promise.resolve();return new Promise((resolve,reject)=>{let continued=false,settled=false;const finish=()=>{if(!settled){settled=true;resolve();}};try{const out=fn(req,r,()=>{continued=true;Promise.resolve(dispatch()).then(finish,reject);});Promise.resolve(out).then(()=>{if(!continued)finish();},reject);}catch(error){reject(error);}});}await dispatch();return result;}return {run,m};}
+function harness(pool,member=1){const routes=new Map(),m=memberMock(member),app={get(url,...f){routes.set('GET '+url,f);},post(url,...f){routes.set('POST '+url,f);}};const auth=(req,res,next)=>{if(!req.userId)return res.status(401).json({error:'auth_required'});next();};A.mount(app,{db:{pool},vk:m.vk,axios:m.axios,requireUser:auth});async function run(method,route,userId,body){let result;const r={code:200,headers:{},status(n){this.code=n;return this;},json(value){result={status:this.code,value,headers:this.headers};},set(k,v){this.headers[k]=v;return this;},type(){return this;},end(page){this.json({bytes:page.length});}};const steps=routes.get(method+' '+route);const req={userId,body,path:route};let index=0;function dispatch(){const fn=steps[index++];if(!fn)return Promise.resolve();return new Promise((resolve,reject)=>{let continued=false,settled=false;const finish=()=>{if(!settled){settled=true;resolve();}};try{const out=fn(req,r,()=>{continued=true;Promise.resolve(dispatch()).then(finish,reject);});Promise.resolve(out).then(()=>{if(!continued)finish();},reject);}catch(error){reject(error);}});}await dispatch();return result;}return {run,m};}
 test('routes enforce auth, VK identity, subscriber, blocked and private content',async()=>{const p=fakePool();let h=harness(p);assert.equal((await h.run('GET','/api/academy/content',null)).status,401);assert.equal((await h.run('GET','/api/academy/content','123')).status,403);p.blocked.add('-4');assert.equal((await h.run('GET','/api/academy/content','-4')).status,403);assert.equal((await harness(p,0).run('GET','/api/academy/content','-1')).status,403);const ok=await h.run('GET','/api/academy/content','-1');assert.equal(ok.status,200);assert.equal(ok.headers['Cache-Control'],'no-store');assert.ok(ok.value.bytes>10e6);});
 test('routes use verified user, never body account and return revision conflict',async()=>{const h=harness(fakePool());assert.equal((await h.run('POST','/api/academy/progress','-1',{revision:0,state:complete(),user_id:'-2'})).status,400);assert.equal((await h.run('POST','/api/academy/progress','-1',{revision:0,state:complete()})).value.revision,1);assert.equal((await h.run('GET','/api/academy/progress','-2')).value.revision,0);assert.equal((await h.run('POST','/api/academy/progress','-1',{revision:0,state:A.empty()})).status,409);});
 
@@ -96,18 +96,29 @@ test('ninth academy request is refused before the database', async () => {
     });
     return response.status;
   }
-  const pending = Promise.all(Array.from({ length: 9 }, post));
-  const started = Date.now();
-  while (entered < 8) {
-    if (Date.now() - started > 1000) break;
-    await new Promise(resolve => setTimeout(resolve, 5));
+  try {
+    const finished = [];
+    const pending = Promise.all(Array.from({ length: 9 }, async () => {
+      const status = await post();
+      finished.push(status);
+      return status;
+    }));
+    // Reaching the eighth handler and receiving the ninth response are separate events.
+    const started = Date.now();
+    while (entered < 8 || finished.length === 0) {
+      if (Date.now() - started > 3000) break;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(entered, 8);
+    assert.deepEqual(finished, [503]);
+    open();
+    const statuses = await pending;
+    assert.equal(statuses.filter(status => status === 503).length, 1);
+    assert.equal(statuses.filter(status => status === 403).length, 8);
+  } finally {
+    open();
+    server.close();
   }
-  assert.equal(entered, 8);
-  open();
-  const statuses = await pending;
-  assert.equal(statuses.filter(status => status === 503).length, 1);
-  assert.equal(statuses.filter(status => status === 403).length, 8);
-  server.close();
 });
 
 test('chunked academy body stops at 256 KB before the shared parser', async () => {
@@ -212,7 +223,7 @@ test('ninth academy request does not reach PostgreSQL or VK', async () => {
       body
     }).then(response => { finished.push(response.status); return response.status; })));
     const started = Date.now();
-    while (sql < 8 || vk < 8) {
+    while (sql < 8 || vk < 8 || finished.length === 0) {
       if (Date.now() - started > 3000) break;
       await new Promise(resolve => setTimeout(resolve, 5));
     }
