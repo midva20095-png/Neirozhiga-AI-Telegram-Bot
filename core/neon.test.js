@@ -9,10 +9,10 @@ const catalog = require('./catalog');
 const gen = require('./generate');
 const fx = {day:'2026-12-15',asOf:'2026-12-15',rate:'83.4818'};
 const xml = '<ValCurs Date="15.12.2026"><Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>83,4818</Value></Valute></ValCurs>';
-const chunk = (text,finishReason) => ({candidates:[{content:{role:'model',parts:[{text,thoughtSignature:'c2ln'}]},finishReason}]});
-const usage = {promptTokenCount:1000,candidatesTokenCount:400,thoughtsTokenCount:100,totalTokenCount:1500};
-const response = {...chunk('Ответ готов','STOP'),usageMetadata:{promptTokenCount:105,candidatesTokenCount:201,thoughtsTokenCount:60,totalTokenCount:366}};
-const tiny = {...chunk('Да','STOP'),usageMetadata:{promptTokenCount:5,candidatesTokenCount:3,totalTokenCount:8}};
+const chunk = (text,finishReason) => ({candidates:[{content:{parts:[{thought:true,text:'hidden'},{text}]},finishReason}]});
+const data = x => 'data: '+JSON.stringify(x)+'\r\n\r\n';
+const usage = {promptTokenCount:1000,candidatesTokenCount:400,thinkingTokenCount:100,totalTokenCount:1500};
+const stream = data(chunk('Ответ '))+data(chunk('готов','STOP'))+data({credits_consumed:0.84,usageMetadata:usage})+'data: [DONE]\n\n';
 
 test('Neon · дата ЦБ меняется по Москве, курс относится к дате запроса', async t=>{
     assert.equal(neon.dayAt(Date.parse('2026-12-14T21:01:00Z')),fx.day);
@@ -30,54 +30,33 @@ test('Neon · дата ЦБ меняется по Москве, курс отн�
     get.mock.mockImplementation(async()=>{throw new Error('offline');});
     await assert.rejects(neon.exchange('2026-12-17'),/ЦБ/);
 });
-test('Neon · тариф Google Standard, ×3 и округление всей суммы вверх до искры',()=>{
-    const calc = (promptTokenCount,candidatesTokenCount,thoughtsTokenCount=0,cachedContentTokenCount=0) =>
-        neon.price({usageMetadata:{promptTokenCount,candidatesTokenCount,thoughtsTokenCount,cachedContentTokenCount,
-            totalTokenCount:promptTokenCount+candidatesTokenCount+thoughtsTokenCount}},fx);
-    for (const [n,m,expected] of [[1,1,1],[5,3,2],[100,100,46],[1000,500,263],[1000,1000,451]]) {
-        assert.equal(calc(n,m).amount,expected);
+test('Neon · 0,01 Kie → 2 искры, 1 Kie → 126, списание округляется вверх один раз',()=>{
+    for (const [n,expected] of [[0.01,2],[1,126],['0.001',1],[0.84,106],[2,251]]) {
+        assert.equal(neon.price({credits_consumed:n,usageMetadata:usage},fx).amount,expected);
     }
-    assert.equal(calc(1000,400,100).amount,263);
-    assert.equal(calc(1000,400,100,500).facts.nanoUsd,9075000);
-    assert.equal(calc(1000,400,100,500).amount,228);
-    assert.equal(calc(1000,400,100,1000).amount,192);
-    assert.equal(neon.price({usageMetadata:usage},{...fx,rate:'100'}).amount,315);
-    assert.equal(neon.price({usageMetadata:{promptTokenCount:5000,candidatesTokenCount:1,totalTokenCount:5001}},fx).amount,377);
+    for (const n of [0,undefined,null,'',false,NaN,Infinity,-1,'-2','foo']) assert.throws(()=>neon.price({credits_consumed:n},fx));
 });
-test('Neon · неполные и противоречивые данные Google не допускают списаний',()=>{
-    for (const delta of [{promptTokenCount:0},{cachedContentTokenCount:1001},{totalTokenCount:1400},
-            {candidatesTokenCount:null},{thoughtsTokenCount:-1},{thoughtsTokenCount:undefined},
-            {promptTokenCount:'1000'},{toolUsePromptTokenCount:3},{totalTokenCount:NaN}]) {
-        assert.throws(()=>neon.price({usageMetadata:{...usage,...delta}},fx));
-    }
-    assert.throws(()=>neon.price({},fx));
-    assert.throws(()=>neon.price({usageMetadata:usage},{rate:0}));
+test('Neon · тарификация по полным счётчикам с кэшем и рассуждениями без дублирования',()=>{
+    const calc = delta=>neon.price({usageMetadata:{...usage,...delta}},fx);
+    assert.equal(calc({}).amount,106);
+    assert.equal(calc({cachedContentTokenCount:500}).facts.microKieCredits,726000);
+    assert.equal(calc({cachedContentTokenCount:500}).amount,91);
+    assert.throws(()=>calc({cachedContentTokenCount:1001}));
+    assert.throws(()=>calc({totalTokenCount:1400}));
+    assert.throws(()=>calc({promptTokenCount:5000,totalTokenCount:5500}));
 });
-test('Neon · служебные данные скрыты, заблокированные и пустые ответы отклоняются',()=>{
-    const body=chunk('Ответ готов','STOP');
-    body.candidates[0].content.parts.unshift({thought:true,text:'hidden'});
-    assert.equal(provider.parse(body).text,'Ответ готов');
-    assert.deepEqual(provider.parse(body).modelContent,body.candidates[0].content);
-    assert.ok(provider.parse(chunk('код','MAX_TOKENS')).limited);
-    for(const value of [{error:{code:401}},chunk('','STOP'),chunk('текст','SAFETY'),chunk('фрагмент')]) assert.throws(()=>provider.parse(value));
+test('Neon · поток завершается до оплаты, служебные мысли скрыты, ошибки с HTTP 200 отклоняются',()=>{
+    assert.equal(provider.parse(stream).text,'Ответ готов');
+    assert.equal(provider.parse(stream).credits_consumed,0.84);
+    assert.ok(provider.parse({...chunk('код','MAX_TOKENS'),credits_consumed:0.5}).limited);
+    for(const body of [stream.split('[DONE]')[0],data(chunk('фрагмент'))+data({code:402})+'data: [DONE]', '{"code":401}',chunk('','STOP'),chunk('текст','SAFETY')]) assert.throws(()=>provider.parse(body));
 });
 test('Neon · до 5 кр., до 1800 токенов, короткий бюджет, предел текста и целые эмодзи при доставке',()=>{
-    assert.equal(neon.reservation([],100,fx).hold,500);
-    assert.equal(neon.reservation([],1.11,fx).hold,111);
-    assert.throws(()=>neon.reservation([],0,fx));
-    assert.equal(neon.budget(1000,500,fx),1127);
-    assert.equal(neon.budget(5,500,{...fx,rate:10}),1800);
-    assert.equal(neon.budget(8000,500,fx),0);
-    assert.equal(neon.budget(5,10,fx),0);
-    for (const rate of ['83.4818','99.991','110','55.5555']) {
-        for(let hold=1;hold<=500;hold+=3) for(const count of [1,200,4000,7000]){
-            const limit=neon.budget(count,hold,{rate});
-            if (!limit) continue;
-            assert.ok(limit>=256 && limit<=1800);
-            const usageMetadata={promptTokenCount:count,candidatesTokenCount:limit-100,thoughtsTokenCount:100,totalTokenCount:count+limit};
-            assert.ok(neon.price({usageMetadata},{rate}).amount<=hold);
-        }
-    }
+    assert.equal(neon.budget('Вопрос',[],100,fx).maxOutputTokens,1800);
+    assert.ok(neon.budget('и'.repeat(4000),[],20,fx).hold<=500);
+    assert.ok(neon.budget('текст',[],1,fx).maxOutputTokens<800);
+    assert.throws(()=>neon.budget('текст',[],0.1,fx));
+    assert.throws(()=>neon.budget('текст',[{at:Date.now(),question:'первый',answer:'я'.repeat(1500)}],0.7,fx),/историей/);
     assert.throws(()=>neon.question('а'.repeat(4001)));
     assert.throws(()=>neon.question('🟢'.repeat(4000)));
     const long='а'.repeat(3399)+'🚀'.repeat(3700);
@@ -85,61 +64,93 @@ test('Neon · до 5 кр., до 1800 токенов, короткий бюдж�
     assert.equal(pieces.join(''),long);
     for (const p of pieces) assert.ok(p.length<=3400 && p.isWellFormed());
 });
-test('Neon · сохраняются до 3 целых пар за 24 часа, без обрезки подписанных ответов',()=>{
+test('Neon · в памяти 3 последних пары, старые и слишком объёмные данные ограничены',()=>{
     const now=Date.now();
-    const pair={at:now,question:'Привет',modelContent:chunk('🙂'.repeat(2000),'STOP').candidates[0].content};
+    const pair={at:now,question:'Привет',answer:'Мир'};
     assert.deepEqual(neon.memory([{...pair,at:now-86400001},pair]),[pair]);
-    assert.deepEqual(neon.memory([{...pair,question:'раньше'},pair,pair,pair]),[pair,pair,pair]);
+    assert.equal(neon.memory([pair,pair,pair,pair]).length,3);
+    const [kept]=neon.memory([pair,{...pair,answer:'🙂'.repeat(2000)}]);
+    assert.ok(Buffer.byteLength(kept.answer)<=3600 && kept.answer.endsWith('…'));
 });
-function mockGoogle(t, generate, count=()=>12) {
-    process.env.GEMINI_API_KEY='local-test';
-    t.after(()=>{delete process.env.GEMINI_API_KEY;});
-    const calls=[];
-    t.mock.method(globalThis,'fetch',async(url,init)=>{
-        const body=JSON.parse(init.body);
-        calls.push({url,body,key:new Headers(init.headers).get('x-goog-api-key')});
-        if (url.endsWith(':countTokens')) return json({totalTokens:count(body.contents)});
+test('Neon · запрос к Kie с памятью, лимитом рассуждений и без инструментов',async ()=>{
+    const axios={post:async(url,body,options)=>{
+        assert.equal(url,'https://api.kie.ai/gemini/v1/models/gemini-4-neon:streamGenerateContent');
+        assert.equal(options.headers.Authorization,'Bearer test');
+        assert.deepEqual(body.contents.map(p=>p.role),['user','model','user']);
+        assert.equal(body.generationConfig.maxOutputTokens,888);
+        assert.equal(body.generationConfig.thinkingConfig.includeThoughts,false);
+        assert.ok(body.stream && !body.tools);
+        return {status:200,data:stream};
+    }};
+    assert.equal((await provider.request(axios,'https://api.kie.ai','test','Продолжи',{maxOutputTokens:888,turns:[{question:'а',answer:'б'}]})).text,'Ответ готов');
+});
+
+function mockKie(t, generate) {
+    process.env.KIE_API_KEY='local-test';
+    t.after(()=>{delete process.env.KIE_API_KEY;});
+    // No direct Google traffic, even if the Google key is also configured.
+    const google=t.mock.method(require('../ai_plugins/google_gemini_plugin'),'processRequest',async()=>{throw new Error('unexpected provider');});
+    t.after(()=>assert.equal(google.mock.calls.length,0));
+    return t.mock.method(require('axios'),'post',async(url,body,options)=>{
+        assert.equal(url,'https://api.kie.ai/gemini/v1/models/gemini-4-neon:streamGenerateContent');
+        assert.equal(options.headers.Authorization,'Bearer local-test');
+        assert.equal(options.maxRedirects,0);
+        assert.equal(body.stream,true);
+        assert.deepEqual(body.generationConfig.thinkingConfig,{thinkingLevel:'low',includeThoughts:false});
+        assert.ok(body.generationConfig.maxOutputTokens<=1800);
+        assert.ok(!body.tools);
         return generate(body.contents);
     });
-    return calls;
 }
-const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
-const plugin=require('../ai_plugins/google_gemini_plugin');
-const ask=plan=>plugin.processRequest({prompt:'Продолжи',modelKey:neon.key,plan});
-test('Neon · SDK Google, история с подписью, одинаковый подсчёт и генерация, без инструментов',async t=>{
-    const pair={question:'Вопрос',modelContent:chunk('Ответ','STOP').candidates[0].content};
-    const calls=mockGoogle(t,()=>json(chunk('Да','STOP')),contents=>contents.length>3?9000:1000);
-    const answer=await ask({turns:[{...pair,question:'старый'},pair],hold:500,fx});
-    assert.equal(answer.text,'Да');
-    assert.deepEqual(answer.turns,[pair]);
-    const api='https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:';
-    assert.deepEqual(calls.map(c=>c.url),[api+'countTokens',api+'countTokens',api+'generateContent']);
-    assert.ok(calls.every(c=>c.key==='local-test'));
-    const body=calls.at(-1).body;
-    assert.deepEqual(body.contents,calls[1].body.contents);
-    assert.deepEqual(body.contents.map(c=>c.role),['user','model','user']);
-    assert.deepEqual(body.contents[1],pair.modelContent);
-    assert.deepEqual(body.generationConfig,{maxOutputTokens:1127,thinkingConfig:{thinkingLevel:'LOW',includeThoughts:false}});
-    assert.equal(body.tools,undefined);
+const json=data=>({status:200,data});
+const response=stream;
+const tiny={...chunk('Да','STOP'),credits_consumed:0.01};
+
+test('Neon · цена Kie в приоритете, курс меняется, коэффициент 3 применяется один раз',()=>{
+    const bill=neon.price({credits_consumed:'2.00',usageMetadata:usage},{...fx,rate:'100'});
+    assert.equal(bill.amount,300);
+    assert.equal(bill.facts.provider,'kie');
+    assert.equal(bill.facts.markup,3);
+    assert.equal(neon.price({credits_consumed:0.84,usageMetadata:{...usage,cachedContentTokenCount:500}},fx).amount,106);
+    assert.throws(()=>neon.price({usageMetadata:{...usage,thoughtsTokenCount:99}},fx));
+    assert.throws(()=>neon.price({usageMetadata:{...usage,toolUsePromptTokenCount:3}},fx));
+    assert.throws(()=>neon.price({credits_consumed:1},{rate:0}));
 });
-test('Neon · при нехватке средств и сбое подсчёта нет генерации, при 503 нет автоповтора',async t=>{
-    const calls=mockGoogle(t,()=>json({error:{code:503,message:'unavailable'}},503),contents=>contents.length>1?9000:contents[0].parts[0].text==='сломано'?undefined:12);
-    const plan={turns:[],hold:500,fx};
-    await assert.rejects(ask({...plan,hold:2}),/Сократите/);
-    await assert.rejects(ask({...plan,turns:[{question:'Вопрос',modelContent:chunk('Ответ','STOP').candidates[0].content}]}),/историей/);
-    await assert.rejects(plugin.processRequest({modelKey:neon.key,prompt:'сломано',plan}),/подтвердить/);
-    assert.ok(calls.every(c=>c.url.endsWith(':countTokens')));
-    await assert.rejects(ask(plan),/не получен/);
-    assert.equal(calls.filter(c=>c.url.endsWith(':generateContent')).length,1);
+test('Neon · максимальный ответ по тарифу Kie укладывается в баланс и потолок 5 кр.',()=>{
+    for(const rate of ['83.4818','80','110','55.5555']) for (const size of [1,200,3500,4000]) {
+        const prompt='а'.repeat(size);
+        for(const limit of [1,2.49,5,75]) {
+            let plan;
+            try { plan=neon.budget(prompt,[],limit,{rate}); }
+            catch(e) {assert.equal(e.code,'user');continue;}
+            const input=Buffer.byteLength(prompt)+128;
+            const output=plan.maxOutputTokens;
+            const u={promptTokenCount:input,candidatesTokenCount:output-100,thinkingTokenCount:100,cachedContentTokenCount:0,totalTokenCount:input+output};
+            assert.ok(neon.price({usageMetadata:u},{rate}).amount<=plan.hold);
+            assert.ok(plan.hold<=Math.min(500,limit*100));
+            assert.ok(output>=256 && output<=1800);
+        }
+    }
+});
+test('Neon · сбой поставщика не ведёт к платному повтору или смене поставщика',async t=>{
+    const post=mockKie(t,()=>({status:503,data:stream}));
+    const request={spec:neon.spec,modelKey:neon.key,prompt:'Вопрос',plan:neon.budget('Вопрос',[],10,fx)};
+    const plugin=gen.getPlugin(neon.spec);
+    await assert.rejects(plugin.processRequest(request),/не получен/);
+    await assert.rejects(plugin.processRequest({...request,plan:null}),/не получен/);
+    await assert.rejects(plugin.processRequest({...request,fileBuffers:[Buffer.from('image')]}),/без вложений/);
+    assert.equal(post.mock.calls.length,1);
 });
 test('Neon · каталог и запрет обхода цены фиксированными шаблонами',async t=>{
     t.mock.method(require('./db'),'getUser',async()=>({balance:20}));
+    process.env.GEMINI_API_KEY='local-google';
+    t.after(()=>{delete process.env.GEMINI_API_KEY;});
     await assert.rejects(gen.prepare({userId:1,modelKey:neon.key,hasText:true}),/недоступна/);
     await catalog.load({getSettings:async()=>({models:{[neon.key]:{enabled:true,cost:0}}})});
     t.after(()=>catalog.load({getSettings:async()=>({})}));
     for (const audience of ['tg','vk']) {
         const model=catalog.getModel(neon.key,{audience});
-        assert.equal(model.provider,'google');
+        assert.equal(model.provider,'kie');
         assert.equal(catalog.priceLabel(model),'до 5 кр');
         await assert.rejects(gen.prepare({userId:1,modelKey:model.key,hasText:true,audience,charge:0}),/только в чате/);
         await assert.rejects(gen.prepare({userId:1,modelKey:model.key,hasText:true,audience,hasImage:true}),/без фото/);
@@ -170,7 +181,7 @@ test('Neon · локальная PostgreSQL, два запуска, сброс, 
     const {randomUUID}=require('node:crypto');
     const calls=[];
     let generate=()=>json(response);
-    mockGoogle(t,contents=>{calls.push(contents);return generate();});
+    mockKie(t,contents=>{calls.push(contents);return generate();});
     const uid='1501',room='app:0';
     const request=(requestId,opts={})=>gen.generateForWeb({userId:uid,modelKey:neon.key,room,requestId,prompt:'Вопрос',...opts});
     await db.ensureUser(uid);
@@ -208,6 +219,9 @@ test('Neon · локальная PostgreSQL, два запуска, сброс, 
     await assert.rejects(request('fail'),/не получен/);
     assert.equal(await db.getUserBalance(uid),4.76);
     assert.equal((await db.listHistory(uid)).length,count);
+    generate=()=>json(stream.split('[DONE]')[0]);
+    await assert.rejects(request('cut'),/не получен/);
+    assert.equal(await db.getUserBalance(uid),4.76);
     generate=()=>json(chunk('Без данных о расходе','STOP'));
     await assert.rejects(request('incomplete'),/подтвердить/);
     assert.equal(await db.getUserBalance(uid),4.76);
@@ -269,13 +283,13 @@ test('ВК · выбор, целый ответ в нескольких сооб
     assert.equal(run.mock.calls.length,1);
 });
 
-test('Neon · HTTP кабинетов, две учётные записи, изоляция, подписанная история и сброс', {skip:guard.liveSkip()},async t=>{
+test('Neon · HTTP кабинетов, две учётные записи, изоляция, раздельная история и сброс', {skip:guard.liveSkip()},async t=>{
     const {db,pool}=await setupDatabase(t);
     const auth=require('./auth');
     const {startWebApp}=require('../ui_modules/webapp_server');
     const http=globalThis.fetch;
     const calls=[];
-    mockGoogle(t,contents=>{calls.push(contents);return json(response);});
+    mockKie(t,contents=>{calls.push(contents);return json(response);});
     const server=await new Promise(resolve=>{
         const s=startWebApp({listen:false}).listen(0,'127.0.0.1',()=>resolve(s));
     });
@@ -295,13 +309,13 @@ test('Neon · HTTP кабинетов, две учётные записи, из�
         assert.equal(first.status,200);
         assert.equal(first.data.cost,1.06);
         assert.equal(first.data.balance,8.94);
-        assert.ok(!JSON.stringify(first.data).includes('c2ln'));
+        assert.ok(!JSON.stringify(first.data).includes('hidden'));
         assert.equal((await send(uid,1)).status,400);
         assert.equal(calls.at(-1).length,1);
     }
     assert.equal((await send('6101',2)).status,200);
     assert.equal(calls[2][0].parts[0].text,'Вопрос 6101 1');
-    assert.deepEqual(calls[2][1],response.candidates[0].content);
+    assert.deepEqual(calls[2][1],{role:'model',parts:[{text:'Ответ готов'}]});
     assert.equal((await post('6101','neon/reset')).status,200);
     assert.equal((await send('-6101',2)).status,200);
     assert.equal(calls[3][0].parts[0].text,'Вопрос -6101 1');
@@ -322,6 +336,6 @@ test('Neon · HTTP кабинетов, две учётные записи, из�
     assert.equal(calls.length,6);
     const charges=(await pool.query('SELECT paid,facts FROM neon_charge')).rows;
     assert.equal(charges.length,6);
-    assert.ok(charges.every(c=>c.paid===106 && c.facts.provider==='google' &&
+    assert.ok(charges.every(c=>c.paid===106 && c.facts.provider==='kie' &&
         c.facts.maxOutputTokens<=1800 && !JSON.stringify(c.facts).includes('Вопрос')));
 });

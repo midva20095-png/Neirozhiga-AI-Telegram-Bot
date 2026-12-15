@@ -3,42 +3,52 @@
 const neon = require('../core/neon');
 function unavailable() { throw neon.fail('Ответ не получен целиком. Кредиты не списаны. Попробуйте ещё раз.'); }
 function parse(body) {
-    const candidate = body?.candidates?.[0];
-    if (body?.error || body?.candidates?.length!==1 || !['STOP','MAX_TOKENS'].includes(candidate?.finishReason)) unavailable();
-    const content = candidate.content;
-    if (content?.role!=='model' || !Array.isArray(content.parts)) unavailable();
-    const text = content.parts.filter(p=>!p.thought && typeof p.text==='string').map(p=>p.text).join('').trim();
-    if (!text) unavailable();
-    // Preserve signed model parts for the next Google request. Only visible text reaches the chat.
-    return {type:'text',text,limited:candidate.finishReason==='MAX_TOKENS',
-        modelContent:content,usageMetadata:body.usageMetadata};
-}
-async function request(client, prompt, plan) {
-    if (!plan) unavailable();
-    const turns = plan.turns.slice();
-    const user = text => ({role:'user',parts:[{text}]});
-    const httpOptions = timeout => ({timeout,retryOptions:{attempts:1}});
-    try {
-        for (;;) {
-            const contents = turns.flatMap(turn=>[user(turn.question),turn.modelContent]);
-            contents.push(user(prompt));
-            const model = neon.key;
-            const count = await client.models.countTokens({model,contents,config:{httpOptions:httpOptions(8000)}});
-            const maxOutputTokens = neon.budget(count.totalTokens,plan.hold,plan.fx);
-            if (maxOutputTokens) {
-                const response = await client.models.generateContent({model,contents,config:{
-                    maxOutputTokens,thinkingConfig:{thinkingLevel:'LOW',includeThoughts:false},
-                    httpOptions:httpOptions(95000)
-                }});
-                return {...parse(response),maxOutputTokens,turns};
-            }
-            if (!turns.length) throw neon.fail('Сократите запрос или пополните баланс. Не хватает на вопрос и короткий ответ. Списания не было.');
-            if (turns.length===1) throw neon.fail('Недостаточно кредитов на вопрос с историей. Пополните баланс или нажмите «Новый диалог». Списания не было.');
-            turns.shift();
+    let text = '', last, finish;
+    function accept(item) {
+        if (!item || item.error || (item.code != null && Number(item.code)!==200)) unavailable();
+        if (item.candidates?.length>1) unavailable();
+        const candidate = item.candidates?.[0];
+        if (candidate?.finishReason) {
+            if (!['STOP','MAX_TOKENS'].includes(candidate.finishReason)) unavailable();
+            finish = candidate.finishReason;
         }
-    } catch (error) {
-        if (error.code==='user') throw error;
-        unavailable();
+        for (const part of candidate?.content?.parts || []) {
+            if (!part.thought && typeof part.text === 'string') text += part.text;
+        }
+        last = item;
     }
+    if (typeof body !== 'string') accept(body);
+    else if (body.trimStart().startsWith('{')) accept(JSON.parse(body));
+    else {
+        let done = false;
+        for (const line of body.split(/\r?\n/)) {
+            if (!line.startsWith('data:')) continue;
+            const data = line.slice(5).trim();
+            if (done) unavailable();
+            if (data === '[DONE]') done = true;
+            else accept(JSON.parse(data));
+        }
+        if (!done) unavailable();
+    }
+    if (!text.trim()) unavailable();
+    return {type:'text',text:text.trim(),limited:finish==='MAX_TOKENS',
+        usageMetadata:last.usageMetadata,credits_consumed:last.credits_consumed};
+}
+async function request(axios, api, token, prompt, plan) {
+    if (!Number.isSafeInteger(plan?.maxOutputTokens) || plan.maxOutputTokens<1 ||
+        plan.maxOutputTokens>neon.MAX_OUTPUT || !Array.isArray(plan.turns)) unavailable();
+    const part = (role,text) => ({role,parts:[{text}]});
+    const contents = plan.turns.flatMap(turn=>[part('user',turn.question),part('model',turn.answer)]);
+    contents.push(part('user',prompt));
+    try {
+        const response = await axios.post(api+'/gemini/v1/models/gemini-4-neon:streamGenerateContent',{
+            stream:true,contents,generationConfig:{
+                maxOutputTokens:plan.maxOutputTokens,thinkingConfig:{thinkingLevel:'low',includeThoughts:false}
+            }
+        },{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            timeout:90000,signal:AbortSignal.timeout(95000),responseType:'text',maxRedirects:0,maxContentLength:2097152});
+        if (response.status!==200) unavailable();
+        return parse(response.data);
+    } catch (_) { unavailable(); }
 }
 module.exports={parse,request};

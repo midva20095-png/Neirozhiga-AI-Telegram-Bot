@@ -124,8 +124,8 @@ for (const audience of ['tg','vk']) {
         const html=path.join(vk ? path.join(__dirname,'build') : publicDir,'index.html');
         const browser=await loadPlaywright().chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
         t.after(()=>browser.close());
-        process.env.GEMINI_API_KEY='local-test';
-        t.after(()=>{delete process.env.GEMINI_API_KEY;});
+        process.env.KIE_API_KEY='local-test';
+        t.after(()=>{delete process.env.KIE_API_KEY;});
         const {page}=await openPage(browser,{html,publicDir,audience,model:'flash',tg:vk?undefined:TG_BASE,
             search:vk?'?vk_app_id=54901511&vk_platform=mobile_iphone&vk_user_id=77&sign=abc':''});
         page.setDefaultTimeout(6000);

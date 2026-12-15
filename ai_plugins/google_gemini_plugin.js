@@ -16,13 +16,7 @@ const MODEL_MAPPING = {
     'nanobanana_pro': 'gemini-3-pro-image'
 };
 
-async function processRequest({ prompt, fileBuffer, fileBuffers, mimeType, mimeTypes, modelKey = 'flash', imageConfig, aspectRatio, exactPrompt, plan }) {
-    if (modelKey === 'gemini-4-neon') {
-        const neon = require('../core/neon');
-        if (!process.env.GEMINI_API_KEY?.trim()) throw neon.fail('Модель пока недоступна.');
-        if (fileBuffer || fileBuffers?.length) throw neon.fail('Для этой модели пришлите текст без фото.');
-        return require('./neon').request(geminiClient(), prompt, plan);
-    }
+async function processRequest({ prompt, fileBuffer, fileBuffers, mimeType, mimeTypes, modelKey = 'flash', imageConfig, aspectRatio, exactPrompt }) {
     try {
         const resolvedModel = MODEL_MAPPING[modelKey] || MODEL_MAPPING['flash'];
         let safePrompt = prompt ? prompt.trim() : "";

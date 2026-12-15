@@ -51,16 +51,16 @@ async function install(pool) {
 async function reset(pool, uid, room) {
     await pool.query('DELETE FROM neon_memory WHERE user_id=$1 AND room=$2',[String(uid),room]);
 }
-async function reserve(pool, id, uid, room, fx) {
+async function reserve(pool, id, uid, room, prompt, fx) {
     return transaction(pool,async c=>{
         const account = (await c.query('SELECT balance,balance_sparks,blocked FROM users WHERE user_id=$1 FOR UPDATE',[uid])).rows[0];
         if (!account || account.blocked) throw neon.fail('Аккаунт недоступен.');
         const state = (await c.query(`INSERT INTO neon_memory(user_id,room,epoch) VALUES($1,$2,$3)
             ON CONFLICT (user_id,room) DO UPDATE SET epoch=excluded.epoch
             RETURNING epoch, CASE WHEN expires > now() THEN turns ELSE '[]'::jsonb END AS turns`,[uid,room,randomUUID()])).rows[0];
-        const plan = neon.reservation(state.turns,balance(account),fx);
+        const plan = neon.budget(prompt,state.turns,balance(account),fx);
         const saved = await c.query(`INSERT INTO neon_charge(id,user_id,held,facts)
-            VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,[id,uid,plan.hold,{...fx,provider:neon.spec.provider}]);
+            VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,[id,uid,plan.hold,{...fx,provider:neon.spec.provider,maxOutputTokens:plan.maxOutputTokens}]);
         if (!saved.rowCount) throw neon.fail('Этот запрос уже принят или предыдущий ещё выполняется. Повторного списания нет.');
         await adjust(c,uid,-plan.hold,0);
         return {...plan,epoch:state.epoch};
@@ -111,7 +111,7 @@ async function run(pool,{uid,room,requestId,prompt,reason,plugin,model}) {
     const fx = await neon.exchange();
     const id = createHash('sha256').update(JSON.stringify([uid,room,requestId||randomUUID()])).digest('hex');
     let plan;
-    try { plan = await reserve(pool,id,uid,room,fx); }
+    try { plan = await reserve(pool,id,uid,room,question,fx); }
     catch (error) {
         if (error.code==='user') throw error;
         throw neon.fail('Не удалось подтвердить резерв. Проверьте баланс через несколько минут.');
@@ -121,7 +121,7 @@ async function run(pool,{uid,room,requestId,prompt,reason,plugin,model}) {
         result = await plugin.processRequest({prompt:question,modelKey:neon.key,spec:model,plan});
         const bill = neon.price(result,fx);
         if (bill.amount>plan.hold) console.warn('Neon · расчёт выше резерва',bill.amount,plan.hold);
-        const turns = neon.memory([...result.turns,{question,modelContent:result.modelContent,at:Date.now()}]);
+        const turns = neon.memory([...plan.turns,{question,answer:result.text,at:Date.now()}]);
         receipt = {...bill,reason,room,epoch:plan.epoch,turns};
     } catch (error) {
         console.warn(result ? 'Neon · неполные данные о расходе' : 'Neon · ответ не получен',id);
