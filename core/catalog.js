@@ -33,8 +33,9 @@ const BASE_MODELS = [
     { key: 'flash_25', name: 'Чат Flash 2', short: 'Чат Flash 2', desc: 'Текст. Второй быстрый чат', group: 'text', kind: 'text', provider: 'google', cost: 4, image: 'optional' },
     { key: 'pro', name: 'Чат Pro', short: 'Чат Pro', desc: 'Текст. Длинные ответы, аналитика и код', group: 'text_pro', kind: 'text', provider: 'google', cost: 15, image: 'optional' },
 
-    // Kie.ai. Без KIE_API_KEY раздел скрыт. Длина текста ограничена в плагине.
     require('./neon').spec,
+
+    // Kie.ai. Без KIE_API_KEY раздел скрыт. Длина текста ограничена в плагине.
     { key: 'kie-deepseek', name: 'DeepSeek Flash', short: 'DeepSeek', desc: 'Дешёвый текст. Короткий ответ', group: 'cheap', kind: 'text', provider: 'kie', cost: 2, image: 'forbidden', kieChat: { style: 'responses', path: '/openai/v1/responses', model: 'deepseek-v4-1-flash', maxTokens: 800, maxChars: 3500 } },
 
     { key: 'kie-flux', name: 'Flux Klein', short: 'Flux Klein', desc: 'Дешёвая картинка, можно с фото', group: 'cheap_image', kind: 'image', provider: 'kie', cost: 3, image: 'optional', ratio: true, aspects: ['1:1', '16:9', '9:16', '4:3', '3:4'], qualities: [{ id: '1K', name: '1K', desc: 'Самый дешёвый', cost: 3 }, { id: '2K', name: '2K', desc: 'Чётче', cost: 4 }, { id: '4K', name: '4K', desc: 'Крупно', cost: 10 }], quality: '1K', kieModel: 'flux-3/klein-text-to-image', kieEdit: 'flux-3/klein-edit-image', kieImage: 'image_urls', kieAspect: 'aspect_ratio', kieSize: 'resolution', kieExtra: { output_format: 'jpeg', num_images: 1, enhance_prompt: false } },
@@ -156,6 +157,7 @@ const BASE_GENERAL = {
 let overrides = { models: {}, packages: null, general: {}, vk_models: {} };
 
 function defaultEnabled(m) {
+    if (m.key === 'gemini-4-neon') return !!String(process.env.GEMINI_API_KEY || '').trim();
     if (m.provider === 'giga') return !!process.env.GIGACHAT_AUTH_KEY;
     if (m.provider === 'kie') return !!String(process.env.KIE_API_KEY || '').trim();
     return true;
