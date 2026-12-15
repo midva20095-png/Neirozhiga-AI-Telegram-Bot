@@ -4,6 +4,8 @@ const axios = require('axios');
 const db = require('./db');
 const catalog = require('./catalog');
 const gen = require('./generate');
+const neon = require('./neon');
+const neonRoom = ctx => 'tg:'+ctx.chat.id+':'+(ctx.message?.message_thread_id || ctx.callbackQuery?.message?.message_thread_id || 0);
 const auth = require('./auth');
 const transferApi = require('./transfer');
 const channel = require('./channel');
@@ -334,7 +336,10 @@ function amountKeyboard(balance) {
     for (let i = 0; i < presets.length; i += 3) {
         rows.push(presets.slice(i, i + 3).map(n => Markup.button.callback(`${n} кр`, `transfer_amt_${n}`)));
     }
-    rows.push([Markup.button.callback(`Весь баланс · ${balance} кр`, 'transfer_amt_all')]);
+    if (balance >= 1) {
+        const all = Number.isInteger(balance) ? 'Весь баланс' : 'Все целые кредиты';
+        rows.push([Markup.button.callback(`${all} · ${Math.floor(balance)} кр`, 'transfer_amt_all')]);
+    }
     rows.push([Markup.button.callback('Отмена', 'transfer_cancel')]);
     return Markup.inlineKeyboard(rows);
 }
@@ -518,9 +523,9 @@ async function handleTransferText(ctx, text) {
             return;
         }
         const balance = await getUserBalance(userId);
-        if (balance <= 0) {
+        if (balance < 1) {
             userTransfer.delete(userId);
-            await ctx.reply('На балансе 0 кредитов. Сначала пополните его, потом перенесите на сайт.', mainKeyboard(userId));
+            await ctx.reply('Для переноса на сайт нужен хотя бы 1 целый кредит.', mainKeyboard(userId));
             return;
         }
         state.email = email;
@@ -654,6 +659,11 @@ async function sendAudioFile(ctx, buffer, caption) {
 // Отправка результата генерации в чат.
 async function sendResult(ctx, result, extra) {
     const suffix = `${extra || ''}💳 Списано: ${result.cost} кр. | Остаток: ${result.balance} кр.`;
+    if (result.model === neon.key) {
+        const chunks = neon.parts(result.text+'\n\n'+suffix);
+        for (const part of chunks.slice(0,-1)) await ctx.reply(part);
+        return ctx.reply(chunks.at(-1), Markup.inlineKeyboard([[Markup.button.callback('Новый диалог','neon_reset')]]));
+    }
     if (result.buffer && result.type === 'image') {
         const caption = `${result.text || ''}\n\n${suffix}`.trim();
         if (result.model === banana3.key) {
@@ -916,6 +926,13 @@ async function startBot(app, ready) {
             return handler(ctx);
         });
     }
+    async function resetNeon(ctx) {
+        try { await require('./neon-ledger').reset(db.pool,ctx.from.id,neonRoom(ctx)); }
+        catch (_) { return ctx.reply('Не удалось сбросить память. Попробуйте ещё раз.'); }
+        return ctx.reply('Начат новый диалог Gemini 4 Neon. Предыдущие сообщения больше не входят в запрос.');
+    }
+    navigate('neon_reset',resetNeon);
+    bot.command('newchat',resetNeon);
     navigate('nav_menu', showHome);
     navigate('nav_help', showHelp);
     navigate('nav_balance', showBalance);
@@ -1057,7 +1074,7 @@ async function startBot(app, ready) {
         }
         const balance = await getUserBalance(ctx.from.id);
         const raw = ctx.match[1];
-        const amount = raw === 'all' ? balance : parseInt(raw, 10);
+        const amount = raw === 'all' ? Math.floor(balance) : parseInt(raw, 10);
         if (!(amount > 0) || amount > balance) {
             await ctx.answerCbQuery('Недостаточно кредитов');
             return;
@@ -1319,6 +1336,7 @@ async function startBot(app, ready) {
         try {
             const result = await gen.run({
                 userId,
+                room: neonRoom(ctx), requestId: ctx.message?.message_id || ctx.update?.update_id,
                 onStage: progress?.stage,
                 prompt: job.prompt,
                 model: prepared.model,
@@ -1371,6 +1389,7 @@ async function startBot(app, ready) {
         }
         let modelKey = (await db.getCurrentModel(userId)) || catalog.defaultModelKey();
         if (!catalog.getModel(modelKey)) {
+            if (modelKey === neon.key) return showModels(ctx, 'text');
             if (modelKey === banana3.key) return showModels(ctx, 'image');
             modelKey = catalog.defaultModelKey();
             await db.setCurrentModel(userId, modelKey);
@@ -1378,7 +1397,9 @@ async function startBot(app, ready) {
         const model = catalog.getModel(modelKey);
         const voiceModel = model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash';
         const isBanana3 = model.key === banana3.key;
-        if (isBanana3 && prompt.trim()) {
+        if (model.metered) {
+            try { neon.question(prompt); } catch (error) { return ctx.reply(gen.userMessage(error)); }
+        } else if (isBanana3 && prompt.trim()) {
             try { banana3.validate({prompt}); } catch (error) { return ctx.reply(gen.userMessage(error)); }
         } else if (!voiceModel && prompt.length > 3500) {
             return ctx.reply(`⚠️ Слишком длинный запрос (${prompt.length}). Лимит — 3500 символов.`);

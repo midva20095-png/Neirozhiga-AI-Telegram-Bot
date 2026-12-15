@@ -183,6 +183,7 @@ test('postgres: сбой на каждом шаге, параллельные п
             CREATE TABLE users (
                 user_id BIGINT PRIMARY KEY,
                 balance INTEGER NOT NULL DEFAULT 0,
+                balance_sparks SMALLINT NOT NULL DEFAULT 0,
                 blocked BOOLEAN DEFAULT false,
                 updated_at TIMESTAMP DEFAULT NOW()
             )
@@ -193,6 +194,7 @@ test('postgres: сбой на каждом шаге, параллельные п
                 user_id BIGINT NOT NULL,
                 delta INTEGER NOT NULL,
                 balance INTEGER NOT NULL,
+                balance_sparks SMALLINT NOT NULL DEFAULT 0,
                 reason TEXT
             )
         `);

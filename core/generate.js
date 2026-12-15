@@ -5,6 +5,8 @@ const siteInput = require('./bratukha_input');
 const banana3 = require('./nano-banana-3');
 const works = require('./works');
 const photoInput = require('./photo-input');
+const neon = require('./neon');
+const ledger = require('./neon-ledger');
 
 let googlePlugin = null;
 try { googlePlugin = require('../ai_plugins/google_gemini_plugin'); } catch (e) {}
@@ -83,7 +85,7 @@ async function prepare({ userId, modelKey, hasImage, hasText, charge, strict, du
     const place = audience === 'vk' ? 'vk' : 'tg';
 
     let model = catalog.getModel(modelKey, { audience: place });
-    if (!model && !strict && modelKey !== banana3.key) model = catalog.getModel(catalog.defaultModelKey(place), { audience: place });
+    if (!model && !strict && modelKey !== banana3.key && modelKey !== neon.key) model = catalog.getModel(catalog.defaultModelKey(place), { audience: place });
     if (!model) throw new GenError('Модель недоступна', 'no_model');
     const plugin = getPlugin(model);
     if (!plugin || !plugin.processRequest) throw new GenError('Модель временно недоступна', 'no_plugin');
@@ -103,6 +105,7 @@ async function prepare({ userId, modelKey, hasImage, hasText, charge, strict, du
         if (!lim.ok) throw new GenError(limitMessage(lim), 'limit');
     }
 
+    if (model.metered && charge != null) throw new GenError('Эта модель доступна только в чате.', 'user');
     const price = Number.isFinite(Number(charge))
         ? Math.max(0, Math.round(Number(charge)))
         : catalog.quote(model, { duration, quality, seconds: audioSeconds });
@@ -114,7 +117,7 @@ async function prepare({ userId, modelKey, hasImage, hasText, charge, strict, du
 }
 
 // Выполняет генерацию: держит замок, списывает кредиты и фиксирует статистику.
-async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt, tune, onStage }) {
+async function run({ userId, room, requestId, prompt, model, plugin, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, workLabel, templateId, groupId, exactPrompt, tune, onStage }) {
     const id = String(userId);
     if (busy.has(id)) throw new GenError('Дождитесь завершения предыдущей генерации', 'busy');
     const files = fileBuffers?.length ? fileBuffers : (fileBuffer ? [fileBuffer] : []);
@@ -135,63 +138,67 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
             consumed = !slot.unlimited;
         }
 
-        const cost = Number.isFinite(Number(charge))
+        let cost = Number.isFinite(Number(charge))
             ? Math.max(0, Math.round(Number(charge)))
             : catalog.quote(model, { duration, quality, seconds: audioSeconds });
         const why = reason || `Генерация · ${model.name}`;
-        if (model.key === 'suno') siteInput.assertSunoText(prompt, siteInput.sunoMode(quality));
-        if (model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash') siteInput.assertVoiceText(prompt, model.key);
-        if (model.key === banana3.key) {
-            banana3.validate({ prompt, quality, aspect: aspectRatio, tune, count: fileBuffers?.length || (fileBuffer ? 1 : 0) });
-        }
-        const cleanTune = siteInput.assertTune(model.key, quality, tune, prompt);
-        let balance = null;
-        let chargeId = null;
-        if (cost > 0) {
-            chargeId = crypto.randomUUID();
-            const args = { id: chargeId, userId: id, amount: cost, reason: why };
-            let charge = await db.beginGenCharge(args);
-            if (charge && charge.code === 'rolled_back') charge = await db.beginGenCharge(args);
-            if (!charge) payUnconfirmed();
-            if (charge.code === 'no_credits') throw new GenError('Недостаточно кредитов. Пополните баланс.', 'no_credits');
-            if (!charge.ok || charge.code === 'uncertain' || charge.code === 'mismatch' || !charge.created) payUnconfirmed();
-            balance = charge.balance;
-        }
-
-        let result;
-        try {
-            result = await plugin.processRequest({
-                prompt,
-                fileBuffer: fileBuffer || null,
-                fileBuffers: fileBuffers && fileBuffers.length > 1 ? fileBuffers : undefined,
-                mimeType: mimeType || 'image/jpeg',
-                mimeTypes,
-                modelKey: model.key,
-                exactPrompt: !!exactPrompt,
-                aspectRatio,
-                duration,
-                quality,
-                tune: cleanTune,
-                audioBuffer: audioBuffer || null,
-                audioMime: audioMime || 'audio/ogg',
-                ...(model.key === banana3.key ? { operationKey: chargeId } : {}),
-                ...(model.provider === 'bratukha' && onStage ? { onStage } : {}),
-                spec: model
-            });
-        } catch (error) {
-            if (cost > 0 && chargeId) {
-                const settled = await settleProviderFailure(chargeId);
-                if (settled !== 'refunded') refundUnconfirmed();
+        let result, balance = null;
+        if (model.key === neon.key) {
+            if (!room || charge != null || templateId || audioBuffer) throw new GenError('Эта модель доступна только в текстовом чате.', 'user');
+            ({result,cost,balance} = await ledger.run(db.pool,{uid:id,room,requestId,prompt,reason:why,plugin,model}));
+        } else {
+            if (model.key === 'suno') siteInput.assertSunoText(prompt, siteInput.sunoMode(quality));
+            if (model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash') siteInput.assertVoiceText(prompt, model.key);
+            if (model.key === banana3.key) {
+                banana3.validate({ prompt, quality, aspect: aspectRatio, tune, count: fileBuffers?.length || (fileBuffer ? 1 : 0) });
             }
-            throw error;
-        }
-        consumed = false;
-        if (cost > 0 && chargeId) await settleSuccess(chargeId);
+            const cleanTune = siteInput.assertTune(model.key, quality, tune, prompt);
+            let chargeId = null;
+            if (cost > 0) {
+                chargeId = crypto.randomUUID();
+                const args = { id: chargeId, userId: id, amount: cost, reason: why };
+                let charge = await db.beginGenCharge(args);
+                if (charge && charge.code === 'rolled_back') charge = await db.beginGenCharge(args);
+                if (!charge) payUnconfirmed();
+                if (charge.code === 'no_credits') throw new GenError('Недостаточно кредитов. Пополните баланс.', 'no_credits');
+                if (!charge.ok || charge.code === 'uncertain' || charge.code === 'mismatch' || !charge.created) payUnconfirmed();
+                balance = charge.balance;
+            }
 
-        if (balance === null) {
-            try { balance = await db.updateBalance(id, 0, why); } catch (err) { balance = null; }
+            try {
+                result = await plugin.processRequest({
+                    prompt,
+                    fileBuffer: fileBuffer || null,
+                    fileBuffers: fileBuffers && fileBuffers.length > 1 ? fileBuffers : undefined,
+                    mimeType: mimeType || 'image/jpeg',
+                    mimeTypes,
+                    modelKey: model.key,
+                    exactPrompt: !!exactPrompt,
+                    aspectRatio,
+                    duration,
+                    quality,
+                    tune: cleanTune,
+                    audioBuffer: audioBuffer || null,
+                    audioMime: audioMime || 'audio/ogg',
+                    ...(model.key === banana3.key ? { operationKey: chargeId } : {}),
+                    ...(model.provider === 'bratukha' && onStage ? { onStage } : {}),
+                    spec: model
+                });
+            } catch (error) {
+                if (cost > 0 && chargeId) {
+                    const settled = await settleProviderFailure(chargeId);
+                    if (settled !== 'refunded') refundUnconfirmed();
+                }
+                throw error;
+            }
+            consumed = false;
+            if (cost > 0 && chargeId) await settleSuccess(chargeId);
+
+            if (balance === null) {
+                try { balance = await db.updateBalance(id, 0, why); } catch (err) { balance = null; }
+            }
+            try { await db.recordGeneration(id, cost); } catch (err) { console.error('gen stats'); }
         }
-        try { await db.recordGeneration(id, cost); } catch (err) { console.error('gen stats'); }
         if (Number(id) < 0 && String(groupId || '').replace(/\D/g, '')) {
             try {
                 const activity = require('./activity');
@@ -256,7 +263,7 @@ async function run({ userId, prompt, model, plugin, fileBuffer, fileBuffers, mim
 }
 
 // Удобная обёртка для веба: data: URL вместо бинарника.
-async function generateForWeb({ userId, prompt, modelKey, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, strict, workLabel, templateId, audience, groupId, exactPrompt, tune }) {
+async function generateForWeb({ userId, room, requestId, prompt, modelKey, fileBuffer, fileBuffers, mimeType, mimeTypes, aspectRatio, duration, quality, audioBuffer, audioMime, audioSeconds, charge, reason, keepModel, strict, workLabel, templateId, audience, groupId, exactPrompt, tune }) {
     const many = Array.isArray(fileBuffers) && fileBuffers.length > 1;
     const { model, plugin } = await prepare({
         userId,
@@ -271,7 +278,7 @@ async function generateForWeb({ userId, prompt, modelKey, fileBuffer, fileBuffer
         audience
     });
     const out = await run({
-        userId, prompt, model, plugin,
+        userId, room, requestId, prompt, model, plugin,
         fileBuffer: many ? null : (fileBuffers?.[0] || fileBuffer),
         fileBuffers: many ? fileBuffers : undefined,
         mimeType, mimeTypes, aspectRatio, duration, quality,

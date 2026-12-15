@@ -1,3 +1,4 @@
+const ledger = require('./neon-ledger');
 const activity = require('./activity');
 
 function database() {
@@ -333,14 +334,14 @@ async function takeCreditOrder(groupId, orderId) {
                 `UPDATE users
                  SET balance = GREATEST(0, balance + $1), updated_at = NOW()
                  WHERE user_id = $2
-                 RETURNING balance`,
+                 RETURNING balance,balance_sparks`,
                 [order.credits, order.userId]
             );
             if (!updated.rows[0]) throw new Error('user');
-            const balance = parseInt(updated.rows[0].balance, 10);
+            const balance = ledger.balance(updated.rows[0]);
             await client.query(
-                'INSERT INTO history (user_id, delta, balance, reason) VALUES ($1,$2,$3,$4)',
-                [order.userId, order.credits, balance, reason]
+                'INSERT INTO history (user_id, delta, balance, reason, balance_sparks) VALUES ($1,$2,$3,$4,$5)',
+                [order.userId, order.credits, Math.floor(balance), reason, updated.rows[0].balance_sparks || 0]
             );
             return { ok: true, order, balance };
         });

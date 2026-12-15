@@ -114,3 +114,48 @@ for (const audience of ['tg', 'vk']) {
                 [posts[0], 'normal_4k', '16:9']);
         });
 }
+
+for (const audience of ['tg','vk']) {
+    test('Gemini 4 Neon · выбор, оплата и новый диалог '+audience, {timeout:45000,skip:!process.env.CHROME_PATH}, async t=>{
+        const {openPage,goTab,loadPlaywright,TG_BASE}=require('../scripts/miniapp-layout');
+        const vk=audience==='vk';
+        if (vk) require('./build.js');
+        const publicDir=path.resolve(__dirname,'../public');
+        const html=path.join(vk ? path.join(__dirname,'build') : publicDir,'index.html');
+        const browser=await loadPlaywright().chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+        t.after(()=>browser.close());
+        process.env.KIE_API_KEY='local-test';
+        t.after(()=>{delete process.env.KIE_API_KEY;});
+        const {page}=await openPage(browser,{html,publicDir,audience,model:'flash',tg:vk?undefined:TG_BASE,
+            search:vk?'?vk_app_id=54901511&vk_platform=mobile_iphone&vk_user_id=77&sign=abc':''});
+        page.setDefaultTimeout(6000);
+        const calls=[];
+        await page.route('**/api/set-model',route=>route.fulfill({json:{success:true,model:route.request().postDataJSON().model}}));
+        await page.route('**/api/generate',route=>{
+            calls.push(route.request().postDataJSON());
+            return route.fulfill({json:{model:'gemini-4-neon',type:'text',text:'Ответ для проверки',cost:0.02,balance:1249.98}});
+        });
+        await page.route('**/api/neon/reset',route=>{
+            calls.push('reset');
+            return route.fulfill({json:{ok:true}});
+        });
+        await goTab(page,'gen');
+        await page.click('#chatmodel');
+        await page.fill('#sheetq','Gemini 4 Neon');
+        await page.click('[data-pick="gemini-4-neon"]');
+        await page.waitForSelector('#neonreset');
+        assert.match(await page.innerText('#chatmodel'),/до 5 кр/);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        await page.fill('#prompt','Вопрос');
+        await page.click('#go');
+        await page.waitForSelector('text=Ответ для проверки');
+        assert.equal(calls[0].model,'gemini-4-neon');
+        assert.ok(calls[0].requestId);
+        assert.match(await page.innerText('#chatfeed'),/0\.02/);
+        page.on('dialog',d=>d.accept());
+        await page.click('#neonreset');
+        await page.waitForSelector('text=Ответ для проверки',{state:'detached'});
+        assert.equal(calls.length,2);
+        assert.equal(calls[1],'reset');
+    });
+}

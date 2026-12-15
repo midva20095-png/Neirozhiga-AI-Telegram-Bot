@@ -1733,7 +1733,7 @@ function safeImg(u){
 }
 function serviceName(id){ return providersData[id] || id || 'Другой сервис'; }
 function modelOptions(current){
-  const list = (place==='vk' ? modelsData.filter(m=>m.vkEnabled!==false) : modelsData).slice();
+  const list = (place==='vk' ? modelsData.filter(m=>m.vkEnabled!==false) : modelsData).filter(m=>!m.metered);
   if (current && !list.some(m=>m.key===current)) list.unshift({key:current, name:current+' (как сохранено)', cost:null, provider:''});
   if (!list.length) list.push({key:'nanobanana', name:'Картинка', cost:20, provider:'google', group:'image'});
   const order = Object.keys(providersData);
@@ -2061,7 +2061,8 @@ function modelRow(m){
   const on = place==='vk' ? m.vkEnabled!==false : !!m.enabled;
   return '<div class="mrow" data-key="'+m.key+'" data-provider="'+esc(m.provider||'')+'">'+
     '<div><div class="mname">'+esc(m.name)+'</div><div class="note">'+esc((groupsData[m.group]||m.group||'')+' · '+m.key)+'</div></div>'+
-    '<div><label style="margin:0">Цена</label><input type="number" class="f-cost" value="'+m.cost+'"></div>'+
+    (m.metered ? '<div><label style="margin:0">По расходу ×3</label><input class="f-cost" disabled value="'+m.cost+'" title="Предел за запрос в кредитах. Курс ЦБ на день запроса."></div>'
+      : '<div><label style="margin:0">Цена</label><input type="number" class="f-cost" value="'+m.cost+'"></div>')+
     (m.provider==='giga'
       ? '<div class="lim"><label style="margin:0">В день</label><input type="number" min="0" class="f-limit" placeholder="без лимита" value="'+(m.limit==null?'':m.limit)+'"></div>'
       : '<div class="lim"><label style="margin:0">В день</label><input class="f-limit" disabled value="—"></div>')+

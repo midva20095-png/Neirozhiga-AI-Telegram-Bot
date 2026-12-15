@@ -10,6 +10,11 @@ const banana3 = require('./nano-banana-3');
 const bananaPicker = require('./banana-picker');
 const photoInput = require('./photo-input');
 const gen = require('./generate');
+const neon = require('./neon');
+const neonRoom = (group,peer) => 'vk:'+(group || 0)+':'+peer;
+function neonBoard() {
+    return asBoard([[textButton('Новый диалог',{a:'neon_reset'}),textButton('← Меню',{a:'pay_back'})]]);
+}
 const auth = require('./auth');
 const activity = require('./activity');
 const shop = require('./shop');
@@ -2121,6 +2126,7 @@ async function chooseModel(token, peerId, account, key) {
     if (model.key === banana3.key) {
         return sendText(token, peerId, `${model.name} · ${catalog.priceLabel(model)}. Напишите, что создать или изменить. Можно приложить до 6 фото. Выберите режим и формат, затем подтвердите цену.`);
     }
+    if (model.metered) return sendText(token,peerId,model.name+' · '+neon.hint,neonBoard());
     const choice = model.audio
         ? ' Отправьте фото, затем голосовое сообщение.'
         : (modelNeedsChoice(model) ? ' После запроса внизу будут цена и размер, как в Telegram.' : ' Напишите запрос.');
@@ -2533,6 +2539,7 @@ async function runJob(token, peerId, account, job) {
         watchProgress(token, peerId, messageId, keyboard, progress);
         const result = await gen.run({
             userId: account,
+            room: neonRoom(job.groupId,peerId), requestId: job.requestId,
             onStage: progress?.stage,
             prompt: job.prompt,
             model: prepared.model,
@@ -2585,6 +2592,10 @@ async function runJob(token, peerId, account, job) {
                 for (let i = 0; i < files.length; i++) {
                     await sendMedia(token, peerId, files[i], 'video', i === 0 ? done : '');
                 }
+            } else if (result.model === neon.key) {
+                const chunks = neon.parts(result.text+'\n\n'+done);
+                for (const part of chunks.slice(0,-1)) await sendText(token,peerId,part,keyboard);
+                await sendText(token,peerId,chunks.at(-1),neonBoard());
             } else {
                 const answer = String(result.text || 'Готово').slice(0, 3200);
                 await sendText(token, peerId, `${answer}\n\n${done}`);
@@ -2951,6 +2962,11 @@ async function holdClub(token, peerId, account, text, action, groupId) {
 
 async function reply(token, peerId, account, text, payload, groupId, photoUrls, voice, incoming) {
     const slot = photoSlot(groupId, peerId, account);
+    if (payload?.a==='neon_reset' || text==='/newchat') {
+        try { await require('./neon-ledger').reset(db.pool,account,neonRoom(groupId,peerId)); }
+        catch (_) { return sendText(token,peerId,'Не удалось сбросить память. Попробуйте ещё раз.'); }
+        return sendText(token,peerId,'Память Gemini 4 Neon в этом чате очищена.',neonBoard());
+    }
     let action = menuAction(text, payload);
     if (action === 'audit' && !auditHere(groupId) && !(payload && payload.a === 'audit')) action = '';
     if (action === 'opt_cancel') {
@@ -3107,7 +3123,8 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
     }
     const photos = takeReferencePhotos(slot, fresh);
     if (photos.length) console.log(`ВК: в запрос взято фото, ${photos.length} шт.`);
-    return askOrRun(token, peerId, account, { prompt: text, modelKey: modelKeyNow, quality: '', duration: 0, aspect: '', groupId: groupId || '', photos });
+    const requestId = incoming?.cmid ? 'c'+incoming.cmid : incoming?.messageId;
+    return askOrRun(token, peerId, account, { requestId, prompt: text, modelKey: modelKeyNow, quality: '', duration: 0, aspect: '', groupId: groupId || '', photos });
 }
 
 const photoBursts = photoInput.inbox();

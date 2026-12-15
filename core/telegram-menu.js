@@ -59,6 +59,7 @@ function activeLine(model) {
 }
 
 function nextStep(model) {
+    if (model.metered) return 'Напишите вопрос текстом. ' + require('./neon').hint;
     if (model.key === banana3.key) return 'Опишите картинку или пришлите до 14 фото и напишите, что изменить. Затем выберите разрешение и подтвердите цену.';
     if (model.audio) return 'Отправьте фото, затем голосовое сообщение. Человек на фото произнесёт вашу запись.';
     if (model.image === 'required') return 'Пришлите фото и напишите в подписи, что с ним сделать.';
@@ -162,7 +163,10 @@ function selectedScreen(model) {
     const page = section === 'text' || index < 0 ? 0 : Math.floor(index / PAGE_SIZE);
     return {
         text: '✅ ' + model.name + ' · ' + price(model) + '\n\n' + nextStep(model),
-        keyboard: Markup.inlineKeyboard([[callback('Сменить модель', pageId(section, page, 'all')), menuButton()]])
+        keyboard: Markup.inlineKeyboard([
+            [callback('Сменить модель', pageId(section, page, 'all')), menuButton()],
+            ...(model.metered ? [[callback('Новый диалог', 'neon_reset')]] : [])
+        ])
     };
 }
 
