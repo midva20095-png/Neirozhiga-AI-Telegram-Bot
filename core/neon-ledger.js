@@ -2,6 +2,7 @@
 const {randomUUID,createHash} = require('node:crypto');
 const neon = require('./neon');
 const bratukhaText = require('./bratukha-text');
+const textMemory = require('./text-memory');
 
 // Existing operations move whole credits. Keep the remainder in [0,99] so a whole
 // credit operation can never spend a fraction by rounding it up.
@@ -142,11 +143,12 @@ async function run(pool,{uid,room,requestId,prompt,reason,plugin,model}) {
     const text = result.text+(result.limited?'\n\nОтвет достиг лимита. Чтобы продолжить, отправьте новый запрос.':'');
     return {...paid,result:{type:'text',text}};
 }
-async function reserveBratukha(pool, id, uid, prompt, model, extra) {
+async function reserveBratukha(pool, id, uid, room, prompt, model, extra) {
     return transaction(pool,async c=>{
         const account = (await c.query('SELECT balance,balance_sparks,blocked FROM users WHERE user_id=$1 FOR UPDATE',[uid])).rows[0];
         if (!account || account.blocked) throw neon.fail('Аккаунт недоступен.');
-        const plan = bratukhaText.budget(prompt,[],balance(account),model.key,extra);
+        const prior = textMemory.pairs(await textMemory.load(pool, uid, room));
+        const plan = bratukhaText.budget(prompt, prior, balance(account), model.key, extra);
         const saved = await c.query(`INSERT INTO neon_charge(id,user_id,held,facts)
             VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,[id,uid,plan.hold,{provider:'bratukha',maxOutputTokens:plan.maxOutputTokens}]);
         if (!saved.rowCount) throw neon.fail('Этот запрос уже принят или предыдущий ещё выполняется. Повторного списания нет.');
@@ -161,7 +163,7 @@ async function runBratukha(pool,{uid,room,requestId,prompt,reason,plugin,model,f
     const id = createHash('sha256').update(JSON.stringify([uid,room,requestId||randomUUID()])).digest('hex');
     let plan;
     try {
-        plan = await reserveBratukha(pool,id,uid,question,model,extra);
+        plan = await reserveBratukha(pool,id,uid,room,question,model,extra);
     } catch (error) {
         if (error.code==='user') throw error;
         throw neon.fail('Не удалось подтвердить резерв. Проверьте баланс через несколько минут.');
@@ -189,6 +191,7 @@ async function runBratukha(pool,{uid,room,requestId,prompt,reason,plugin,model,f
     if (!paid) throw neon.fail('Оплата не подтверждена. Проверьте баланс через несколько минут.');
     if (failure) throw failure;
     const text = result.text+(result.limited?'\n\nОтвет достиг лимита. Чтобы продолжить, отправьте новый запрос.':'');
+    try { await textMemory.remember(pool, uid, room, question, result.text); } catch (_) {}
     return {...paid,result:{type:'text',text}};
 }
 module.exports = {install,balance,user,reset,run,runBratukha,sweep,settle};

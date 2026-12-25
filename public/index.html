@@ -1476,9 +1476,20 @@ function closeChatOpts(){
   if (box) box.hidden = true;
 }
 function neonResetButton(m){
-  return m && m.key === 'gemini-4-neon' ? '<button type="button" class="chatgear" id="neonreset"'+(busy?' disabled':'')+'>Новый диалог</button>' : '';
+  return m && m.key === 'gemini-4-neon' ? '<button type="button" class="chatgear" id="neonreset"'+(busy?' disabled':'')+'>Новый диалог</button>' : m && m.kind === 'text' ? '<button type="button" class="chatgear" id="textreset"'+(busy?' disabled':'')+'>Новый чат</button>' : '';
 }
 function bindChat(){
+  const textReset = document.getElementById('textreset');
+  if (textReset) textReset.onclick = async function(){
+    if (busy || !window.confirm('Начать новый чат? Предыдущие сообщения больше не войдут в запрос.')) return;
+    busy = true;
+    textReset.disabled = true;
+    try {
+      const r = await fetch('/api/text/reset',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({group:vkGroupId()}))});
+      if (!r.ok || !(await r.json()).ok) throw new Error();
+    } catch(e){ window.alert('Не удалось начать новый чат. Попробуйте ещё раз.'); }
+    finally { busy=false; draw(); }
+  };
   const reset = document.getElementById('neonreset');
   if (reset) reset.onclick = async function(){
     if (busy || !window.confirm('Очистить память Gemini 4 Neon в этом чате?')) return;

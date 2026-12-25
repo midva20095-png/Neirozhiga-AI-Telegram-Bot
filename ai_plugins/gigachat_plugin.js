@@ -37,12 +37,12 @@ async function getToken() {
   return token;
 }
 
-async function processRequest({ prompt, modelKey = 'giga-lite' }) {
+async function processRequest({ prompt, modelKey = 'giga-lite', history }) {
   const model = MODELS[modelKey] || MODELS['giga-lite'];
   const access = await getToken();
   const res = await axios.post(API_URL, {
     model,
-    messages: [{ role: 'user', content: String(prompt || '').trim() }],
+    messages: require('../core/text-memory').chatTurns(prompt, history, 3500),
     temperature: 0.7
   }, {
     headers: {

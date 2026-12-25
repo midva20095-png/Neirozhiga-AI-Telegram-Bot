@@ -26,6 +26,7 @@ const RESERVED = [
     /^optd_/,
     /^brat_ratio_/,
     /^sub_check$/,
+    /^text_reset$/,
     /^cancel_support$/,
     /^action_choose_ai$/,
     /^action_buy_credits$/

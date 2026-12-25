@@ -59,8 +59,9 @@ function modelOf(key) {
 function hint(key) {
     const row = modelOf(key);
     return 'До 4 000 символов на вопрос и до 1 800 токенов на ответ. ' +
-        'На время запроса резервируем до ' + row.cap + ' кр. Платите за вопрос и ответ. ' +
-        'Округляем вверх до искры (0,01 кр.). Остаток резерва возвращаем.';
+        'В памяти до 3 пар сообщений за 24 часа. Длинную историю сокращаем. ' +
+        'На время запроса резервируем до ' + row.cap + ' кр. Платите за вопрос, контекст и ответ. ' +
+        'Округляем вверх до искры (0,01 кр.). Остаток резерва возвращаем. «Новый чат» сбрасывает память.';
 }
 
 function question(prompt) {
@@ -79,24 +80,30 @@ function budget(prompt, prior, balance, key, extra) {
     if (!Number.isSafeInteger(limit) || limit < 1) throw neon.fail('Недостаточно кредитов. Пополните баланс.');
     const add = extra == null ? 0 : extra;
     if (!Number.isSafeInteger(add) || add < 0) throw neon.fail('Не удалось подтвердить стоимость ответа. Кредиты не списаны.');
-    const turns = [];
+    const turns = neon.memory(prior);
     const ceiling = (count) => {
-        const payload = Buffer.byteLength(prompt) + 128 + add;
+        const payload = turns.reduce((n, pair) => n + Buffer.byteLength(pair.question) + Buffer.byteLength(pair.answer), Buffer.byteLength(prompt)) + 128 + add;
         return sparksRaw(payload * row.input + count * row.output);
     };
-    if (ceiling(256) <= limit) {
-        let lo = 256, hi = MAX_OUTPUT;
-        while (lo < hi) {
-            const mid = Math.ceil((lo + hi) / 2);
-            if (ceiling(mid) <= limit) lo = mid;
-            else hi = mid - 1;
+    for (;;) {
+        if (ceiling(256) <= limit) {
+            let lo = 256, hi = MAX_OUTPUT;
+            while (lo < hi) {
+                const mid = Math.ceil((lo + hi) / 2);
+                if (ceiling(mid) <= limit) lo = mid;
+                else hi = mid - 1;
+            }
+            return { turns, maxOutputTokens: lo, hold: ceiling(lo) };
         }
-        return { turns, maxOutputTokens: lo, hold: ceiling(lo) };
+        if (limit === cap && turns.length <= 1) {
+            throw neon.fail((turns.length ? 'Вопрос вместе с историей превышает лимит ' : 'Вопрос превышает лимит ')
+                + row.cap + ' кр. Сократите текст' + (turns.length ? ' или начните новый чат.' : '.')
+                + ' Списания не было.');
+        }
+        if (!turns.length) throw neon.fail('Сократите запрос или пополните баланс. Не хватает на вопрос и короткий ответ. Списания не было.');
+        if (turns.length === 1) throw neon.fail('Недостаточно кредитов на вопрос с историей. Пополните баланс или начните новый чат. Списания не было.');
+        turns.shift();
     }
-    if (limit === cap) {
-        throw neon.fail('Вопрос превышает лимит ' + row.cap + ' кр. Сократите текст. Списания не было.');
-    }
-    throw neon.fail('Сократите запрос или пополните баланс. Не хватает на вопрос и короткий ответ. Списания не было.');
 }
 
 function price(raw, key) {

@@ -16,7 +16,7 @@ const MODEL_MAPPING = {
     'nanobanana_pro': 'gemini-3-pro-image'
 };
 
-async function processRequest({ prompt, fileBuffer, fileBuffers, mimeType, mimeTypes, modelKey = 'flash', imageConfig, aspectRatio, exactPrompt }) {
+async function processRequest({ prompt, fileBuffer, fileBuffers, mimeType, mimeTypes, modelKey = 'flash', imageConfig, aspectRatio, exactPrompt, history }) {
     try {
         const resolvedModel = MODEL_MAPPING[modelKey] || MODEL_MAPPING['flash'];
         let safePrompt = prompt ? prompt.trim() : "";
@@ -51,9 +51,14 @@ async function processRequest({ prompt, fileBuffer, fileBuffers, mimeType, mimeT
         const finalPrompt = safePrompt || (images.length > 0 ? "Обработай эти изображения" : "Создай креативное изображение");
         parts.push({ text: finalPrompt });
 
+        const contents = [];
+        if (!String(modelKey).includes('nano') && Array.isArray(history) && history.length) {
+            contents.push(...require('../core/text-memory').googleContents(history));
+        }
+        contents.push({ role: 'user', parts: parts });
         const generatePayload = {
             model: resolvedModel,
-            contents: [{ role: 'user', parts: parts }]
+            contents
         };
 
         if (imageConfig) generatePayload.config = imageConfig;
