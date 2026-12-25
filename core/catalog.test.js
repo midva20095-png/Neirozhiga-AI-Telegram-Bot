@@ -260,16 +260,16 @@ const BRATUKHA_TEXT = [
     ['gemini-3.1-flash-lite-preview', 5, 'forbidden'],
     ['claude-haiku-5-5', 5, 'forbidden'],
     ['minimax-m3.1-flash', 5, 'forbidden'],
-    ['gemini-3.8-flash', 6, 'optional'],
-    ['qwen3.8-max', 11, 'forbidden'],
-    ['gpt-5.6-terra', 17, 'optional'],
-    ['gemini-4-carbon', 21, 'forbidden'],
-    ['gemini-4-argon', 21, 'forbidden'],
-    ['claude-fable-5.2', 64, 'forbidden'],
-    ['claude-fable-5.1', 77, 'forbidden']
+    ['gemini-3.8-flash', 5, 'optional'],
+    ['qwen3.8-max', 5, 'forbidden'],
+    ['gpt-5.6-terra', 6, 'optional'],
+    ['gemini-4-carbon', 7, 'forbidden'],
+    ['gemini-4-argon', 7, 'forbidden'],
+    ['claude-fable-5.2', 22, 'forbidden'],
+    ['claude-fable-5.1', 26, 'forbidden']
 ];
 
-test('текстовые модели Братухи списываются по факту, как на сайте', () => {
+test('текстовые модели Братухи списываются по факту, как в документации Братухи', () => {
     for (const [key, cost, image] of BRATUKHA_TEXT) {
         const tg = model(key);
         const vk = catalog.getModel(key, { includeDisabled: true, audience: 'vk' });

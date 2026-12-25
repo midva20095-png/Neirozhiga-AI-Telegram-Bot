@@ -1,7 +1,8 @@
 'use strict';
 
-// Оплата текстовых моделей Братухи как на сайте: рубли за 1 млн токенов × 3,
-// округление вверх до искры. 1 искра = 0,01 кр. = 1 копейка. Курса ЦБ нет.
+// Оплата текстовых моделей Братухи по документации Братухи:
+// рубли за 1 млн входных и выходных токенов, без наценки.
+// Округление вверх до искры. 1 искра = 0,01 кр. = 1 копейка. Курса ЦБ нет.
 
 const neon = require('./neon');
 
@@ -10,7 +11,7 @@ const VISION = new Set(['gemini-3.8-flash', 'gpt-5.6-terra', 'gpt-6-luna', 'qwen
 
 function sparksRaw(units) {
     if (!Number.isSafeInteger(units) || units < 0 || units > 1e15) throw neon.fail('Не удалось подтвердить стоимость ответа. Кредиты не списаны.');
-    return Math.ceil(units * 300 / 1_000_000) || 0;
+    return Math.ceil(units * 100 / 1_000_000) || 0;
 }
 
 function capOf(inp, out) {
@@ -122,7 +123,7 @@ function price(raw, key) {
     return {
         amount,
         facts: {
-            model: key, provider: 'bratukha', markup: 3, currency: 'RUB',
+            model: key, provider: 'bratukha', markup: 1, currency: 'RUB',
             inputRubPer1M: row.input, outputRubPer1M: row.output,
             prompt_tokens: prompt, completion_tokens: output
         }
