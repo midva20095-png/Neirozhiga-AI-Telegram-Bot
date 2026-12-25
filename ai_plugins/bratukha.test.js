@@ -1,7 +1,7 @@
 require('../core/test-secrets');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { operationOutcome, isMedia, collectSiteFiles } = require('./bratukha_plugin');
+const { operationOutcome, isMedia, collectSiteFiles, parseChat } = require('./bratukha_plugin');
 
 test('статус Братухи «выполняется» значит ждать, а не ошибку', () => {
     assert.equal(operationOutcome('processing'), 'wait');
@@ -53,4 +53,22 @@ test('одна пригодная композиция сохраняется, �
     } finally {
         console.error = original;
     }
+});
+
+test('текстовый ответ чата собирается из потока и из целого JSON', () => {
+    const stream = [
+        'data: {"choices":[{"delta":{"content":"При"},"finish_reason":null}]}',
+        'data: {"choices":[{"delta":{"content":"вет"},"finish_reason":"stop"}]}',
+        'data: [DONE]'
+    ].join('\n');
+    assert.deepEqual(parseChat(stream), { type: 'text', text: 'Привет', usage: null, limited: false });
+    assert.deepEqual(parseChat({ choices: [{ message: { content: 'Готово' }, finish_reason: 'stop' }] }), { type: 'text', text: 'Готово', usage: null, limited: false });
+    const billed = [
+        'data: {"choices":[{"delta":{"content":"ок"},"finish_reason":null}]}',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+        'data: {"choices":[],"usage":{"prompt_tokens":13,"completion_tokens":5,"total_tokens":18}}',
+        'data: [DONE]'
+    ].join('\n');
+    assert.deepEqual(parseChat(billed).usage, { prompt_tokens: 13, completion_tokens: 5, total_tokens: 18 });
+    assert.throws(() => parseChat('data: {"choices":[{"delta":{"content":"нет конца"}}]}'), /не получен/);
 });

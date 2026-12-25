@@ -54,9 +54,11 @@ function buildImageTask(spec, opts) {
     return { model, input };
 }
 
-function buildChat(spec, prompt) {
+function buildChat(spec, prompt, history) {
     const chat = spec.kieChat || {};
-    const text = String(prompt || '').trim().slice(0, chat.maxChars || 3500);
+    const turns = require('./text-memory').chatTurns(prompt, history, chat.maxChars || 3500);
+    const text = turns.map(turn => (turn.role === 'user' ? 'Пользователь: ' : 'НейроЯга: ') + turn.content).join('\n').slice(0, chat.maxChars || 3500)
+        || String(prompt || '').trim().slice(0, chat.maxChars || 3500);
     if (chat.style === 'responses') {
         const body = {
             model: chat.model,

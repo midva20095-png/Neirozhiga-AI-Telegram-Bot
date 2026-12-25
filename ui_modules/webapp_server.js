@@ -78,7 +78,7 @@ function publicModels(audience) {
         key: m.key, name: m.name, short: m.short, desc: m.desc,
         group: m.group, kind: m.kind || '',
         cost: m.cost, from: catalog.fromPrice(m), label: catalog.priceLabel(m),
-        ...(m.metered ? {metered:true, memoryHint:require('../core/neon').hint} : {}),
+        ...(m.metered ? {metered:true, memoryHint:require('../core/bratukha-text').has(m.key) ? require('../core/bratukha-text').hint(m.key) : require('../core/neon').hint} : {}),
         image: m.image, maxPhotos: Math.min(photoInput.limit(m), templateFields.MAX_PHOTOS), ratio: !!m.ratio && !m.noAspect,
         aspects: m.aspects || null,
         qualities: (m.qualities || []).map(q => ({
@@ -1290,6 +1290,13 @@ function startWebApp(options) {
         } catch (_) { res.status(503).json({error:'Не удалось очистить память.'}); }
     });
 
+    app.post('/api/text/reset', requireUser, async (req,res) => {
+        try {
+            await require('../core/text-memory').reset(db.pool,req.userId,'app:'+(communityGroup(req,req.userId) || 0));
+            res.json({ok:true});
+        } catch (_) { res.status(503).json({error:'Не удалось начать новый чат.'}); }
+    });
+
     app.post('/api/generate', requireUser, async (req, res) => {
         const body = req.body || {};
         let modelKey = body.model;
@@ -1368,7 +1375,7 @@ function startWebApp(options) {
             }
             const fields = {
                 userId: req.userId,
-                ...(liveModel.metered ? {
+                ...(liveModel.kind === 'text' || liveModel.metered ? {
                     room:'app:'+(askedGroup || 0),
                     requestId:typeof body.requestId==='string' && /^[a-zA-Z0-9-]{12,64}$/.test(body.requestId) ? body.requestId : null
                 } : {}),

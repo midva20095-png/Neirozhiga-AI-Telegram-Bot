@@ -252,3 +252,42 @@ test('модель можно выключить только во ВК', async 
     await catalog.saveVkModels(db, {});
     assert.ok(catalog.getModel(key, { audience: 'vk' }));
 });
+
+const BRATUKHA_TEXT = [
+    ['gpt-6-luna', 5, 'optional'],
+    ['qwen3.5-9b', 5, 'optional'],
+    ['seed-2.0-mini', 5, 'optional'],
+    ['gemini-3.1-flash-lite-preview', 5, 'forbidden'],
+    ['claude-haiku-5-5', 5, 'forbidden'],
+    ['minimax-m3.1-flash', 5, 'forbidden'],
+    ['gemini-3.8-flash', 6, 'optional'],
+    ['qwen3.8-max', 11, 'forbidden'],
+    ['gpt-5.6-terra', 17, 'optional'],
+    ['gemini-4-carbon', 21, 'forbidden'],
+    ['gemini-4-argon', 21, 'forbidden'],
+    ['claude-fable-5.2', 64, 'forbidden'],
+    ['claude-fable-5.1', 77, 'forbidden']
+];
+
+test('текстовые модели Братухи списываются по факту, как на сайте', () => {
+    for (const [key, cost, image] of BRATUKHA_TEXT) {
+        const tg = model(key);
+        const vk = catalog.getModel(key, { includeDisabled: true, audience: 'vk' });
+        assert.equal(tg.kind, 'text', key);
+        assert.equal(tg.provider, 'bratukha', key);
+        assert.equal(tg.metered, true, key);
+        assert.equal(tg.cost, cost, key);
+        assert.equal(tg.image, image, key);
+        assert.equal(catalog.quote(tg, {}), 0.01, key);
+        assert.equal(catalog.priceLabel(tg), 'до ' + cost + ' кр', key);
+        assert.ok(vk, key);
+        assert.equal(vk.cost, cost, key);
+        assert.equal(vk.metered, true, key);
+    }
+    assert.equal(catalog.quote(model('flash'), {}), 4);
+    assert.equal(catalog.quote(model('pro'), {}), 15);
+    assert.equal(catalog.quote(model('kie-deepseek'), {}), 2);
+    assert.equal(model('gemini-4-neon').metered, true);
+    assert.equal(catalog.quote(model('gemini-4-neon'), {}), 0.01);
+    assert.equal(catalog.quote(model('nano-banana'), {}), 6);
+});

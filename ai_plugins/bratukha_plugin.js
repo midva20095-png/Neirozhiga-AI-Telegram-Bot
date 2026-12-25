@@ -384,8 +384,140 @@ async function runSite(context) {
     throw lastErr || new Error('Не получилось');
 }
 
+function chatUnavailable() {
+    const error = new Error('Ответ не получен целиком. Кредиты не списаны. Попробуйте ещё раз.');
+    error.code = 'user';
+    throw error;
+}
+
+function chatPlain(content) {
+    if (typeof content === 'string') return content;
+    if (!Array.isArray(content)) return '';
+    return content.map(part => (part && typeof part.text === 'string' ? part.text : '')).join('');
+}
+
+function parseChat(body) {
+    const deltas = [];
+    const finals = [];
+    let usage = null;
+    let limited = false;
+    const accept = (item) => {
+        if (!item || typeof item !== 'object' || item.error) chatUnavailable();
+        const choices = item.choices || [];
+        if (choices.length > 1) chatUnavailable();
+        const choice = choices[0] || {};
+        const reason = choice.finish_reason;
+        if (reason && reason !== 'stop' && reason !== 'length') chatUnavailable();
+        if (reason === 'length') limited = true;
+        const piece = chatPlain((choice.delta || {}).content);
+        const full = chatPlain((choice.message || {}).content);
+        if (piece) deltas.push(piece);
+        if (full) finals.push(full);
+        if (item.usage && typeof item.usage === 'object') usage = item.usage;
+    };
+    if (body && typeof body === 'object') accept(body);
+    else if (typeof body === 'string' && body.trimStart().startsWith('{')) {
+        try { accept(JSON.parse(body)); } catch (e) { chatUnavailable(); }
+    } else if (typeof body === 'string') {
+        let done = false;
+        for (const line of body.split(/\r?\n/)) {
+            if (!line.startsWith('data:')) continue;
+            const data = line.slice(5).trim();
+            if (done) chatUnavailable();
+            if (data === '[DONE]') done = true;
+            else {
+                try { accept(JSON.parse(data)); } catch (e) { chatUnavailable(); }
+            }
+        }
+        if (!done) chatUnavailable();
+    } else chatUnavailable();
+    const text = deltas.join('').trim() || finals.join('').trim();
+    if (!text) chatUnavailable();
+    return { type: 'text', text, usage, limited };
+}
+
+function chatContent(prompt, buffers, mimeTypes, fallbackMime) {
+    if (!buffers.length) return prompt;
+    const content = [];
+    for (let i = 0; i < buffers.length; i++) {
+        const mime = (mimeTypes && mimeTypes[i]) || fallbackMime || 'image/jpeg';
+        const name = mediaName(buffers[i], mime, 'image');
+        const type = mediaType(name) || 'image/jpeg';
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) {
+            const error = new Error('Эта модель принимает фото JPEG, PNG или WebP. Кредиты не списаны.');
+            error.code = 'user';
+            throw error;
+        }
+        content.push({ type: 'image_url', image_url: { url: 'data:' + type + ';base64,' + buffers[i].toString('base64') } });
+    }
+    content.push({ type: 'text', text: prompt });
+    return content;
+}
+
+async function runChat(context) {
+    const spec = context.spec || {};
+    const apiKey = process.env.BRATUKHA_API_KEY || process.env.BRATUKHA_TOKEN;
+    if (!apiKey) throw new Error('BRATUKHA_API_KEY не задан в переменных окружения');
+    const prompt = String(context.prompt || '').trim();
+    if (!prompt) {
+        const error = new Error('Напишите сообщение.');
+        error.code = 'user';
+        throw error;
+    }
+    const buffers = takeBuffers(context);
+    if (buffers.length && spec.image === 'forbidden') {
+        const error = new Error('Эта модель работает только по тексту, без фото');
+        error.code = 'user';
+        throw error;
+    }
+    const plan = context.plan;
+    if (!plan || !Number.isSafeInteger(plan.maxOutputTokens) || plan.maxOutputTokens < 1 || plan.maxOutputTokens > 1800 || !Array.isArray(plan.turns)) {
+        chatUnavailable();
+    }
+    const content = chatContent(prompt, buffers, context.mimeTypes, context.mimeType);
+    const messages = [];
+    for (const turn of plan.turns) {
+        messages.push({ role: 'user', content: turn.question });
+        messages.push({ role: 'assistant', content: turn.answer });
+    }
+    messages.push({ role: 'user', content });
+    const payload = {
+        model: spec.key || context.modelKey,
+        stream: true,
+        stream_options: { include_usage: true },
+        messages,
+        max_tokens: plan.maxOutputTokens
+    };
+    try {
+        const response = await axios.post(`${BRATUKHA_API_URL}/chat/completions`, payload, {
+            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+            timeout: 90000,
+            maxRedirects: 0,
+            responseType: 'text',
+            maxContentLength: 2097152
+        });
+        if (response.status !== 200) chatUnavailable();
+        return parseChat(response.data);
+    } catch (err) {
+        if (err && err.code === 'user') throw err;
+        if (err.response) {
+            const status = err.response.status;
+            if (status === 401 || status === 403) {
+                const error = new Error('Эта модель пока не подключена.');
+                error.code = 'user';
+                throw error;
+            }
+            throw new Error(safeApiMessage(err.response.data, status));
+        }
+        chatUnavailable();
+    }
+}
+
 async function processRequest(context) {
     const { prompt, mimeType, modelKey, aspectRatio } = context;
+    if (context.spec && context.spec.kind === 'text') {
+        return runChat(context);
+    }
     if (context.spec && context.spec.site) {
         const apiKey = process.env.BRATUKHA_API_KEY || process.env.BRATUKHA_TOKEN;
         if (!apiKey) throw new Error('BRATUKHA_API_KEY не задан в переменных окружения');
@@ -566,3 +698,4 @@ module.exports.operationOutcome = operationOutcome;
 module.exports.isMedia = isMedia;
 module.exports.collectSiteFiles = collectSiteFiles;
 module.exports.BRATUKHA_MODELS = BRATUKHA_MODELS;
+module.exports.parseChat = parseChat;

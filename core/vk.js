@@ -2126,7 +2126,8 @@ async function chooseModel(token, peerId, account, key) {
     if (model.key === banana3.key) {
         return sendText(token, peerId, `${model.name} · ${catalog.priceLabel(model)}. Напишите, что создать или изменить. Можно приложить до 6 фото. Выберите режим и формат, затем подтвердите цену.`);
     }
-    if (model.metered) return sendText(token,peerId,model.name+' · '+neon.hint,neonBoard());
+    if (model.key === neon.key) return sendText(token,peerId,model.name+' · '+neon.hint,neonBoard());
+    if (model.metered) return sendText(token,peerId,model.name+' · '+require('./bratukha-text').hint(model.key), asBoard([[textButton('Новый чат',{a:'text_reset'}),textButton('← Меню',{a:'pay_back'})]]));
     const choice = model.audio
         ? ' Отправьте фото, затем голосовое сообщение.'
         : (modelNeedsChoice(model) ? ' После запроса внизу будут цена и размер, как в Telegram.' : ' Напишите запрос.');
@@ -2962,10 +2963,21 @@ async function holdClub(token, peerId, account, text, action, groupId) {
 
 async function reply(token, peerId, account, text, payload, groupId, photoUrls, voice, incoming) {
     const slot = photoSlot(groupId, peerId, account);
-    if (payload?.a==='neon_reset' || text==='/newchat') {
+    if (payload?.a==='neon_reset') {
         try { await require('./neon-ledger').reset(db.pool,account,neonRoom(groupId,peerId)); }
         catch (_) { return sendText(token,peerId,'Не удалось сбросить память. Попробуйте ещё раз.'); }
         return sendText(token,peerId,'Память Gemini 4 Neon в этом чате очищена.',neonBoard());
+    }
+    if (payload?.a==='text_reset' || text==='/newchat') {
+        const current = catalog.getModel(await db.getCurrentModel(account), { audience: 'vk' });
+        if (text==='/newchat' && (!current || current.key === neon.key || current.kind !== 'text')) {
+            try { await require('./neon-ledger').reset(db.pool,account,neonRoom(groupId,peerId)); }
+            catch (_) { return sendText(token,peerId,'Не удалось сбросить память. Попробуйте ещё раз.'); }
+            return sendText(token,peerId,'Память Gemini 4 Neon в этом чате очищена.',neonBoard());
+        }
+        try { await require('./text-memory').reset(db.pool,account,neonRoom(groupId,peerId)); }
+        catch (_) { return sendText(token,peerId,'Не удалось начать новый чат. Попробуйте ещё раз.'); }
+        return sendText(token,peerId,'Начат новый чат. Предыдущие сообщения больше не входят в запрос.');
     }
     let action = menuAction(text, payload);
     if (action === 'audit' && !auditHere(groupId) && !(payload && payload.a === 'audit')) action = '';

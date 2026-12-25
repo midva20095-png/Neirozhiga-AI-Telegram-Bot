@@ -932,7 +932,19 @@ async function startBot(app, ready) {
         return ctx.reply('Начат новый диалог Gemini 4 Neon. Предыдущие сообщения больше не входят в запрос.');
     }
     navigate('neon_reset',resetNeon);
-    bot.command('newchat',resetNeon);
+    navigate('text_reset', async ctx => {
+        try { await require('./text-memory').reset(db.pool, ctx.from.id, neonRoom(ctx)); }
+        catch (_) { return ctx.reply('Не удалось начать новый чат. Попробуйте ещё раз.'); }
+        return ctx.reply('Начат новый чат. Предыдущие сообщения больше не входят в запрос.');
+    });
+    bot.command('newchat', async ctx => {
+        const current = catalog.getModel(await db.getCurrentModel(ctx.from.id));
+        if (!current || current.key === neon.key) return resetNeon(ctx);
+        if (current.kind !== 'text') return resetNeon(ctx);
+        try { await require('./text-memory').reset(db.pool, ctx.from.id, neonRoom(ctx)); }
+        catch (_) { return ctx.reply('Не удалось начать новый чат. Попробуйте ещё раз.'); }
+        return ctx.reply('Начат новый чат. Предыдущие сообщения больше не входят в запрос.');
+    });
     navigate('nav_menu', showHome);
     navigate('nav_help', showHelp);
     navigate('nav_balance', showBalance);

@@ -6,6 +6,8 @@ const banana3 = require('./nano-banana-3');
 const works = require('./works');
 const photoInput = require('./photo-input');
 const neon = require('./neon');
+const bratukhaText = require('./bratukha-text');
+const textMemory = require('./text-memory');
 const ledger = require('./neon-ledger');
 
 let googlePlugin = null;
@@ -146,6 +148,9 @@ async function run({ userId, room, requestId, prompt, model, plugin, fileBuffer,
         if (model.key === neon.key) {
             if (!room || charge != null || templateId || audioBuffer) throw new GenError('Эта модель доступна только в текстовом чате.', 'user');
             ({result,cost,balance} = await ledger.run(db.pool,{uid:id,room,requestId,prompt,reason:why,plugin,model}));
+        } else if (bratukhaText.has(model.key)) {
+            if (!room || charge != null || templateId || audioBuffer) throw new GenError('Эта модель доступна только в текстовом чате.', 'user');
+            ({result,cost,balance} = await ledger.runBratukha(db.pool,{uid:id,room,requestId,prompt,reason:why,plugin,model,fileBuffer,fileBuffers,mimeType,mimeTypes}));
         } else {
             if (model.key === 'suno') siteInput.assertSunoText(prompt, siteInput.sunoMode(quality));
             if (model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash') siteInput.assertVoiceText(prompt, model.key);
@@ -166,6 +171,7 @@ async function run({ userId, room, requestId, prompt, model, plugin, fileBuffer,
             }
 
             try {
+                const history = model.kind === 'text' && room ? await textMemory.load(db.pool, id, room) : [];
                 result = await plugin.processRequest({
                     prompt,
                     fileBuffer: fileBuffer || null,
@@ -180,6 +186,7 @@ async function run({ userId, room, requestId, prompt, model, plugin, fileBuffer,
                     tune: cleanTune,
                     audioBuffer: audioBuffer || null,
                     audioMime: audioMime || 'audio/ogg',
+                    history,
                     ...(model.key === banana3.key ? { operationKey: chargeId } : {}),
                     ...(model.provider === 'bratukha' && onStage ? { onStage } : {}),
                     spec: model
@@ -198,6 +205,9 @@ async function run({ userId, room, requestId, prompt, model, plugin, fileBuffer,
                 try { balance = await db.updateBalance(id, 0, why); } catch (err) { balance = null; }
             }
             try { await db.recordGeneration(id, cost); } catch (err) { console.error('gen stats'); }
+            if (model.kind === 'text' && room && result && result.type === 'text') {
+                try { await textMemory.remember(db.pool, id, room, prompt, result.text); } catch (_) {}
+            }
         }
         if (Number(id) < 0 && String(groupId || '').replace(/\D/g, '')) {
             try {

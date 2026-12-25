@@ -105,8 +105,8 @@ function failureError(text, fallback) {
     return new Error(fallback);
 }
 
-async function chat(axios, key, spec, prompt) {
-    const built = kie.buildChat(spec, prompt);
+async function chat(axios, key, spec, prompt, history) {
+    const built = kie.buildChat(spec, prompt, history);
     const res = await postJson(axios, key, built.path, built.body);
     if (res.status === 401 || res.status === 403) throw userError('Эта модель пока не подключена.');
     if (res.status >= 400) throw failureError(errorText(res.data), 'Ответ не получился. Кредиты не списаны.');
@@ -182,7 +182,7 @@ async function processRequest(context) {
 
     const label = spec.key || spec.kieModel || 'kie';
     if (spec.kieChat) {
-        const out = await chat(axios, key, spec, prompt);
+        const out = await chat(axios, key, spec, prompt, context.history);
         note(`${label}: ответ готов`);
         return out;
     }
