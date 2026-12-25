@@ -78,7 +78,7 @@ function publicModels(audience) {
         key: m.key, name: m.name, short: m.short, desc: m.desc,
         group: m.group, kind: m.kind || '',
         cost: m.cost, from: catalog.fromPrice(m), label: catalog.priceLabel(m),
-        ...(m.metered ? {metered:true, memoryHint:require('../core/bratukha-text').has(m.key) ? require('../core/bratukha-text').hint(m.key) : require('../core/neon').hint} : {}),
+        ...(m.key === require('../core/neon').key ? {metered:true, memoryHint:require('../core/neon').hint} : {}),
         image: m.image, maxPhotos: Math.min(photoInput.limit(m), templateFields.MAX_PHOTOS), ratio: !!m.ratio && !m.noAspect,
         aspects: m.aspects || null,
         qualities: (m.qualities || []).map(q => ({
