@@ -59,7 +59,7 @@ function activeLine(model) {
 }
 
 function nextStep(model) {
-    if (model.metered) return 'Напишите вопрос текстом. ' + require('./neon').hint;
+    if (model.metered) return 'Напишите вопрос текстом. ' + (require('./bratukha-text').has(model.key) ? require('./bratukha-text').hint(model.key) : require('./neon').hint);
     if (model.key === banana3.key) return 'Опишите картинку или пришлите до 14 фото и напишите, что изменить. Затем выберите разрешение и подтвердите цену.';
     if (model.audio) return 'Отправьте фото, затем голосовое сообщение. Человек на фото произнесёт вашу запись.';
     if (model.image === 'required') return 'Пришлите фото и напишите в подписи, что с ним сделать.';

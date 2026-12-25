@@ -6,6 +6,7 @@ const banana3 = require('./nano-banana-3');
 const works = require('./works');
 const photoInput = require('./photo-input');
 const neon = require('./neon');
+const bratukhaText = require('./bratukha-text');
 const ledger = require('./neon-ledger');
 
 let googlePlugin = null;
@@ -146,6 +147,9 @@ async function run({ userId, room, requestId, prompt, model, plugin, fileBuffer,
         if (model.key === neon.key) {
             if (!room || charge != null || templateId || audioBuffer) throw new GenError('Эта модель доступна только в текстовом чате.', 'user');
             ({result,cost,balance} = await ledger.run(db.pool,{uid:id,room,requestId,prompt,reason:why,plugin,model}));
+        } else if (bratukhaText.has(model.key)) {
+            if (!room || charge != null || templateId || audioBuffer) throw new GenError('Эта модель доступна только в текстовом чате.', 'user');
+            ({result,cost,balance} = await ledger.runBratukha(db.pool,{uid:id,room,requestId,prompt,reason:why,plugin,model,fileBuffer,fileBuffers,mimeType,mimeTypes}));
         } else {
             if (model.key === 'suno') siteInput.assertSunoText(prompt, siteInput.sunoMode(quality));
             if (model.key === 'qwen3-tts' || model.key === 'qwen3-tts-flash') siteInput.assertVoiceText(prompt, model.key);

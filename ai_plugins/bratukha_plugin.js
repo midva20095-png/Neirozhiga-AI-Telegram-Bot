@@ -399,6 +399,8 @@ function chatPlain(content) {
 function parseChat(body) {
     const deltas = [];
     const finals = [];
+    let usage = null;
+    let limited = false;
     const accept = (item) => {
         if (!item || typeof item !== 'object' || item.error) chatUnavailable();
         const choices = item.choices || [];
@@ -406,10 +408,12 @@ function parseChat(body) {
         const choice = choices[0] || {};
         const reason = choice.finish_reason;
         if (reason && reason !== 'stop' && reason !== 'length') chatUnavailable();
+        if (reason === 'length') limited = true;
         const piece = chatPlain((choice.delta || {}).content);
         const full = chatPlain((choice.message || {}).content);
         if (piece) deltas.push(piece);
         if (full) finals.push(full);
+        if (item.usage && typeof item.usage === 'object') usage = item.usage;
     };
     if (body && typeof body === 'object') accept(body);
     else if (typeof body === 'string' && body.trimStart().startsWith('{')) {
@@ -429,7 +433,7 @@ function parseChat(body) {
     } else chatUnavailable();
     const text = deltas.join('').trim() || finals.join('').trim();
     if (!text) chatUnavailable();
-    return { type: 'text', text };
+    return { type: 'text', text, usage, limited };
 }
 
 function chatContent(prompt, buffers, mimeTypes, fallbackMime) {
@@ -466,11 +470,23 @@ async function runChat(context) {
         error.code = 'user';
         throw error;
     }
+    const plan = context.plan;
+    if (!plan || !Number.isSafeInteger(plan.maxOutputTokens) || plan.maxOutputTokens < 1 || plan.maxOutputTokens > 1800 || !Array.isArray(plan.turns)) {
+        chatUnavailable();
+    }
+    const content = chatContent(prompt, buffers, context.mimeTypes, context.mimeType);
+    const messages = [];
+    for (const turn of plan.turns) {
+        messages.push({ role: 'user', content: turn.question });
+        messages.push({ role: 'assistant', content: turn.answer });
+    }
+    messages.push({ role: 'user', content });
     const payload = {
         model: spec.key || context.modelKey,
         stream: true,
-        messages: [{ role: 'user', content: chatContent(prompt, buffers, context.mimeTypes, context.mimeType) }],
-        max_tokens: 1800
+        stream_options: { include_usage: true },
+        messages,
+        max_tokens: plan.maxOutputTokens
     };
     try {
         const response = await axios.post(`${BRATUKHA_API_URL}/chat/completions`, payload, {

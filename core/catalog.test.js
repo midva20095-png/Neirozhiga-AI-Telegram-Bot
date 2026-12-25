@@ -269,19 +269,20 @@ const BRATUKHA_TEXT = [
     ['claude-fable-5.1', 77, 'forbidden']
 ];
 
-test('текстовые модели сайта с фиксированной ценой есть в Telegram и во ВК', () => {
+test('текстовые модели Братухи списываются по факту, как на сайте', () => {
     for (const [key, cost, image] of BRATUKHA_TEXT) {
         const tg = model(key);
         const vk = catalog.getModel(key, { includeDisabled: true, audience: 'vk' });
         assert.equal(tg.kind, 'text', key);
         assert.equal(tg.provider, 'bratukha', key);
-        assert.equal(tg.metered, undefined, key);
+        assert.equal(tg.metered, true, key);
         assert.equal(tg.cost, cost, key);
         assert.equal(tg.image, image, key);
-        assert.equal(catalog.quote(tg, {}), cost, key);
-        assert.equal(catalog.priceLabel(tg), cost + ' кр', key);
+        assert.equal(catalog.quote(tg, {}), 0.01, key);
+        assert.equal(catalog.priceLabel(tg), 'до ' + cost + ' кр', key);
         assert.ok(vk, key);
         assert.equal(vk.cost, cost, key);
+        assert.equal(vk.metered, true, key);
     }
     assert.equal(catalog.quote(model('flash'), {}), 4);
     assert.equal(catalog.quote(model('pro'), {}), 15);

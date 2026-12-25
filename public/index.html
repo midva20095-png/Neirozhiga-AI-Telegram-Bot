@@ -1481,15 +1481,16 @@ function neonResetButton(m){
 function bindChat(){
   const reset = document.getElementById('neonreset');
   if (reset) reset.onclick = async function(){
-    if (busy || !window.confirm('Очистить память Gemini 4 Neon в этом чате?')) return;
+    if (busy || !window.confirm('Очистить память этого диалога?')) return;
     draft = (document.getElementById('prompt')||{}).value || '';
     busy = true;
     reset.disabled = true;
     try {
       const r = await fetch('/api/neon/reset',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({group:vkGroupId()}))});
       if (!r.ok || !(await r.json()).ok) throw new Error();
-      chatItems = chatItems.filter(function(row){ return row.modelKey !== 'gemini-4-neon'; });
-      if (last && last.model === 'gemini-4-neon') last = null;
+      const keep = last && last.model;
+      chatItems = chatItems.filter(function(row){ return !keep || row.modelKey !== keep; });
+      if (last && last.model === keep) last = null;
     } catch(e){ window.alert('Не удалось очистить память. Попробуйте ещё раз.'); }
     finally { busy=false; draw(); }
   };
