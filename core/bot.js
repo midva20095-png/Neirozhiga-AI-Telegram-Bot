@@ -659,7 +659,7 @@ async function sendAudioFile(ctx, buffer, caption) {
 // Отправка результата генерации в чат.
 async function sendResult(ctx, result, extra) {
     const suffix = `${extra || ''}💳 Списано: ${result.cost} кр. | Остаток: ${result.balance} кр.`;
-    if (result.model === neon.key || require('./bratukha-text').has(result.model)) {
+    if (result.model === neon.key) {
         const chunks = neon.parts(result.text+'\n\n'+suffix);
         for (const part of chunks.slice(0,-1)) await ctx.reply(part);
         return ctx.reply(chunks.at(-1), Markup.inlineKeyboard([[Markup.button.callback('Новый диалог','neon_reset')]]));
@@ -929,9 +929,7 @@ async function startBot(app, ready) {
     async function resetNeon(ctx) {
         try { await require('./neon-ledger').reset(db.pool,ctx.from.id,neonRoom(ctx)); }
         catch (_) { return ctx.reply('Не удалось сбросить память. Попробуйте ещё раз.'); }
-        const current = catalog.getModel(await db.getCurrentModel(ctx.from.id));
-        const name = current && (current.key === neon.key || require('./bratukha-text').has(current.key)) ? current.name : 'этого чата';
-        return ctx.reply('Начат новый диалог ' + name + '. Предыдущие сообщения больше не входят в запрос.');
+        return ctx.reply('Начат новый диалог Gemini 4 Neon. Предыдущие сообщения больше не входят в запрос.');
     }
     navigate('neon_reset',resetNeon);
     bot.command('newchat',resetNeon);

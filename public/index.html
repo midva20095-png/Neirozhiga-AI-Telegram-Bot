@@ -1476,21 +1476,20 @@ function closeChatOpts(){
   if (box) box.hidden = true;
 }
 function neonResetButton(m){
-  return m && m.metered ? '<button type="button" class="chatgear" id="neonreset"'+(busy?' disabled':'')+'>Новый диалог</button>' : '';
+  return m && m.key === 'gemini-4-neon' ? '<button type="button" class="chatgear" id="neonreset"'+(busy?' disabled':'')+'>Новый диалог</button>' : '';
 }
 function bindChat(){
   const reset = document.getElementById('neonreset');
   if (reset) reset.onclick = async function(){
-    if (busy || !window.confirm('Очистить память этого диалога?')) return;
+    if (busy || !window.confirm('Очистить память Gemini 4 Neon в этом чате?')) return;
     draft = (document.getElementById('prompt')||{}).value || '';
     busy = true;
     reset.disabled = true;
     try {
       const r = await fetch('/api/neon/reset',{method:'POST',headers:authHeaders(),body:JSON.stringify(withCommunity({group:vkGroupId()}))});
       if (!r.ok || !(await r.json()).ok) throw new Error();
-      const keep = last && last.model;
-      chatItems = chatItems.filter(function(row){ return !keep || row.modelKey !== keep; });
-      if (last && last.model === keep) last = null;
+      chatItems = chatItems.filter(function(row){ return row.modelKey !== 'gemini-4-neon'; });
+      if (last && last.model === 'gemini-4-neon') last = null;
     } catch(e){ window.alert('Не удалось очистить память. Попробуйте ещё раз.'); }
     finally { busy=false; draw(); }
   };
@@ -2305,7 +2304,7 @@ function viewGenChat(){
   }).join('');
   const jump = '<button type="button" class="chatjump" id="chatjump"'+(nyChat.jumpVisible(chatStick, chatUnseen) ? '' : ' hidden')+'>Новые сообщения ↓</button>';
   const priceBit = m && (m.metered || (m.audio && !genVoiceSeconds)) ? costLabel(m) : (price + ' кр');
-  const priceText = m && m.metered ? 'По расходу · память до 3 пар за 24 ч' : m ? ('К списанию ' + priceBit) : '';
+  const priceText = m && m.key === 'gemini-4-neon' ? 'По расходу · память до 3 пар за 24 ч' : m && m.metered ? 'По расходу' : m ? ('К списанию ' + priceBit) : '';
   const limitText = nyChat.photoLimit(m);
   const line = nyChat.statusLine({ priceText: priceText, limit: limitText, reason: gate.reason });
   const gearLabel = nyChat.settingsChipLabel(m, picks);
@@ -2346,7 +2345,7 @@ function viewGenChat(){
   return '<div class="chatcol"><div class="chatfeedwrap"><div class="chatfeed" id="chatfeed">'+feed+'</div>'+jump+'</div><div class="chatdock">'+
     modelHint+'<div class="chatrow"><button type="button" class="chatmodel" id="chatmodel"'+(sheetGate.canOpen ? '' : ' disabled')+'>'+modelFace+'</button>'+
     gear+neonResetButton(m)+'</div>'+optsBox+
-    (m && m.metered ? '<details class="hint"><summary>Цена, лимиты и память</summary>'+esc(m.memoryHint)+'</details>' : '')+
+    (m && m.key === 'gemini-4-neon' ? '<details class="hint"><summary>Цена, лимиты и память</summary>'+esc(m.memoryHint)+'</details>' : m && m.metered ? '<details class="hint"><summary>Цена и лимиты</summary>'+esc(m.memoryHint)+'</details>' : '')+
     '<div class="chatbar">'+clip+
     '<textarea id="prompt" rows="1" placeholder="Опишите, что сгенерировать">'+esc(draft)+'</textarea>'+
     '<button type="button" class="chatsend'+(gate.canSend ? '' : ' off')+'" id="go" aria-disabled="'+(gate.canSend ? 'false' : 'true')+'" aria-label="Отправить">➤</button></div>'+

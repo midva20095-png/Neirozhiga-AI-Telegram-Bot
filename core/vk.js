@@ -2126,7 +2126,8 @@ async function chooseModel(token, peerId, account, key) {
     if (model.key === banana3.key) {
         return sendText(token, peerId, `${model.name} · ${catalog.priceLabel(model)}. Напишите, что создать или изменить. Можно приложить до 6 фото. Выберите режим и формат, затем подтвердите цену.`);
     }
-    if (model.metered) return sendText(token,peerId,model.name+' · '+(require('./bratukha-text').has(model.key) ? require('./bratukha-text').hint(model.key) : neon.hint),neonBoard());
+    if (model.key === neon.key) return sendText(token,peerId,model.name+' · '+neon.hint,neonBoard());
+    if (model.metered) return sendText(token,peerId,model.name+' · '+require('./bratukha-text').hint(model.key));
     const choice = model.audio
         ? ' Отправьте фото, затем голосовое сообщение.'
         : (modelNeedsChoice(model) ? ' После запроса внизу будут цена и размер, как в Telegram.' : ' Напишите запрос.');
@@ -2592,7 +2593,7 @@ async function runJob(token, peerId, account, job) {
                 for (let i = 0; i < files.length; i++) {
                     await sendMedia(token, peerId, files[i], 'video', i === 0 ? done : '');
                 }
-            } else if (result.model === neon.key || require('./bratukha-text').has(result.model)) {
+            } else if (result.model === neon.key) {
                 const chunks = neon.parts(result.text+'\n\n'+done);
                 for (const part of chunks.slice(0,-1)) await sendText(token,peerId,part,keyboard);
                 await sendText(token,peerId,chunks.at(-1),neonBoard());
@@ -2965,9 +2966,7 @@ async function reply(token, peerId, account, text, payload, groupId, photoUrls, 
     if (payload?.a==='neon_reset' || text==='/newchat') {
         try { await require('./neon-ledger').reset(db.pool,account,neonRoom(groupId,peerId)); }
         catch (_) { return sendText(token,peerId,'Не удалось сбросить память. Попробуйте ещё раз.'); }
-        const current = catalog.getModel(await db.getCurrentModel(account), { audience: 'vk' });
-        const name = current && (current.key === neon.key || require('./bratukha-text').has(current.key)) ? current.name : 'этого чата';
-        return sendText(token,peerId,'Память '+name+' в этом чате очищена.',neonBoard());
+        return sendText(token,peerId,'Память Gemini 4 Neon в этом чате очищена.',neonBoard());
     }
     let action = menuAction(text, payload);
     if (action === 'audit' && !auditHere(groupId) && !(payload && payload.a === 'audit')) action = '';

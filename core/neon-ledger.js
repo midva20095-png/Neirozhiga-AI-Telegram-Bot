@@ -98,8 +98,10 @@ async function settle(pool,id,receipt) {
             await c.query(`INSERT INTO history(user_id,delta,delta_sparks,balance,balance_sparks,reason)
                 VALUES ($1,$2,$3,$4,$5,$6)`,[uid,-Math.floor(paid/100),-(paid%100),account.balance,account.balance_sparks,receipt.reason]);
             // A reset deletes the epoch, so a late response cannot resurrect erased context.
-            await c.query(`UPDATE neon_memory SET turns=$4::jsonb, expires=now()+interval '24 hours'
-                WHERE user_id=$1 AND room=$2 AND epoch=$3`,[uid,receipt.room,receipt.epoch,JSON.stringify(receipt.turns)]);
+            if (receipt.room && receipt.epoch) {
+                await c.query(`UPDATE neon_memory SET turns=$4::jsonb, expires=now()+interval '24 hours'
+                    WHERE user_id=$1 AND room=$2 AND epoch=$3`,[uid,receipt.room,receipt.epoch,JSON.stringify(receipt.turns)]);
+            }
         }
         return {balance:balance(account),cost:paid/100};
     });
@@ -140,15 +142,26 @@ async function run(pool,{uid,room,requestId,prompt,reason,plugin,model}) {
     const text = result.text+(result.limited?'\n\nОтвет достиг лимита. Чтобы продолжить, отправьте новый запрос.':'');
     return {...paid,result:{type:'text',text}};
 }
+async function reserveBratukha(pool, id, uid, prompt, model, extra) {
+    return transaction(pool,async c=>{
+        const account = (await c.query('SELECT balance,balance_sparks,blocked FROM users WHERE user_id=$1 FOR UPDATE',[uid])).rows[0];
+        if (!account || account.blocked) throw neon.fail('Аккаунт недоступен.');
+        const plan = bratukhaText.budget(prompt,[],balance(account),model.key,extra);
+        const saved = await c.query(`INSERT INTO neon_charge(id,user_id,held,facts)
+            VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,[id,uid,plan.hold,{provider:'bratukha',maxOutputTokens:plan.maxOutputTokens}]);
+        if (!saved.rowCount) throw neon.fail('Этот запрос уже принят или предыдущий ещё выполняется. Повторного списания нет.');
+        await adjust(c,uid,-plan.hold,0);
+        return plan;
+    });
+}
 async function runBratukha(pool,{uid,room,requestId,prompt,reason,plugin,model,fileBuffer,fileBuffers,mimeType,mimeTypes}) {
     const question = bratukhaText.question(prompt);
-    const fx = {rate:'1'};
     const files = fileBuffers?.length ? fileBuffers : (fileBuffer ? [fileBuffer] : []);
     const extra = files.length * 4000;
     const id = createHash('sha256').update(JSON.stringify([uid,room,requestId||randomUUID()])).digest('hex');
     let plan;
     try {
-        plan = await reserve(pool,id,uid,room,question,fx,(text,turns,bal)=>bratukhaText.budget(text,turns,bal,model.key,extra),'bratukha');
+        plan = await reserveBratukha(pool,id,uid,question,model,extra);
     } catch (error) {
         if (error.code==='user') throw error;
         throw neon.fail('Не удалось подтвердить резерв. Проверьте баланс через несколько минут.');
@@ -163,8 +176,7 @@ async function runBratukha(pool,{uid,room,requestId,prompt,reason,plugin,model,f
         });
         const bill = bratukhaText.price(result, model.key);
         if (bill.amount>plan.hold) console.warn('Братуха · расчёт выше резерва',bill.amount,plan.hold);
-        const turns = neon.memory([...plan.turns,{question,answer:result.text,at:Date.now()}]);
-        receipt = {...bill,reason,room,epoch:plan.epoch,turns};
+        receipt = {...bill,reason};
     } catch (error) {
         console.warn(result ? 'Братуха · неполные данные о расходе' : 'Братуха · ответ не получен',id);
         failure=error;

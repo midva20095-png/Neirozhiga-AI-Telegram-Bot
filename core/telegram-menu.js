@@ -165,7 +165,7 @@ function selectedScreen(model) {
         text: '✅ ' + model.name + ' · ' + price(model) + '\n\n' + nextStep(model),
         keyboard: Markup.inlineKeyboard([
             [callback('Сменить модель', pageId(section, page, 'all')), menuButton()],
-            ...(model.metered ? [[callback('Новый диалог', 'neon_reset')]] : [])
+            ...(model.key === require('./neon').key ? [[callback('Новый диалог', 'neon_reset')]] : [])
         ])
     };
 }

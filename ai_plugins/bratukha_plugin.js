@@ -474,18 +474,11 @@ async function runChat(context) {
     if (!plan || !Number.isSafeInteger(plan.maxOutputTokens) || plan.maxOutputTokens < 1 || plan.maxOutputTokens > 1800 || !Array.isArray(plan.turns)) {
         chatUnavailable();
     }
-    const content = chatContent(prompt, buffers, context.mimeTypes, context.mimeType);
-    const messages = [];
-    for (const turn of plan.turns) {
-        messages.push({ role: 'user', content: turn.question });
-        messages.push({ role: 'assistant', content: turn.answer });
-    }
-    messages.push({ role: 'user', content });
     const payload = {
         model: spec.key || context.modelKey,
         stream: true,
         stream_options: { include_usage: true },
-        messages,
+        messages: [{ role: 'user', content: chatContent(prompt, buffers, context.mimeTypes, context.mimeType) }],
         max_tokens: plan.maxOutputTokens
     };
     try {
